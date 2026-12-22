@@ -764,18 +764,16 @@ PWT_NONE:
 
 PW_LEFT         dw      0
 
-        ; NZ if any key is down. Destroys: A, BC
+        ; NZ if any key is down (the interrupt's scan). Destroys: A, B, HL
 KEY_ANY:
-        ld      bc, 10 << 8
-KA_ROW:
-        ld      a, c
-        out     (PORT_KBD_ROW), a
-        in      a, (PORT_KBD_READ)
-        inc     a
-        ret     nz
-        inc     c
-        djnz    KA_ROW
+        ld      hl, KEY_NOW
+        ld      b, 10
         xor     a
+KA_ROW:
+        or      (hl)
+        inc     hl
+        djnz    KA_ROW
+        or      a
         ret
 
         ;---------------------------------------------------------------------

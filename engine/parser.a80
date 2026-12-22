@@ -1,0 +1,361 @@
+        ;*********************************************************************
+        ; The parser: parse, said, %w
+        ;
+        ; The line is cleaned as AGI does (lower case; , . ? ! ( ) ; : [ ] { }
+        ; are spaces; ' ` - " go; one space between words), then each word is
+        ; the longest entry of the room's word list (tools/words.py: sorted,
+        ; prefix-packed, one-byte groups) that matches there and ends at a
+        ; space or the end. Group 0 words are skipped; an unknown word sets
+        ; v9 to its number and ends the parse. Words found or an unknown one:
+        ; flag 2 (entered) set, flag 4 (said accepted) cleared.
+        ;*********************************************************************
+
+MAX_WORDS       equ     10
+PARSE_MAX        equ     40
+RH_WORDS        equ     12              ; the unit header's word list
+G_ANYWORD       equ     1
+G_ROL           equ     255
+
+PARSE_BUF       ds      PARSE_MAX + 1    ; the cleaned line
+WORD_COUNT      db      0
+WORD_GROUP      ds      MAX_WORDS
+WORD_POS        ds      MAX_WORDS       ; offset in PARSE_BUF
+WORD_LEN        ds      MAX_WORDS       ; 0: no word (the unknown one is kept too)
+WORD_TEXT       ds      PARSE_MAX + 1    ; %w: a word, 0-terminated
+DM_GROUP        db      0
+
+        ; Characters that are spaces, and those that go
+SEPARATORS      db      " ,.?!();:[]{}"
+SEPARATORS_N    equ     $ - SEPARATORS
+DROPPED         db      "'`-", 34
+DROPPED_N       equ     $ - DROPPED
+
+        ;---------------------------------------------------------------------
+        ; The line entered (input.a80)
+PARSE_LINE:
+        ld      hl, INPUT_LINE
+
+        ; HL = text, 0-terminated: words, v9, flags 2 and 4.
+        ; Destroys: all but IX, IY
+PARSE_TEXT:
+        push    hl
+        ld      a, F_ENTERED
+        call    FLAG_RESET
+        ld      a, F_SAID_OK
+        call    FLAG_RESET
+        pop     hl
+        xor     a
+        ld      (WORD_COUNT), a
+        ld      (VARS + V_NOT_FOUND), a
+        ld      de, WORD_LEN
+        ld      b, MAX_WORDS
+PT_CLEAR:
+        ld      (de), a
+        inc     de
+        djnz    PT_CLEAR
+        ; clean into PARSE_BUF
+        ld      de, PARSE_BUF
+        ld      c, 1                    ; 1: a space was the last (or nothing yet)
+PT_IN:
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jr      z, PT_CLEANED
+        cp      "A"
+        jr      c, PT_SPECIAL
+        cp      "Z" + 1
+        jr      nc, PT_SPECIAL
+        or      $20
+        jr      PT_PUT
+PT_SPECIAL:
+        push    hl
+        push    bc
+        ld      hl, DROPPED
+        ld      bc, DROPPED_N
+        cpir
+        jr      z, PT_DROP
+        ld      hl, SEPARATORS
+        ld      bc, SEPARATORS_N
+        cpir
+        pop     bc
+        pop     hl
+        jr      nz, PT_PUT
+        ld      a, c                    ; a space: one, and none at the start
+        or      a
+        jr      nz, PT_IN
+        ld      a, " "
+        ld      c, 1
+        jr      PT_STORE
+PT_DROP:
+        pop     bc
+        pop     hl
+        jr      PT_IN
+PT_PUT:
+        ld      c, 0
+PT_STORE:
+        ld      (de), a
+        inc     de
+        ld      a, e
+        sub     low(PARSE_BUF)
+        cp      PARSE_MAX
+        jr      c, PT_IN
+PT_CLEANED:
+        ld      a, c                    ; no space at the end
+        or      a
+        jr      z, PT_END0
+        ld      a, e
+        cp      low(PARSE_BUF)
+        jr      z, PT_END0
+        dec     de
+PT_END0:
+        xor     a
+        ld      (de), a
+        ; the words
+        ld      de, PARSE_BUF
+PT_WORD:
+        ld      a, (de)
+        or      a
+        jr      z, PT_DONE
+        push    de
+        call    DICT_MATCH              ; B = length, DM_GROUP
+        pop     de
+        ld      a, b
+        or      a
+        jr      z, PT_UNKNOWN
+        ld      a, (DM_GROUP)
+        or      a
+        jr      z, PT_NEXT              ; ignored ("the", "a" ...)
+        ld      a, (WORD_COUNT)
+        cp      MAX_WORDS
+        jr      nc, PT_NEXT
+        call    PT_KEEP
+        ld      a, (DM_GROUP)
+        ld      (hl), a                 ; WORD_GROUP
+        ld      hl, WORD_COUNT
+        inc     (hl)
+PT_NEXT:
+        ld      a, e                    ; past the word and its space
+        add     a, b
+        ld      e, a
+        jr      nc, PT_NEXT1
+        inc     d
+PT_NEXT1:
+        ld      a, (de)
+        cp      " "
+        jr      nz, PT_WORD
+        inc     de
+        jr      PT_WORD
+PT_UNKNOWN:
+        push    de                      ; its length: up to a space or the end
+        ld      b, 0
+PT_UK_LEN:
+        ld      a, (de)
+        or      a
+        jr      z, PT_UK_END
+        cp      " "
+        jr      z, PT_UK_END
+        inc     de
+        inc     b
+        jr      PT_UK_LEN
+PT_UK_END:
+        pop     de
+        ld      a, (WORD_COUNT)
+        inc     a
+        ld      (VARS + V_NOT_FOUND), a
+        dec     a
+        cp      MAX_WORDS
+        call    c, PT_KEEP              ; its text for %w
+PT_DONE:
+        ld      a, (WORD_COUNT)
+        ld      hl, VARS + V_NOT_FOUND
+        or      (hl)
+        ret     z
+        ld      a, F_ENTERED
+        jp      FLAG_SET
+
+        ; Word A (0-based) is at DE, B characters: its place and length.
+        ; Returns HL = its WORD_GROUP entry. Keeps BC, DE
+PT_KEEP:
+        push    de
+        ld      c, a
+        ld      a, e
+        sub     low(PARSE_BUF)
+        ld      e, b                    ; E = length
+        ld      b, 0
+        ld      hl, WORD_POS
+        add     hl, bc
+        ld      (hl), a
+        ld      hl, WORD_LEN
+        add     hl, bc
+        ld      (hl), e
+        ld      hl, WORD_GROUP
+        add     hl, bc
+        ld      b, e
+        pop     de
+        ret
+
+        ; DE = a place in PARSE_BUF: B = length of the longest word of the
+        ; list that is there (0: none), DM_GROUP its group. The list is
+        ; sorted, so C (characters of the current entry that match) carries
+        ; from one entry to the next: an entry that shares more than C
+        ; characters with the one before differs where that one did.
+DICT_MATCH:
+        ld      b, 0
+        ld      hl, (ROOM_HDR)
+        ld      a, h
+        or      l
+        ret     z
+        push    de
+        ld      de, RH_WORDS
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        pop     de
+        ld      c, 0
+DM_ENTRY:
+        ld      a, (hl)                 ; shared characters
+        inc     hl
+        cp      $ff
+        ret     z
+        cp      c
+        jr      z, DM_CMP
+        jr      nc, DM_SKIP             ; more than matched: no
+        ld      c, a
+DM_CMP:
+        push    hl
+        ld      l, c
+        ld      h, 0
+        add     hl, de
+        ld      a, (hl)                 ; the line's character
+        pop     hl
+        xor     (hl)
+        and     $7f
+        jr      nz, DM_SKIP             ; differs: C stays where
+        inc     c
+        ld      a, (hl)
+        inc     hl
+        rla
+        jr      nc, DM_CMP
+        push    hl                      ; the whole entry: and the line's word ends?
+        ld      l, c
+        ld      h, 0
+        add     hl, de
+        ld      a, (hl)
+        pop     hl
+        or      a
+        jr      z, DM_HIT
+        cp      " "
+        jr      nz, DM_GROUP_SKIP
+DM_HIT:
+        ld      b, c                    ; (a later hit is longer: sorted)
+        ld      a, (hl)
+        ld      (DM_GROUP), a
+DM_GROUP_SKIP:
+        inc     hl
+        jr      DM_ENTRY
+DM_SKIP:
+        ld      a, (hl)
+        inc     hl
+        rla
+        jr      nc, DM_SKIP
+        inc     hl                      ; the group
+        jr      DM_ENTRY
+
+        ;---------------------------------------------------------------------
+        ; %w<n> (message.a80): A = n -> HL = the word as typed (cleaned),
+        ; 0-terminated; carry if there is none. Keeps DE (the formatter's
+        ; output)
+INPUT_WORD:
+        push    de
+        call    IW_COPY
+        pop     de
+        ret
+IW_COPY:
+        dec     a
+        cp      MAX_WORDS
+        ccf
+        ret     c
+        ld      c, a
+        ld      b, 0
+        ld      hl, WORD_LEN
+        add     hl, bc
+        ld      a, (hl)
+        or      a
+        scf
+        ret     z
+        push    af
+        ld      hl, WORD_POS
+        add     hl, bc
+        ld      c, (hl)
+        ld      hl, PARSE_BUF
+        add     hl, bc
+        pop     af
+        ld      c, a
+        ld      de, WORD_TEXT
+        ldir
+        xor     a
+        ld      (de), a
+        ld      hl, WORD_TEXT
+        ret
+
+        ;---------------------------------------------------------------------
+        ; said(n, groups): true if flag 2 is set, flag 4 is not, and the
+        ; words are these (1 anyword, 255 the rest of the line); then flag 4
+T_SAID:
+        pop     hl
+        ld      b, (hl)                 ; n
+        inc     hl
+        push    hl
+        ld      a, l                    ; the return: after the n groups
+        add     a, b
+        ld      l, a
+        jr      nc, TS_RET
+        inc     h
+TS_RET:
+        ex      (sp), hl                ; HL = the groups, the return on the stack
+        ld      a, (FLAGS + F_ENTERED / 8)
+        and     1 << (F_ENTERED & 7)
+        ret     z                       ; (no carry: false)
+        ld      a, (FLAGS + F_SAID_OK / 8)
+        and     1 << (F_SAID_OK & 7)
+        ret     nz                      ; (and a: no carry)
+        ld      de, WORD_GROUP
+        ld      a, (WORD_COUNT)
+        ld      c, a
+TS_WORD:
+        ld      a, (hl)
+        inc     hl
+        cp      G_ROL
+        jr      z, TS_TRUE
+        dec     c                       ; a word must be there
+        jp      m, TS_FALSE
+        cp      G_ANYWORD
+        jr      z, TS_NEXT
+        ex      de, hl
+        cp      (hl)
+        ex      de, hl
+        jr      nz, TS_FALSE
+TS_NEXT:
+        inc     de
+        djnz    TS_WORD
+        ld      a, c                    ; and no more words
+        or      a
+        jr      nz, TS_FALSE
+TS_TRUE:
+        ld      a, F_SAID_OK
+        call    FLAG_SET
+        scf
+        ret
+TS_FALSE:
+        or      a
+        ret
+
+        ; parse(s): string s parsed as if entered
+A_PARSE:
+        pop     hl
+        ARG
+        push    hl
+        call    STRING_ADDR
+        jp      PARSE_TEXT

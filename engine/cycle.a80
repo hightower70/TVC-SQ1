@@ -52,7 +52,6 @@ AGI_START:
 CYCLE_LOOP:
         call    WAIT_FRAME
         call    FRAME_WORK              ; blit (objects module)
-        call    KEY_SCAN
         ld      a, (VARS + V_DELAY)     ; time for a cycle? (2 per frame, 5 per v10)
         or      a
         jr      nz, CL_DELAY
@@ -175,10 +174,7 @@ A_PLAYER_CONTROL:
         ; stops the ego if it already goes that way (as on the PC); two
         ; keys together give the diagonals
 READ_INPUT:
-        ld      a, KEY_ROW_CURSOR
-        out     (PORT_KBD_ROW), a
-        in      a, (PORT_KBD_READ)
-        cpl
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)   ; (the interrupt's scan, input.a80)
         and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
         ld      hl, KEYS_HELD
         ld      b, (hl)

@@ -17,6 +17,7 @@
         ;*********************************************************************
 
         include "engine/defs.a80"
+        define  GAME_OBJECTS            ; the game build (irq.a80 scans the keyboard, sprite.a80 clips)
 
         output  "agi.bin"               ; the static part only (the units: their own files)
         org     PROGRAM_START_ADDRESS
@@ -35,7 +36,6 @@ ENTRY:
         include "engine/text.a80"
         include "engine/zx7.a80"
         include "engine/screen.a80"
-        define  GAME_OBJECTS
         define  PACKED_VIEWS            ; views: packed loops, unpacked into the loop heap
 OBJ_SIZE        equ     64              ; sprite fields, then the AGI fields (object.a80)
 OBJ_MAX         equ     20
@@ -51,6 +51,7 @@ BLIT_STACK      equ     1
         include "engine/message.a80"
         include "engine/window.a80"
         include "engine/input.a80"
+        include "engine/parser.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64

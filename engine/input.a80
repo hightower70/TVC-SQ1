@@ -1,7 +1,9 @@
         ;*********************************************************************
         ; Keyboard and the input line
         ;
-        ; KEY_SCAN (every frame) reads matrix rows 0-7 and queues each key
+        ; KEY_SCAN (in the frame interrupt, so no key is missed while a cycle
+        ; takes several frames) reads matrix rows 0-9 into KEY_NOW, which the
+        ; rest of the engine reads instead of the ports, and queues each key
         ; that went down as an AGI key code: E = ASCII (Ctrl + letter 1-26,
         ; RETURN 13, DEL 8, ESC 27), D = PC scan code (Alt + 1..9, 0: F1..F10,
         ; 59..68, ASCII 0). The cursor keys (row 8) steer the ego (cycle.a80).
@@ -14,7 +16,7 @@
 KEY_QUEUE       equ     8               ; keys (2 bytes each), a power of 2
 INPUT_MAX       equ     36              ; characters of the line
 
-KEY_NOW         ds      8               ; rows 0-7, 1 = down
+KEY_NOW         ds      10              ; rows 0-9, 1 = down
 KEY_PREV        ds      8
 KEY_HEAD        db      0               ; next to take (index * 2)
 KEY_TAIL        db      0               ; next free
@@ -30,8 +32,8 @@ LAST_LEN        db      0               ; the last line entered (echo.line)
 LAST_LINE       ds      INPUT_MAX + 1
 
         ;---------------------------------------------------------------------
-        ; Every frame: the keys that went down since the last frame -> queue.
-        ; Destroys: A, BC, DE, HL
+        ; Every frame (interrupt): the matrix, and the keys that went down
+        ; since the last frame -> queue. Destroys: A, BC, DE, HL
 KEY_SCAN:
         ld      hl, KEY_NOW
         ld      c, 0
@@ -43,8 +45,9 @@ KS_READ:
         ld      (hl), a
         inc     hl
         inc     c
-        bit     3, c
-        jr      z, KS_READ
+        ld      a, c
+        cp      10
+        jr      c, KS_READ
         ld      hl, KEY_NOW
         ld      de, KEY_PREV
         ld      c, 0                    ; key index: row * 8 + bit
@@ -164,12 +167,14 @@ KEY_GET:
         ; do not count). The box waited for every key to go up, so a key down
         ; from now on is a new one. Destroys: A, BC, DE, HL
 KEY_FLUSH:
+        di
         ld      hl, KEY_PREV
         ld      b, 8 + 2                ; KEY_PREV, KEY_HEAD, KEY_TAIL
 KF_ZERO:
         ld      (hl), 0
         inc     hl
         djnz    KF_ZERO
+        ei
         ret
 
         ; The matrix (row * 8 + bit) in ASCII, without and with SHIFT. The
@@ -330,15 +335,6 @@ INPUT_SHOW:
 IS_DONE:
         VID_OUT
         ret
-
-        ;---------------------------------------------------------------------
-        ; The line entered (INPUT_LINE, INPUT_LEN characters): the parser
-        ; (step 4) will fill the words and v9; for now only flag 2.
-PARSE_LINE:
-        ld      a, F_ENTERED
-        call    FLAG_SET
-        ld      a, F_SAID_OK
-        jp      FLAG_RESET
 
         ;---------------------------------------------------------------------
         ; The commands

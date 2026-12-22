@@ -942,7 +942,7 @@ Steps:
    `prevent.input`, `cancel.line`, `echo.line`), Enter → the parser —
    done.
 4. Parser: packed word list, `parse` / `said` (`anyword` 1, `rol` 9999),
-   v9 unknown word, flags 2 and 4.
+   v9 unknown word, flags 2 and 4 — done.
 5. Menus (`set.menu`, `set.menu.item`, `submit.menu`, `menu.input`) and
    `set.key` controllers.
 6. Test in YATE: typing in room 1 and 2 (`look`), the popups, the status
@@ -1025,6 +1025,45 @@ reached through `set.key` controllers (step 5). Not done: `get.string`,
 Cost: static +768 bytes. Room 1's loop heap is 5 327 bytes, 279 over the
 2 × 2 524 it needs: the parser's word list (4.8 KB raw) does not fit in
 the static part as it is; step 4 has to find its room first.
+
+**Parser (step 4).** Placement decided 2026-12-22: each room unit carries
+only the words its logics and the resident logics test, plus the ignored
+ones; a word SQ1 knows but no loaded logic tests counts as unknown.
+`tools/words.py` renumbers the word groups into one byte for the whole
+game (0 ignored, 1 anyword, 255 rol, 2… the 240 groups `said` tests, kept
+in `gen/wordgroups.json`), so `said` takes one byte a word in the compiled
+logics, and packs the unit's list: sorted, prefix count, characters (last
+with bit 7), group; `$ff` ends it (unit header +12). Room 1: 368 words,
+2 163 bytes; room 2: 332 words, 1 932 bytes.
+`engine/parser.a80`: the line is cleaned as AGI does (lower case;
+`, . ? ! ( ) ; : [ ] { }` are spaces; `' ` - "` go; single spaces), then
+each word is the longest entry that matches there and ends at a space
+(entries with a space, "closet door", work so). One pass over the sorted
+list, with no decoded copy: the count of matching characters carries from
+an entry to the next. Ignored words are skipped, 10 words at most; an
+unknown word sets v9 to its number and ends the parse. `said` (anyword,
+rol, flag 4), `parse(s)`, `%w<n>` (the word as cleaned).
+Room for it:
+- the loop heap rule is now the largest loop + 1.5 KB for the others
+  (`HEAP_OTHERS`; the heap is a cache that flushes when full), not twice
+  the largest loop;
+- the packed pictures are the unit's last part (header +14): once
+  `draw.pic` has unpacked them the heap may grow down over them
+  (`HEAP_LOW`, taken at the next flush, so the heap walk stays valid). A
+  later `draw.pic` with the heap there reads the unit again (the same
+  bytes, so the room logic that runs is not disturbed) and flushes the
+  heap. Room 1: heap 4 822 bytes once the picture is drawn (needs 4 060),
+  2 978 before; room 2: 6 494 / 5 311.
+- static part +256 bytes (parser in, `said` arguments halved).
+The keyboard scan moved into the frame interrupt (a cycle can take several
+frames: fast typing lost keys); the rest of the engine reads its snapshot
+`KEY_NOW` instead of the ports.
+Tested in room 2: "look" (logic 0: "You'll have to be more specific."),
+"look around" and "look at the room" (the hallway), "Look, ELEVATOR!",
+"open the closet door" (the two-word entry), "xyzzy" (`I don't understand
+"xyzzy"`). Room 1's archive console re-reads the unit through `draw.pic`;
+the room comes back pixel-exact. Rooms 1 and 2 pixel-exact; the heap
+flushed once at the start of each room and not while walking.
 
 ## Sources
 

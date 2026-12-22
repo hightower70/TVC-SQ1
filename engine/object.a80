@@ -81,6 +81,7 @@ PIC_LOADED      db      0               ; the priority data is there
 POOL_PTR        dw      SAVE_POOL
 POOL_FAIL       db      0               ; objects that got no save buffer (tests)
 HEAP_BASE       dw      PRI_BUF         ; loop heap: start (after the room unit, ROOM_LOAD)
+HEAP_LOW        dw      PRI_BUF         ; its start from the next flush on (draw.pic lowers it)
 HEAP_PTR        dw      PRI_BUF         ; first free byte
 HEAP_FLUSHED    db      0               ; the heap was emptied (ENSURE_LOOPS)
 HEAP_FLUSHES    dw      0               ; times it was emptied (tests)
@@ -185,7 +186,8 @@ ONR_LOOP:
         djnz    ONR_LOOP
         ld      hl, SAVE_POOL
         ld      (POOL_PTR), hl
-        ld      hl, (HEAP_BASE)
+        ld      hl, (HEAP_LOW)
+        ld      (HEAP_BASE), hl
         ld      (HEAP_PTR), hl
         xor     a
         ld      (BLOCK_ON), a
@@ -784,7 +786,8 @@ CF_TMP          ds      80              ; one row (cels are up to 160 pixels)
         ; Empties the heap: every object loses its loop and odd-x cel and
         ; is drawn again. Keeps IX
 HEAP_FLUSH:
-        ld      hl, (HEAP_BASE)
+        ld      hl, (HEAP_LOW)
+        ld      (HEAP_BASE), hl
         ld      (HEAP_PTR), hl
         ld      a, 1
         ld      (HEAP_FLUSHED), a
@@ -1741,11 +1744,29 @@ A_DRAW_PIC:
         pop     hl
         ARG_VAR
         push    hl
-        ld      c, a
+        push    af
         ld      hl, (ROOM_HDR)          ; the pictures of the room unit
         ld      a, h
         or      l
-        ret     z
+        jr      z, DP_NONE
+        ld      de, RH_END              ; the heap may have gone over them: read the unit again
+        add     hl, de                  ; (the same bytes: the logic that runs stays as it is)
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, (HEAP_BASE)
+        or      a
+        sbc     hl, de
+        jr      z, DP_THERE
+        ld      a, (ROOM_NOW)
+        ld      hl, ROOM_NOW
+        ld      (hl), $ff
+        call    ROOM_LOAD
+        call    HEAP_FLUSH
+DP_THERE:
+        pop     af
+        ld      c, a
+        ld      hl, (ROOM_HDR)
         ld      de, RH_NPICS
         add     hl, de
         ld      b, (hl)
@@ -1792,7 +1813,18 @@ DP_FOUND:
         call    dzx7_turbo
         ld      a, 1
         ld      (PIC_LOADED), a
+        ld      hl, (ROOM_HDR)          ; the packed pictures are free now
+        ld      de, RH_PIC_DATA
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      (HEAP_LOW), hl          ; (taken at the next flush: loops may sit above it now)
         jp      SPRITE_FORGET
+DP_NONE:
+        pop     af
+        ret
 
         ; show.pic: the compose buffer onto the screen
 A_SHOW_PIC:

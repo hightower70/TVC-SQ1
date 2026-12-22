@@ -397,11 +397,6 @@ STRING_ADDR:
         add     hl, bc
         ret
 
-        ; The player's input is not parsed yet (step 4): no words
-INPUT_WORD:
-        scf
-        ret
-
 FMT_TABLE       dw      0               ; the table of the outermost message
 FMT_TYPE        db      0
 FMT_N           db      0

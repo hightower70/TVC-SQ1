@@ -12,6 +12,9 @@
         ;   +5  dw  views: db count, then db number, dw address
         ;   +7  dw  pictures (PIC_ENTRY bytes each), +9 db their count
         ;   +10 dw  end of the unit: the loop heap starts there
+        ;   +12 dw  the parser's words (parser.a80)
+        ;   +14 dw  the packed pictures, the last part: once draw.pic has
+        ;           unpacked them the loop heap may grow down to there
         ; The unit is loaded after the priority data (PRI_BUF, at the start
         ; of the transient area), so its address depends on the room.
         ;
@@ -29,6 +32,7 @@ RH_VIEWS        equ     5
 RH_PICS         equ     7
 RH_NPICS        equ     9
 RH_END          equ     10
+RH_PIC_DATA     equ     14
 
 OS_CAS_BKIN     equ     $d2
 OS_CAS_OPEN     equ     $d3
@@ -127,6 +131,7 @@ RL_READ:
         ld      h, (hl)
         ld      l, a
         ld      (HEAP_BASE), hl
+        ld      (HEAP_LOW), hl
         ld      (HEAP_PTR), hl
         scf
         ret

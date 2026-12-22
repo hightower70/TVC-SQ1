@@ -99,6 +99,15 @@ INTERRUPT_ROUTINE:
         ld      a, (FRAME_COUNT)
         inc     a
         ld      (FRAME_COUNT), a
+        ifdef   GAME_OBJECTS            ; the game: the keyboard, once a frame (input.a80)
+        push    hl
+        push    bc
+        push    de
+        call    KEY_SCAN
+        pop     de
+        pop     bc
+        pop     hl
+        endif
 IR_NOT_FRAME:
         ld      a, (hl)
         inc     a

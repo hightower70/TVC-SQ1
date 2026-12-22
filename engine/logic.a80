@@ -44,11 +44,10 @@ SF_DONE:
         or      a
         jp      (hl)
 
-STUB_SAID:                              ; count, count words: false
+STUB_SAID:                              ; count, count groups (bytes): false
         pop     hl
         ld      a, (hl)
         inc     hl
-        add     a, a
         add     a, l
         ld      l, a
         jr      nc, SF_DONE
