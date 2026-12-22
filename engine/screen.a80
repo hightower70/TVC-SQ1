@@ -1,0 +1,59 @@
+        ;*********************************************************************
+        ; Screen set-up: CRTC, the status and input bands
+        ;*********************************************************************
+
+        ;---------------------------------------------------------------------
+        ; CRTC: 48 character rows (192 lines), vertical sync moved to centre them
+CRTC_INIT:
+        ld      hl, CRTC_TABLE
+CI_LOOP:
+        ld      a, (hl)
+        cp      $ff
+        ret     z
+        out     (CRTC_ADDRESS), a
+        inc     hl
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        inc     hl
+        jr      CI_LOOP
+
+CRTC_TABLE:
+        db      6, SCREEN_ROWS                  ; vertical displayed
+        db      7, CRTC_VSYNC                   ; vertical sync position
+        db      $ff
+
+        ifndef  CRTC_VSYNC
+CRTC_VSYNC equ  60                      ; 192 lines centred in the frame
+        endif
+
+        ;---------------------------------------------------------------------
+        ; Status band: white bar, black text (AGI's status line)
+DRAW_STATUS:
+        ld      a, STATUS_LINE
+        ld      b, 8
+        ld      c, $ff
+        call    FILL_LINES
+        ld      a, $ff
+        ld      (TEXT_INVERSE), a
+        ld      hl, TXT_SCORE
+        ld      a, STATUS_LINE
+        ld      c, TEXT_COL0 + 1
+        call    PRINT_AT
+        ld      hl, TXT_SOUND
+        ld      a, STATUS_LINE
+        ld      c, TEXT_COL0 + 30
+        call    PRINT_AT
+        xor     a
+        ld      (TEXT_INVERSE), a
+        ret
+
+        ; Input band: the prompt
+DRAW_PROMPT:
+        ld      hl, TXT_PROMPT
+        ld      a, PROMPT_LINE
+        ld      c, TEXT_COL0
+        jp      PRINT_AT
+
+TXT_SCORE       db      "Score:0 of 202", 0
+TXT_SOUND       db      "Sound:on", 0
+TXT_PROMPT      db      ">", 0

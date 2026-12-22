@@ -1,0 +1,190 @@
+        ;*********************************************************************
+        ; Room units: one file per room ("R001" ...), read with the
+        ; operating system's file functions (RST 30h, the cassette class:
+        ; tape, or a disk when a DOS has taken the class over; YATE reads
+        ; the files beside the program, or of --cassette).
+        ;
+        ; A unit file: dw load address, then the unit, which starts with
+        ; its header (built by tools/roomunits.py):
+        ;   +0  dw  "RM"
+        ;   +2  db  room number
+        ;   +3  dw  logics: db count, then db number, dw address
+        ;   +5  dw  views: db count, then db number, dw address
+        ;   +7  dw  pictures (PIC_ENTRY bytes each), +9 db their count
+        ;   +10 dw  end of the unit: the loop heap starts there
+        ; The unit is loaded after the priority data (PRI_BUF, at the start
+        ; of the transient area), so its address depends on the room.
+        ;
+        ; The ROM pages its code over U3 while it works: the calls run on
+        ; LOAD_STACK, below $C000. The interrupt routine stays ours (it only
+        ; touches ports and static variables).
+        ;*********************************************************************
+
+ROOM_MAGIC      equ     "M" << 8 | "R"
+PIC_ENTRY       equ     8               ; dw visual, dw priority, db number, offset, -, -
+
+RH_ROOM         equ     2
+RH_LOGICS       equ     3
+RH_VIEWS        equ     5
+RH_PICS         equ     7
+RH_NPICS        equ     9
+RH_END          equ     10
+
+OS_CAS_BKIN     equ     $d2
+OS_CAS_OPEN     equ     $d3
+OS_CAS_CLOSE    equ     $d4
+OS_ERR_EOF      equ     $ec
+
+ROOM_HDR        dw      0               ; the unit in memory (0: none)
+ROOM_NOW        db      $ff             ; its room number
+LOAD_ERROR      db      0               ; last error of the operating system (tests)
+LD_SP           dw      0
+LD_ADDR         dw      0
+LOAD_NAME       db      4, "R000"
+
+        ; A = room: its unit into memory (nothing to do if it is there).
+        ; Carry: loaded. Destroys A, BC, DE, HL
+ROOM_LOAD:
+        ld      hl, ROOM_NOW
+        cp      (hl)
+        scf
+        ret     z
+        ld      c, a
+        ld      b, "0" - 1              ; the name: "R" and three digits
+RL_100:
+        inc     b
+        sub     100
+        jr      nc, RL_100
+        add     a, 100
+        ld      hl, LOAD_NAME + 2
+        ld      (hl), b
+        ld      b, "0" - 1
+RL_10:
+        inc     b
+        sub     10
+        jr      nc, RL_10
+        add     a, 10 + "0"
+        inc     hl
+        ld      (hl), b
+        inc     hl
+        ld      (hl), a
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        push    bc                      ; C = room
+        ld      de, LOAD_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, RL_FAIL
+        ld      de, LD_ADDR             ; where the unit goes
+        ld      bc, 2
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, RL_FAIL_CLOSE
+        ld      hl, (LD_ADDR)           ; below the transient area: not a unit
+        ld      de, PRI_BUF
+        or      a
+        sbc     hl, de
+        jr      c, RL_FAIL_CLOSE
+        ld      hl, 0                   ; the old unit is gone from here on
+        ld      (ROOM_HDR), hl
+        ld      a, $ff
+        ld      (ROOM_NOW), a
+        ld      hl, HEAP_END
+        ld      de, (LD_ADDR)
+        or      a
+        sbc     hl, de
+        ld      b, h
+        ld      c, l                    ; up to the end of the transient area
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      z, RL_READ
+        cp      OS_ERR_EOF              ; (shorter than that: the usual case)
+        jr      nz, RL_FAIL_CLOSE
+RL_READ:
+        rst     $30
+        db      OS_CAS_CLOSE
+        pop     bc
+        ld      sp, (LD_SP)
+        ld      hl, (LD_ADDR)
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, ROOM_MAGIC
+        or      a
+        sbc     hl, de
+        jr      nz, RL_BAD
+        ld      hl, (LD_ADDR)
+        ld      (ROOM_HDR), hl
+        ld      a, c
+        ld      (ROOM_NOW), a
+        ld      de, RH_END
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      (HEAP_BASE), hl
+        ld      (HEAP_PTR), hl
+        scf
+        ret
+RL_FAIL_CLOSE:
+        ld      (LOAD_ERROR), a
+        rst     $30
+        db      OS_CAS_CLOSE
+        jr      RL_OUT
+RL_FAIL:
+        ld      (LOAD_ERROR), a
+RL_OUT:
+        pop     bc
+        ld      sp, (LD_SP)
+        or      a
+        ret
+RL_BAD:
+        ld      a, $ff
+        ld      (LOAD_ERROR), a
+        or      a
+        ret
+
+        ; B = number, HL = a list of the unit (db count, then db number,
+        ; dw address each). Output: carry and DE = the address if found.
+        ; Keeps B
+LIST_FIND:
+        ld      c, (hl)
+        inc     hl
+LF_LOOP:
+        ld      a, c
+        or      a
+        ret     z
+        ld      a, (hl)
+        inc     hl
+        cp      b
+        jr      z, LF_HIT
+        inc     hl
+        inc     hl
+        dec     c
+        jr      LF_LOOP
+LF_HIT:
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        scf
+        ret
+
+        ; A = number, E = header offset of a list. Output: carry and DE =
+        ; the address if the unit has it. Destroys A, BC, HL
+ROOM_FIND:
+        ld      b, a
+        ld      hl, (ROOM_HDR)
+        ld      a, h
+        or      l
+        ret     z
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        jr      LIST_FIND

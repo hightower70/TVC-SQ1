@@ -1,0 +1,217 @@
+        ;*********************************************************************
+        ; The AGI cycle (docs/agi_semantics.md) and new.room
+        ;
+        ; Every frame: wait for the frame interrupt, blit. Every v10 * 2.5
+        ; frames (v10 = 0 counts as 1) one cycle: input, motions, logic 0,
+        ; objects. A new.room inside logic 0 resets the stack to the
+        ; cycle's and runs logic 0 again in the new room.
+        ;*********************************************************************
+
+V_ROOM          equ     0
+V_PREV_ROOM     equ     1
+V_EGO_BORDER    equ     2
+V_OBJ_BORDER_NR equ     4
+V_OBJ_BORDER    equ     5
+V_EGO_DIR       equ     6
+V_NOT_FOUND     equ     9
+V_DELAY         equ     10
+V_EGO_VIEW      equ     16
+V_KEY           equ     19
+
+F_ENTERED       equ     2
+F_SAID_OK       equ     4
+F_NEW_ROOM      equ     5
+F_RESTART       equ     6
+F_SOUND_ON      equ     9
+F_LOGIC0_FIRST  equ     11
+F_RESTORED      equ     12
+
+CYCLE_SP        dw      0               ; the stack while logic 0 runs
+CYCLE_COUNT     dw      0
+TIME_ACC        db      0               ; half frames since the last cycle
+PLAYER_CONTROL  db      0               ; 1: the keys steer the ego (v6)
+KEYS_HELD       db      0
+
+        ;---------------------------------------------------------------------
+AGI_START:
+        ld      hl, VARS
+        ld      de, VARS + 1
+        ld      bc, 256 + 31
+        ld      (hl), 0
+        ldir                            ; VARS and FLAGS (right after)
+        ld      a, F_LOGIC0_FIRST
+        call    FLAG_SET
+        ld      a, F_NEW_ROOM
+        call    FLAG_SET
+        ld      a, F_SOUND_ON
+        call    FLAG_SET
+        xor     a
+        ld      (PLAYER_CONTROL), a
+        call    OBJECTS_RESET
+
+CYCLE_LOOP:
+        call    WAIT_FRAME
+        call    FRAME_WORK              ; blit (objects module)
+        ld      a, (VARS + V_DELAY)     ; time for a cycle? (2 per frame, 5 per v10)
+        or      a
+        jr      nz, CL_DELAY
+        inc     a
+CL_DELAY:
+        ld      b, a
+        add     a, a
+        add     a, a
+        add     a, b
+        ld      b, a                    ; v10 * 5
+        ld      hl, TIME_ACC
+        ld      a, (hl)
+        add     a, 2
+        ld      (hl), a
+        cp      b
+        jr      c, CYCLE_LOOP
+        ld      (hl), 0
+
+        call    READ_INPUT
+        ld      a, (PLAYER_CONTROL)     ; ego direction <-> v6
+        or      a
+        jr      nz, CL_PLAYER
+        ld      a, (EGO_DIRECTION)
+        ld      (VARS + V_EGO_DIR), a
+        jr      CL_MOTIONS
+CL_PLAYER:
+        ld      a, (VARS + V_EGO_DIR)
+        ld      (EGO_DIRECTION), a
+CL_MOTIONS:
+        call    CHECK_MOTIONS
+        ld      (CYCLE_SP), sp
+CYCLE_LOGIC0:
+        call    LOGIC_000
+        ld      a, (VARS + V_EGO_DIR)
+        ld      (EGO_DIRECTION), a
+        xor     a
+        ld      (VARS + V_OBJ_BORDER), a
+        ld      (VARS + V_OBJ_BORDER_NR), a
+        ld      a, F_NEW_ROOM
+        call    FLAG_RESET
+        ld      a, F_RESTART
+        call    FLAG_RESET
+        ld      a, F_RESTORED
+        call    FLAG_RESET
+        call    UPDATE_OBJECTS
+        ld      a, F_ENTERED
+        call    FLAG_RESET
+        ld      a, F_SAID_OK
+        call    FLAG_RESET
+        xor     a
+        ld      (VARS + V_NOT_FOUND), a
+        ld      (VARS + V_KEY), a
+        ld      hl, (CYCLE_COUNT)
+        inc     hl
+        ld      (CYCLE_COUNT), hl
+        jp      CYCLE_LOOP
+
+        ;---------------------------------------------------------------------
+        ; new.room(n): set up room n and run logic 0 again
+A_NEW_ROOM:
+        pop     hl
+        ARG
+        jr      NEW_ROOM
+A_NEW_ROOM_V:
+        pop     hl
+        ARG_VAR
+NEW_ROOM:
+        ld      (NR_ROOM), a            ; its unit (loader.a80); the caller's code may go
+        call    ROOM_LOAD
+        jr      c, NR_LOADED
+        ld      a, (NR_ROOM)            ; no such unit
+        ld      (MISSING_LOGIC), a
+        ifdef   ROOM_FALLBACK           ; tests: a room not in this build
+        ld      a, ROOM_FALLBACK
+        ld      (NR_ROOM), a
+        call    ROOM_LOAD
+        endif
+NR_LOADED:
+        ld      a, (NR_ROOM)
+        ld      b, a
+        ld      a, (VARS + V_ROOM)
+        ld      (VARS + V_PREV_ROOM), a
+        ld      a, b
+        ld      (VARS + V_ROOM), a
+        ld      a, 1
+        ld      (PLAYER_CONTROL), a
+        call    OBJECTS_NEW_ROOM        ; objects, horizon, block, ego by v2, v16
+        xor     a
+        ld      (VARS + V_OBJ_BORDER), a
+        ld      (VARS + V_OBJ_BORDER_NR), a
+        ld      (VARS + V_EGO_BORDER), a
+        ld      (VARS + V_NOT_FOUND), a
+        ld      a, F_NEW_ROOM
+        call    FLAG_SET
+        ld      a, F_ENTERED
+        call    FLAG_RESET
+        ld      sp, (CYCLE_SP)
+        jp      CYCLE_LOGIC0
+
+NR_ROOM         db      0
+
+A_PROGRAM_CONTROL:
+        xor     a
+        ld      (PLAYER_CONTROL), a
+        ret
+
+A_PLAYER_CONTROL:
+        ld      a, 1
+        ld      (PLAYER_CONTROL), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Keys: a cursor key pressed (not held) sets v6 to its direction, or
+        ; stops the ego if it already goes that way (as on the PC); two
+        ; keys together give the diagonals
+READ_INPUT:
+        ld      a, KEY_ROW_CURSOR
+        out     (PORT_KBD_ROW), a
+        in      a, (PORT_KBD_READ)
+        cpl
+        and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
+        ld      hl, KEYS_HELD
+        ld      b, (hl)
+        ld      (hl), a
+        cp      b
+        ret     z                       ; no change
+        or      a
+        ret     z                       ; released: keep going
+        ld      a, (PLAYER_CONTROL)
+        or      a
+        ret     z
+        ld      a, (hl)
+        ld      c, 0                    ; index: up 1, down 2, left 4, right 8
+        bit     KEY_BIT_UP, a
+        jr      z, RI_1
+        set     0, c
+RI_1:
+        bit     KEY_BIT_DOWN, a
+        jr      z, RI_2
+        set     1, c
+RI_2:
+        bit     KEY_BIT_LEFT, a
+        jr      z, RI_3
+        set     2, c
+RI_3:
+        bit     KEY_BIT_RIGHT, a
+        jr      z, RI_4
+        set     3, c
+RI_4:
+        ld      b, 0
+        ld      hl, KEY_DIRECTIONS
+        add     hl, bc
+        ld      a, (hl)
+        ld      hl, VARS + V_EGO_DIR
+        cp      (hl)
+        jr      nz, RI_SET
+        xor     a                       ; the same way again: stop
+RI_SET:
+        ld      (hl), a
+        ret
+
+KEY_DIRECTIONS:                         ; up 1, down 2, left 4, right 8 -> AGI direction
+        db      0, 1, 5, 0, 7, 8, 6, 7, 3, 2, 4, 3, 0, 1, 5, 0

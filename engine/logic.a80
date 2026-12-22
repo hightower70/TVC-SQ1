@@ -1,0 +1,273 @@
+        ;*********************************************************************
+        ; Logic runtime: the engine side of tools/logic2z80.py
+        ;
+        ; A compiled logic calls A_xxx (actions) and T_xxx (tests) with the
+        ; arguments as bytes after the CALL. A routine starts with POP HL
+        ; (HL = its arguments), reads them with ARG / ARG_VAR and returns
+        ; with JP (HL) after the last one. Tests return carry set for true.
+        ; VARS (256 bytes) and FLAGS (32 bytes) are page aligned (agi.a80).
+        ;*********************************************************************
+
+        macro   ARG                     ; A = next argument
+        ld      a, (hl)
+        inc     hl
+        endm
+
+        macro   ARG_VAR                 ; A = the variable the next argument names. Destroys DE
+        ld      e, (hl)
+        inc     hl
+        ld      d, high(VARS)
+        ld      a, (de)
+        endm
+
+CUR_MSGS        dw      0               ; messages of the running logic
+MISSING_LOGIC   db      0               ; last logic called but not in this build (tests)
+
+        ;---------------------------------------------------------------------
+        ; Stubs (gen/logic/stubs.a80): skip A argument bytes and return
+STUB_SKIP:
+        pop     hl
+        add     a, l
+        ld      l, a
+        jr      nc, SS_DONE
+        inc     h
+SS_DONE:
+        jp      (hl)
+
+STUB_FALSE:                             ; the same, false
+        pop     hl
+        add     a, l
+        ld      l, a
+        jr      nc, SF_DONE
+        inc     h
+SF_DONE:
+        or      a
+        jp      (hl)
+
+STUB_SAID:                              ; count, count words: false
+        pop     hl
+        ld      a, (hl)
+        inc     hl
+        add     a, a
+        add     a, l
+        ld      l, a
+        jr      nc, SF_DONE
+        inc     h
+        or      a
+        jp      (hl)
+
+        ;---------------------------------------------------------------------
+        ; Flags. A = flag -> HL = its byte, A = its bit mask. Destroys B
+FLAG_POINT:
+        ld      b, a
+        rrca
+        rrca
+        rrca
+        and     31
+        ld      l, a
+        ld      h, high(FLAGS)
+        ld      a, b
+        and     7
+        ld      b, a
+        ld      a, 1
+        ret     z
+FP_SHIFT:
+        add     a, a
+        djnz    FP_SHIFT
+        ret
+
+FLAG_SET:                               ; A = flag. Destroys A, B, HL
+        call    FLAG_POINT
+        or      (hl)
+        ld      (hl), a
+        ret
+
+FLAG_RESET:
+        call    FLAG_POINT
+        cpl
+        and     (hl)
+        ld      (hl), a
+        ret
+
+FLAG_TEST:                              ; NZ if set
+        call    FLAG_POINT
+        and     (hl)
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Flags and variables
+A_TOGGLE:
+        pop     hl
+        ARG
+        jr      TOGGLE_FLAG
+A_TOGGLE_V:
+        pop     hl
+        ARG_VAR
+TOGGLE_FLAG:
+        push    hl
+        call    FLAG_POINT
+        xor     (hl)
+        ld      (hl), a
+        ret
+
+A_SET_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+        jr      FLAG_SET
+
+A_RESET_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+        jr      FLAG_RESET
+
+T_ISSETV:
+        pop     hl
+        ARG_VAR
+        push    hl
+        call    FLAG_TEST
+        ret     z                       ; (no carry from AND)
+        scf
+        ret
+
+A_LINDIRECTN:                           ; v[v[a]] = n
+        pop     hl
+        ARG_VAR
+        ld      e, a
+        ARG
+        ld      (de), a
+        jp      (hl)
+
+A_LINDIRECTV:                           ; v[v[a]] = v[b]
+        pop     hl
+        ARG_VAR
+        push    af
+        ARG_VAR
+        pop     bc
+        ld      e, b
+        ld      (de), a
+        jp      (hl)
+
+A_RINDIRECT:                            ; v[a] = v[v[b]]
+        pop     hl
+        ld      c, (hl)
+        inc     hl
+        ARG_VAR
+        ld      e, a
+        ld      a, (de)
+        ld      e, c
+        ld      (de), a
+        jp      (hl)
+
+A_RANDOM:                               ; v = lo + random(hi - lo + 1)
+        pop     hl
+        ARG
+        ld      c, a                    ; lo
+        ARG
+        sub     c
+        inc     a
+        ld      b, a                    ; range (0: 256)
+        push    hl
+        call    RANDOM
+        call    SCALE                   ; A = random * range / 256
+        pop     hl
+        add     a, c
+        ld      e, (hl)
+        inc     hl
+        ld      d, high(VARS)
+        ld      (de), a
+        jp      (hl)
+
+        ; A = random byte (xorshift). Keeps BC, DE
+RANDOM:
+        push    hl
+        ld      hl, (RANDOM_SEED)
+        ld      a, h
+        rra
+        ld      a, l
+        rra
+        xor     h
+        ld      h, a
+        ld      a, l
+        rra
+        ld      a, h
+        rra
+        xor     l
+        ld      l, a
+        xor     h
+        ld      h, a
+        ld      (RANDOM_SEED), hl
+        pop     hl
+        ret
+
+RANDOM_SEED     dw      $a5c3
+
+        ; A = A * B / 256 (B = 0 counts as 256). Keeps BC
+SCALE:
+        ld      e, a
+        ld      a, b
+        or      a
+        ld      a, e
+        ret     z
+        push    bc
+        ld      a, b                    ; multiplier, from its top bit
+        ld      d, 0
+        ld      hl, 0
+        ld      b, 8
+SC_LOOP:
+        add     hl, hl
+        rla
+        jr      nc, SC_NEXT
+        add     hl, de
+SC_NEXT:
+        djnz    SC_LOOP
+        ld      a, h
+        pop     bc
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Logics
+A_CALL:
+        pop     hl
+        ARG
+        push    hl
+        jr      CALL_LOGIC
+A_CALL_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+        ; A = logic: run it (resident, or in the room unit), then back
+CALL_LOGIC:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      de, LOGIC_TABLE
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      b, a
+        ld      a, d
+        or      e
+        jr      nz, CL_RUN
+        ld      a, b
+        push    af
+        ld      e, RH_LOGICS
+        call    ROOM_FIND
+        pop     bc
+        jr      c, CL_RUN
+        ld      a, b
+        ld      (MISSING_LOGIC), a
+        ret
+CL_RUN:
+        ld      hl, (CUR_MSGS)
+        push    hl
+        ld      hl, CL_BACK
+        push    hl
+        ex      de, hl
+        jp      (hl)
+CL_BACK:
+        pop     hl
+        ld      (CUR_MSGS), hl
+        ret

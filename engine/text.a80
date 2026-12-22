@@ -1,0 +1,140 @@
+        ;*********************************************************************
+        ; Text in the 2-colour (512 px) bands: 8x8 font, one byte a glyph row.
+        ; Video RAM must be paged in at $8000; the font is below $8000.
+        ;*********************************************************************
+
+TEXT_INVERSE    db      0               ; $ff: black text on a white bar
+
+        ;---------------------------------------------------------------------
+        ; Video address of a byte. Input: A - line (0..191), C - byte column
+        ; Output: DE - address. Destroys: A
+LINE_ADDR:
+        rrca
+        rrca
+        ld      d, a
+        and     $c0
+        or      c
+        ld      e, a
+        ld      a, d
+        and     $3f
+        or      high(VIDEOMEM)
+        ld      d, a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Fills whole lines. Input: A - first line, B - number of lines, C - byte
+        ; Destroys: A, BC, DE, HL
+FILL_LINES:
+        push    bc
+        ld      c, 0
+        call    LINE_ADDR
+        pop     bc
+        ex      de, hl
+FL_LINE:
+        push    bc
+        ld      b, SCREEN_WIDTH
+FL_BYTE:
+        ld      (hl), c
+        inc     hl
+        djnz    FL_BYTE
+        pop     bc
+        djnz    FL_LINE
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Prints a zero terminated string. Input: HL - string, A - line of the
+        ; text's top, C - column (0..63). Output: C - column after the text.
+        ; Destroys: A, B, DE, HL
+PRINT_AT:
+        push    hl
+        call    LINE_ADDR
+        pop     hl
+PA_CHAR:
+        ld      a, (hl)
+        or      a
+        ret     z
+        inc     hl
+        push    hl
+        push    de
+        call    PUT_GLYPH
+        pop     de
+        pop     hl
+        inc     de
+        inc     c
+        jr      PA_CHAR
+
+        ; A - character, DE - video address. Destroys: A, B, DE, HL
+PUT_GLYPH:
+        sub     FONT_FIRST
+        cp      FONT_LAST - FONT_FIRST + 1
+        jr      c, PG_OK
+        ld      a, '?' - FONT_FIRST
+PG_OK:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        push    bc
+        ld      bc, FONT_DATA
+        add     hl, bc
+        ld      a, (TEXT_INVERSE)
+        ld      c, a
+        ld      b, 8
+PG_ROW:
+        ld      a, (hl)
+        xor     c
+        ld      (de), a
+        inc     hl
+        ld      a, e
+        add     a, SCREEN_WIDTH
+        ld      e, a
+        jr      nc, PG_NEXT
+        inc     d
+PG_NEXT:
+        djnz    PG_ROW
+        pop     bc
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Prints A as 3 decimal digits (leading spaces). Input: A - value,
+        ; D - line, C - column. Output: C - next column. Destroys: A, B, DE, HL
+PRINT_NUM3:
+        ld      hl, NUM_BUFFER
+        ld      b, 100
+        call    PN_DIGIT
+        ld      b, 10
+        call    PN_DIGIT
+        add     a, '0'
+        ld      (hl), a
+        inc     hl
+        ld      (hl), 0
+        ; blank leading zeros
+        ld      hl, NUM_BUFFER
+        ld      b, 2
+PN_BLANK:
+        ld      a, (hl)
+        cp      '0'
+        jr      nz, PN_PRINT
+        ld      (hl), ' '
+        inc     hl
+        djnz    PN_BLANK
+PN_PRINT:
+        ld      hl, NUM_BUFFER
+        ld      a, d
+        jp      PRINT_AT
+
+PN_DIGIT:
+        ld      e, '0'
+PND_LOOP:
+        cp      b
+        jr      c, PND_DONE
+        sub     b
+        inc     e
+        jr      PND_LOOP
+PND_DONE:
+        ld      (hl), e
+        inc     hl
+        ret
+
+NUM_BUFFER      ds      4

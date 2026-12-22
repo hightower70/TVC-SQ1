@@ -1,0 +1,916 @@
+# TVCAGI — Space Quest I on the Videoton TV Computer (64k)
+
+Status (2026-12-22): **milestones 1 and 2 done** (screen with raster splits,
+SQ1 pictures, 8×8 text; sprites with priority, control lines and the stack
+copy, optimised 1.85×; see §14); milestone 3 steps 1–7 done (logic
+compiler, AGI cycle and objects; packed views, see *Memory map*; room
+units loaded from files, rooms 1 ⇄ 2, see *Room units*). This document is the architecture and the tool
+chain for the port; the numbers in it were measured from the SQ1 files in
+`agi/sq1` (see *Sources*).
+
+Build and run:
+```
+.\build.ps1                 # -> TVCAGI.CAS  (-StartPic n: first picture, -AutoWalk: scripted ego walk for tests)
+yate run TVCAGI.CAS --frames 400 --screenshot shot.png --debug-info tvcagi.lst
+python tools\pic2tvc.py --stats --preview gen\preview   # sizes + PNG of every picture
+```
+
+---
+
+## 1. What we have
+
+### 1.1 Folders
+
+| Folder | What it is | Use for the port |
+|---|---|---|
+| `agi/sq1` | SQ1 PC data, AGI v2 (1987): `LOGDIR PICDIR VIEWDIR SNDDIR VOL.0-2 WORDS.TOK OBJECT` | the source of everything |
+| `agi/ExtractAGI` | Python exporters: dir, logic (+ decompiler, analyser), messages, pic, view, sound, words, objects | base of the build tools (front end). `config.json` still points to `d:/Shared/...`: fix |
+| `agi/AgiPlayer/sq1extract` | output of ExtractAGI: `pic/*_pic_raw.png` (160×168) and `*_pri_raw.png`, views as PNG per cel, `logic/*_logic.txt` (decompiled), `analysis.json` (per room: resources, objects, **crop recommendation**), `vocab.json`, `messages.json` | reference data; `analysis.json` is the seed of the room planner |
+| `agi/AgiPlayer` | Woohoo AGI Player (C#, from NAGI) + games (KQ1, LSL, SQ1, SQ2) | reference interpreter for behaviour checks |
+| `agi/nagi` | NAGI (C, SDL) + `docs` (AGI specs) | reference interpreter and spec |
+| `agi/agikit-0.8.3` | TypeScript AGI toolkit: logic language + compiler, pic/view codecs | reference for the bytecode / pic / view formats |
+| `agi/AGIextract` | C tools: `AGIlistvol`, `AGIextract`, `AGIsnd2vgm` (AGI sound → VGM for SN76489) | sound conversion reference |
+| `agi/AGIStudio`, `agi/VisualAGI` | Windows editors | inspection only |
+| `agi/Emu/AppleWin`, `agi/Emu/Disk` | Apple II emulator + SQ1 Apple II disks (4 × 2 sides) | look at how the Apple II port clipped the 160 px picture |
+| `agi/Fonts` | SQ1 8×8 font extracted (`sq1_font.txt/.asm`), `font_to_asm.py` | text font, used as it is in 512 px mode (see 4.4) |
+| `agi/TVCAGI` | the port (milestone 1, §14); the original skeleton (BASIC stub, CRTC setup, one ZX7 picture, paging helpers, unfinished IRQ) is in `backup/skeleton/`, and `definitions.a80`, `interrupt.a80`, `tvcfunctions.a80` are no longer used | |
+| `TVC/Galaxian` | finished TVC game: own IRQ (frame counter, sound), compiled sprites drawn with `PUSH` and SP tricks, tone/noise sound, `build.ps1` + Python asset tool | patterns to copy: IRQ, SP blits with short DI windows, sound, build script |
+| `YATE` | emulator, CLI and MCP server; expansions HBF (floppy), SDDual/NanoSD/SDCart, MegaCart (64 × 16 KB at `$C000`, page register written at cart `$3C00-$3FFF`), GameCard and SoundMagic (SN76489) | test platform; per-scanline rendering already supports raster mode splits |
+
+The YATE MCP server is registered with `--folder D:\Projects\Retro\TVC\Galaxian`
+only: it refuses to load `TVCAGI.CAS`. Milestone 1 was tested with the YATE
+CLI (`yate run`); for interactive tests re-register the server with
+`--folder D:\Projects\Retro\TVC\agi\TVCAGI` as well.
+
+Note on the skeleton: its CRTC table sets R1 = 80 characters and R6 = 50 rows,
+i.e. a **160 × 200** 16-colour screen (80 bytes/line, 16000 bytes of VRAM),
+the full AGI geometry in overscan. This plan follows the 128 px decision; see
+decision D1 at the end, the column map (4.3) makes the width a build parameter.
+
+### 1.2 SQ1 in numbers
+
+| Resource | Count | Size (AGI) | Notes |
+|---|---|---|---|
+| Logic | 101 | 176.5 KB | 71.5 KB bytecode + 104.8 KB messages (encrypted text) |
+| Picture | 73 | 111.9 KB | vectors; rendered 160 × 168 |
+| View | 238 | 216.6 KB | 1652 cels, biggest 115 × 70; 351 KB if unpacked to 4 bpp |
+| Sound | 50 | 19.2 KB | most < 300 B; 4 voices (3 tone + noise), SN76489 style |
+| WORDS.TOK | | 4.8 KB | parser vocabulary |
+| OBJECT | | 331 B | inventory |
+
+Measured for the TVC formats:
+- Picture, clipped to 128 × 168, TVC 16-colour bytes, ZX7 (`pic2tvc`, all
+  73): 1.2 KB average, 2.7 KB worst (picture 27), 85.6 KB in all.
+- Priority/control screen as row RLE over 160 columns, `(length, value)`
+  byte pairs + row table (`pic2tvc`): 2.2 KB average, 5.5 KB worst, 155 KB
+  in all — more than the pictures; a denser run format (or ZX7 on disk,
+  unpacked into the room area) is worth trying when rooms are packed.
+- Global part (logic 0 and the logics it calls: 0, 92, 95, 98, 99, 100, 104):
+  5.2 KB bytecode + 12.6 KB messages (logic 0 alone 6.5 KB of them).
+- Per room (86 rooms; room logic + its own sub-logics + views it may load):
+  average 1.45 KB bytecode, 2.2 KB messages, 13.5 KB views unpacked;
+  worst rooms (53, 57): ~5 KB bytecode, 7.3 KB messages, 21–22 views
+  (~37 KB unpacked).
+- Crop recommendation from `analysis.json`: 50 rooms crop 16 px both sides,
+  18 crop the right 32 px, 11 crop the left 32 px, **22 conflict** (objects or
+  exits on both edges).
+- Commands that matter for the design: `add.to.pic` 48, `draw.pic` 76,
+  `show.pic` 75, `load.view` 319 but `discard.view` only 3, `display` 279,
+  `print.at` 2, `text.screen` 8, `shake.screen` 12, `said` 1230,
+  `call` 152, `configure.screen(1, 22, 0)` (status row 0, play field from row
+  1, input on row 22).
+
+Conclusion: the views decide the memory budget, not pictures or code. A room
+cannot hold all the views it may ever load; views must be loaded on demand
+(as AGI itself does) and kept in a compact run-length form that is drawn
+directly.
+
+---
+
+## 2. Target machine (what the design leans on)
+
+- Z80 at 3.125 MHz, 312 lines × 200 T-states a frame (62 500 T), 50 Hz.
+  VRAM accesses are stretched: draw into normal RAM, write VRAM once.
+- TVC 64k: U0–U3 (4 × 16 KB) + 16 KB video RAM. Paging port `$02`
+  (mirror at `$0003`, the system IRQ restores paging from it):
+  - LAP0 `$0000`: SYS / CART / U0 / U3 / VID — U0 must stay here while IRQs are on
+  - LAP1 `$4000`: U1 / VID
+  - LAP2 `$8000`: VID / U2
+  - LAP3 `$C000`: CART / SYS(EXT ROM) / U3 / IOMEM (disk ROMs live here)
+- Video: 64 bytes per line at the default R1 = 64. Mode in port `$06`
+  bits 0–1 (bits 2–5 are the **sound volume**: every mode write must keep
+  the volume bits, keep a shadow byte). 16-colour pixel byte:
+  `P0I P1I P0G P1G P0R P1R P0B P1B` — left pixel mask `$AA`, right `$55`;
+  colours are direct IGRB, so there are two blacks and **no dark grey**.
+  2-colour (512 px) mode: 8 pixels a byte, MSB left, pixel 0/1 → palette
+  registers `$60`/`$61`; the palette can be rewritten at any split.
+- Interrupt: the 6845 cursor interrupt, once a frame at the cursor address
+  (R14/R15), shared latch with the sound timer, acknowledge `OUT ($07)`.
+  Several splits a frame = reprogram R14/R15 inside the handler.
+- Sound: one tone channel, 12-bit pitch (`$04`/`$05`), 4-bit volume
+  (`$06` bits 2–5).
+- SN76489 cards: GameCard (port `$x0`, enabled by bit 3 of its page register
+  `$xF`), SoundMagic (`$x0`/`$x1`).
+- Storage: HBF floppy, SD cards (SDDual, NanoSD, SDCart) through their ROM at
+  `$C000`; later MegaCart 1 MB ROM.
+
+---
+
+## 3. Overall architecture
+
+```
+ build time (PC, Python)                              run time (TVC)
+ ─────────────────────────                            ─────────────────────────────
+ sq1/VOL.*  ─► extract ─► room planner ─► converters ─► room units  ─┐
+                  │            │  (manifest.json:                    │  loader (disk / cart)
+                  │            │   crop, cuts, budgets)              ▼
+                  │            ├─► pic → ZX7 visual + priority RLE   room area (U1+U2)
+                  │            ├─► views → TVC run-length cels       view heap
+                  │            ├─► logic → Z80 asm (compiler)        compiled logic
+                  │            ├─► messages → packed text            messages
+                  │            └─► sounds → tone / SN streams
+                  └─► words, objects, font ─► global unit ─────────► resident (U0, U3)
+ engine/*.a80 ──────────────────── sjasmplus ────────────────────────► engine (U0, U3)
+```
+
+The engine is a hand-written Z80 runtime (the "interpreter services"); the
+game scripts are compiled to Z80 that calls it. The simulation (positions,
+motion, priority and control checks) runs in **original AGI coordinates**
+(160 × 168); only drawing maps x to the screen. That keeps every script and
+every `if (posn(...))` test unchanged, whatever was cropped.
+
+---
+
+## 4. Screen
+
+### 4.1 Layout (CRTC: 4 lines per character row, 48 rows = 192 lines)
+
+| Lines | Char rows | Mode | Contents |
+|---|---|---|---|
+| 0–7 | 0–1 | 2-colour, 512 px | status line (score, sound) / menu bar |
+| 8–11 | 2 | 2 → 16 split | black guard row |
+| 12–179 | 3–44 | 16-colour, 128 px | play field, 168 lines |
+| 180–183 | 45 | 16 → 2 split | black guard row |
+| 184–191 | 46–47 | 2-colour, 512 px | input line (`>` prompt) |
+
+- 192 lines use 12 288 bytes of VRAM: **4 KB of VRAM stay free**
+  (`VID:$3000-$3FFF`) for the popup save area.
+- Two cursor interrupts a frame: at row 2 switch to 16 colours, at row 45
+  switch to 2 colours (that mode holds through the bottom, the vertical
+  blank and the status line). The handler reprograms R14/R15 for the next
+  split, and at a split into a text band also writes that band's palette
+  register `$61`. Byte 0 is black in both modes (rule: **palette `$60` is
+  always black**), so a mode or palette switch that lands anywhere in the
+  guard row is invisible; this absorbs the interrupt latency and short DI
+  windows (see 5.4).
+- The text height is a parameter: an 8×10 font in 12-line bands (10 + 2
+  spacing) gives 12 + 4 + 168 + 4 + 12 = 200 lines (3.2 KB VRAM free); only
+  the band heights, the split rows and the font table change.
+- The same handler: frame counter, AGI clock (v11–v13), the 1/20 s AGI tick
+  (2.5 frames: alternate 2 and 3), keyboard matrix scan (the ROM's own scan is
+  gone with our handler), joystick, sound step.
+
+### 4.2 Colours
+
+AGI EGA → TVC IGRB: 0–7 map to the dark set (brown = dark yellow), 9–15 to
+the bright set. Dark grey (8) has no TVC colour: pictures are pre-rendered,
+so the converter dithers it (black/light grey checker) for free; in views it
+becomes light grey or black per view (a manifest option).
+
+Text bands have two colours each: `$60` black always, `$61` per band, set by
+the split interrupt. Light areas (status bar, box background) are drawn as
+set bits with the text as clear bits, so they need no palette change.
+- status line and input line: `$61` = white (both, so no split is needed in
+  the vertical blank to change it);
+- popup band: `$61` = white — the AGI box's dark red frame becomes black;
+- coloured text (`set.text.attribute` with white 15, green 2 or cyan 3 on
+  black, only in logics 11, 13, 37, 106, 111): `$61` = that colour for the
+  band. One text colour per band, which is how SQ1 uses it.
+
+### 4.3 128 px out of 160: the column map
+
+Each room gets a column map from screen x (0–127) to AGI x (0–159), chosen
+in the manifest:
+- `crop_left 32` / `crop_right 32` / `crop_both 16` — a plain offset.
+- `cut a..b` — a corridor band removed from the middle (or several bands);
+  the picture converter drops those columns, objects inside a band are not
+  drawn, an object over a band edge is drawn in two parts.
+- `pan` — for conflict rooms where nothing else works: two offsets and an
+  ego-x threshold; crossing it redraws the picture with the other offset
+  (the room keeps its full 160-wide ZX7 picture for this, ~1 KB more).
+
+The planner proposes a map from `analysis.json` (edge objects, exits,
+`position`/`move.obj` targets) and from the picture (runs of identical
+columns = corridor), a human confirms it in `manifest.json`, and a preview
+PNG per room shows the result. Motion, `posn` tests, control lines, horizon
+and edges all stay in AGI coordinates, so a cut only changes what is seen.
+Edge exits (`v2` border codes) still trigger at the AGI edges 0/159, which
+are on screen with every offset mode once the map keeps the exit side.
+
+### 4.4 Text: status, prompt, popups
+
+- 2-colour 512 px mode with the **SQ1 8×8 font** (`Fonts/sq1_font.txt`, 95
+  glyphs, already in this format: 8 bytes a character, MSB left). A glyph row
+  is one byte, a character cell one byte wide: printing is 8 `LD`s (or `CPL`
+  for inverse) with the line stride, no shifting, no colour expansion.
+  64 columns fit across the screen.
+- AGI's 40-column layout is kept in a **centred 40-column area**
+  (columns 12–51, x = 96–415): `display(row, col, ...)` (SQ1 uses up to
+  column 28), `print.at`, the status line text and the input line map
+  `col → col + 12`. The status bar fill and the band background span the
+  full 512 px.
+- Popup (`print`, message boxes): messages are word-wrapped at run time,
+  so boxes are wrapped **wider than AGI's ~30 columns (up to ~56)**: fewer
+  text lines, a shorter band, less of the play field covered. Text rows
+  cannot be mixed with 16-colour pixels on one line, so the box's lines
+  become a full-width 2-colour band (rounded to 4-line character rows, a
+  black guard row above and below):
+  1. copy those VRAM lines to the popup save area (free VRAM 4 KB + the
+     compose buffer → ~110 lines);
+  2. convert the band in place through a table: one 16-colour byte (2
+     pixels) → one 512 px byte (8 pixels, 4 per original pixel), a dither
+     pattern by brightness (two 256-byte tables, even/odd lines): the
+     picture stays visible beside the box as a dimmed monochrome image;
+  3. add a split pair (with the band's `$61`) to the interrupt list (4
+     splits that frame), draw the box and text;
+  4. on close copy the lines back and drop the splits.
+  A box taller than the save area falls back to the redraw path (4.5).
+- `text.screen` (inventory, help): the whole screen in 2-colour mode, no
+  splits, CRTC R6 = 50 (200 lines = AGI's 25 text rows, 12.8 KB VRAM);
+  `graphics()` then restores R6 and redraws: unpack the room's ZX7 picture
+  again (kept in the room unit), replay the `add.to.pic` list, redraw the
+  objects.
+
+### 4.5 Picture redraw
+
+`draw.pic`/`show.pic` (76/75 uses, several pictures per room for close-ups)
+unpack a ZX7 picture straight into VRAM (play field rows, clipped by the
+column map at build time) and its priority RLE into the room area. The
+compressed pictures of the room stay in memory (~1 KB each) so `graphics()`
+and `pan` can redraw without the disk.
+
+---
+
+## 5. Sprites (animated objects)
+
+### 5.1 Data
+
+- **Priority/control map**: per row RLE over the full 160 columns, with a
+  row offset table (1.9 KB average). Control lines (0 = blocked,
+  1 = conditional block, 2 = water, 3 = signal) are kept in the same runs;
+  the converter also stores the "effective priority" under control pixels,
+  so drawing never has to scan downwards as AGI does.
+- **Cels**: TVC run-length format close to AGI's: per row a list of
+  `(colour, length)` nibble runs, transparent runs skip, row end marker,
+  plus a row offset table (to start at a clipped top row). Colours already
+  remapped to IGRB, **mirrored loops generated at build time** (AGI's
+  mirror flag disappears; ~11 % more data). Size ≈ AGI size + mirrors,
+  ~0.6 of unpacked 4 bpp. A run of colour c becomes `(c·$11)` pattern
+  bytes masked with the pixel masks, so long runs draw fast and odd x needs
+  no pre-shifted copies.
+- Per object: AGI object table fields (x, y, view/loop/cel, priority, step,
+  motion, flags) + a **background save buffer** (w × h bytes of the last
+  drawn cel rectangle) from a pool (~3 KB).
+
+### 5.2 Two lists (as AGI)
+
+- *Static* objects (`stop.update`, and `add.to.pic` done at run time) are
+  part of the background once drawn.
+- *Updating* objects are erased and redrawn each cycle in priority (y)
+  order.
+
+### 5.3 One cycle of drawing
+
+```
+dirty = union of old and new rectangles of every updating object that
+        changed (cel, position, priority, visibility), grown to include
+        any updating object that overlaps it (transitive)
+for each dirty rectangle (byte aligned, clipped by the column map):
+  1. read the VRAM rectangle into the compose buffer (only read of VRAM)
+  2. erase: put back each affected object's saved background, in reverse
+     drawing order  -> compose buffer = pure background
+  3. draw: for each affected object in priority order
+       save the background under its new rectangle into its save buffer
+       draw its cel: pixel drawn if colour != transparent and
+       object priority >= priority map (per run: mask table x priority)
+  4. blit the compose buffer to VRAM with stack operations
+```
+
+The background exists only in VRAM and in the save buffers, as specified.
+The compose buffer is sized for the largest dirty rectangle the game needs
+(planner reports it; ego 7 × 33 px gives ~6 bytes × 35 lines); a bigger
+area is processed in horizontal strips.
+
+### 5.4 Stack blit
+
+As in Galaxian: `LD SP,src / POP ×n / LD SP,dst / PUSH ×n` per row (or
+unrolled `POP`/`PUSH` with the row stride added), interrupts off only for
+one row at a time (≤ 600 T ≈ 3 lines); the guard rows of 4.1 hide the
+latency this adds to a split. Rows are blitted top-down from right after
+the beam has passed them where possible (the frame counter gives the beam
+phase) to avoid tearing.
+
+### 5.5 Cost estimate
+
+Compose + draw ~80–120 T a byte, blit ~12 T a byte. Ego walking: ~200 bytes
+→ ~25 000 T, under half a frame. AGI "normal" speed gives 2.5–5 frames per
+cycle, so 6–10 moving objects fit; big close-up cels are mostly static and
+drawn once.
+
+### 5.6 `add.to.pic`
+
+48 uses. The planner checks each: unconditional in the room's first cycle →
+**baked into the picture and priority map at build time**. Conditional →
+run time: drawn into VRAM through the compose path, its priority rectangle
+written into the RLE map (rebuild the touched rows), and the call logged
+for `graphics()` and save/restore (AGI keeps the same log).
+
+---
+
+## 6. Logic compiler (AGI bytecode → Z80)
+
+Input: the raw logic bytecode (not the decompiled text). Output: one
+sjasmplus `.a80` per logic, assembled into its room unit.
+
+- Variables v0–v255 at a page-aligned table: `LD A,(VARS+n)`; flags as 32
+  bytes: `LD A,(FLAGS+n/8) / BIT n%8,A`.
+- `if` with `||`, `!`, nesting → straight Z80 compares and short-circuit
+  jumps; `goto`/`else` → `JP`/`JR`.
+- Small actions inline (`assignn`, `assignv`, `increment` saturating at 255,
+  `decrement` stopping at 0, `addn/subn`, `set/reset/toggle`, flag tests);
+  everything else `CALL ACT_xxx` followed by the arguments in `DB` bytes
+  (the routine reads them through the return address) — native speed for
+  the per-cycle work, compact for the rare.
+- `said(...)`: `CALL T_SAID / DB n / DW word groups`; the room's `said`
+  blocks only run when an input line is waiting (AGI flag 2 not set), so a
+  table form costs no speed.
+- `new.room` restarts the cycle from the engine (resets SP), as AGI stops
+  the current logic there. `call(n)` / `call.v` go through the room's entry
+  table; logic 0 and the global logics are resident.
+- Indirect forms (`*.v`) use the same routines with a variable lookup.
+- Messages: decrypted at build time ("Avis Durgan"), packed per logic with a
+  small dictionary (common words/pairs, ~55–60 %), unpacked into a line
+  buffer when shown; `%v`, `%s`, `%m`, `%w`, `%o` expanded at run time.
+- Sizes: target ≤ 1.5 × bytecode → logic 0 ~6 KB, average room ~2.2 KB.
+- Unknown/unused commands are reported at build time, not at run time.
+
+---
+
+## 7. Engine modules (Z80, hand written)
+
+| Module | Job |
+|---|---|
+| `irq` | splits, frame/AGI ticks, clock, keyboard + joystick, sound step |
+| `cycle` | AGI main loop: input → logic 0 (→ room logic) → motion → animate → draw → status/flags housekeeping |
+| `object` | object table, `animate.obj`, `set.view/loop/cel`, cycling (normal/end.of.loop/reverse), `position`, `stop/start.update` |
+| `motion` | `move.obj`, `follow.ego`, `wander`, ego by keys/joystick, step size/time, horizon, `block`, control lines, edge detection (v2/v5), `ignore.objs/blocks/horizon`, collisions |
+| `sprite` | 5.3: dirty rectangles, compose, cel draw with priority, save buffers, stack blit |
+| `pic` | ZX7 into VRAM, priority RLE, `add.to.pic`, `graphics()` redraw |
+| `text` | 8×8 font in 512 px mode, band palettes, status line, input line editing, `display`, popups, `text.screen` |
+| `parser` | words dictionary, synonym groups, `said` matching (`anyword`, `rol`) |
+| `menu` | `set.menu`, menu bar on the status line, `set.key` controllers |
+| `inventory` | `OBJECT` names, `show.obj`, inventory screen |
+| `save` | save/restore/restart (vars, flags, objects, strings, `add.to.pic` log) to disk |
+| `sound` | tone player (internal), SN76489 player (card), `sound/stop.sound` + done flag |
+| `loader` | room units, view-on-demand, the DOS (or MegaCart paging) trampoline |
+| `util` | ZX7 (`dzx7_turbo`, already in the skeleton), multiply tables, paging |
+
+Rarely used modules (inventory screen, save/restore, menu, `get.string`,
+help) can be overlays loaded into the view heap while the game waits for
+the player, if the resident budget overflows.
+
+---
+
+## 8. Memory (disk version)
+
+Paging while the game runs: LAP0 U0, LAP1 U1, LAP2 U2, LAP3 U3. VRAM is paged
+into LAP2 only for blits and text (so blit code and the compose buffer live
+outside `$8000-$BFFF`); the disk ROM is paged into LAP3 only inside the
+loader (so disk data lands in U1/U2, never U3; resident U3 data is staged
+through U2 at boot).
+
+| Area | Size | Contents (estimate) |
+|---|---|---|
+| U0 `$0000-$19FF` | 6.5 KB | system variables, stack, DOS workspace (what the disk ROM needs must be measured; reclaim the BASIC part) |
+| U0 `$1A00-$3FFF` | 9.5 KB | engine core: irq, cycle, sprite, pic, motion, loader, ZX7, keyboard |
+| U3 `$C000-$FFFF` | 16 KB | engine part 2 (text, parser, menu, sound) ~4.5 KB, logic 0 + globals ~6 KB, vars/flags/objects/strings ~1.5 KB, words ~3.5 KB, font 760 B + dither tables 512 B (outside LAP2: read while VRAM is paged in) |
+| U1+U2 `$4000-$BFFF` | 32 KB | **room area**: room code + sub-logics, packed messages, picture(s) ZX7, priority RLE, then the **view heap** (ego view first) |
+| VID `$3000-$3FFF` | 4 KB | popup save area |
+| (inside the above) | ~5 KB | compose buffer + save-buffer pool (U3 or U0, outside LAP2) |
+
+Things that do not fit and how they are handled:
+- **Global messages** (12.6 KB raw, ~7 KB packed): first choice in the room
+  area's top as a fixed block; if the budget fails, logic 0's messages are
+  read on demand from the global file (fine on SD, slow on floppy).
+- **Views**: room init loads what the room logic loads unconditionally;
+  later `load.view` reads from the room file into the heap; when the heap is
+  full, views not used by any object are evicted (LRU). The planner
+  simulates each room's worst case and fails the build if a room cannot
+  hold its simultaneous views.
+- The budget table above is an estimate; the first deliverable of the
+  planner is the real per-room table.
+
+MegaCart version: engine part 2, all room code, messages, pictures and views
+are in ROM pages mapped at `$C000` (page register at cart `$3C00-$3FFF`).
+Room code is assembled a second time at `ORG $C000`; RAM keeps only state,
+the priority map, the compose and save buffers and the ego view. U3 then is
+only reachable by paging (cart and U3 share LAP3), so RAM data the room code
+touches goes to U0–U2. 1 MB holds the whole game uncompressed several
+times over.
+
+---
+
+## 9. Load units and files
+
+- `SQ1` (BASIC stub + boot loader, `.CAS` on the disk), `ENGINE.BIN`,
+  `GLOBAL.BIN` (logic 0 + globals, words, objects, font, ego view,
+  global messages).
+- `R<nnn>.BIN` per room: header (offsets/lengths) + always part (room logic
+  and its sub-logics, messages, pictures, priority RLE) + view part (each
+  view a separately loadable block, offset in the header) + sounds.
+- Room change: fade/clear the play field, keep status/prompt, load the
+  always part, unpack the picture, start the room logic (`v0` = room).
+- To find out: the DOS / SD card file API of the TVC (open, read, **seek**,
+  write for saves). If there is no seek, each view block becomes its own
+  file (`R053V12.BIN`).
+
+---
+
+## 10. Sound
+
+AGI sound resource: up to 4 voices, notes of `(duration in 1/60 s,
+SN76489 divider, attenuation)`; the PC speaker plays voice 0 only.
+
+- **Internal (PC speaker equivalent)**: voice 0 → TVC pitch
+  `p = 4096 − round(195 312.5 / f)` with `f = 3 579 545 / (32 · divider)`,
+  attenuation → 4-bit volume, durations re-timed from 60 Hz to 50 Hz with
+  error carry; played one step a frame from the interrupt, written through
+  the port `$06` shadow so the raster splits keep the volume.
+- **SN76489 card** (GameCard / SoundMagic): all 4 voices, a per-frame
+  register-write stream at 50 Hz, dividers rescaled if the card's clock is
+  not 3.58 MHz. `AGIsnd2vgm.c` is the reference for parsing.
+- Sound done → set the flag given to `sound(n, f)`. Card and port chosen at
+  start (detect the card ID on port `$5A`, else internal).
+
+---
+
+## 11. Tool chain (Python 3, one `build.ps1` like Galaxian)
+
+| Tool | In | Out |
+|---|---|---|
+| `agiread.py` | `sq1/*` | one in-memory model of all resources (from ExtractAGI's readers; replaces its PNG round trip) |
+| `planner.py` | model + `analysis.json` heuristics | `manifest.json` per room: column map, baked `add.to.pic`, resident views, budget report; `--preview` PNGs |
+| `pic2tvc.py` | pictures + manifest | ZX7 visual (TVC bytes, dithered dark grey, clipped), priority/control RLE (160 wide) |
+| `view2tvc.py` | views | TVC run-length cels, mirrored loops, loop/cel tables |
+| `logic2z80.py` | logic bytecode | `.a80` per logic + entry tables, packed messages, list of used commands |
+| `words2tvc.py` | `WORDS.TOK`, `OBJECT` | packed dictionary, inventory names |
+| `snd2tvc.py` | sounds | internal tone streams, SN76489 streams |
+| `font2tvc.py` | `Fonts/sq1_font.txt` | 8×8 font (from `font_to_asm.py`; an 8×10 variant adds the spacing rows), popup dither tables |
+| `zx7` | binary | ZX7 (Einar Saukas' compressor; the skeleton's picture was made with it, the exe is not in the folder yet) |
+| `pack.py` | assembled units | room files, disk image / SD folder, MegaCart 1 MB image |
+| sjasmplus, TVCTape | | already in `TVCAGI` |
+
+Tests:
+- Unit images per converter (PNG of what the TVC will show, from the same
+  bytes).
+- YATE MCP: load, run, screenshot, read `VARS`/`FLAGS` by symbol; a
+  walkthrough script (typed commands with checkpoints on score v3 and room
+  v0) replayed against each build.
+- Behaviour reference: NAGI / Woohoo AGI Player on the PC with the same
+  input script; compare room, score and flags at checkpoints.
+
+---
+
+## 12. Milestones
+
+1. **Screen**: status / play field / prompt with the two raster splits,
+   room 1 picture from ZX7 clipped by its column map, 8×8 text in 512 px
+   bands with per-band palette. Tools:
+   `agiread`, `pic2tvc`, `font2tvc`, `zx7`.
+2. **Sprites**: ego walking in room 1 with keys (hand-written test driver):
+   compose buffer, priority RLE, save buffers, stack blit, control lines.
+   Tool: `view2tvc`.
+3. **Compiler + core**: logic 0 + one room compiled and running;
+   `new.room` between two rooms loaded from disk (HBF and SD in YATE).
+4. **Text and parser**: input line, `said`, popups with the band, status
+   line, menus.
+5. **Rest of the semantics**: all motion types, cycling, `add.to.pic`,
+   inventory, save/restore, `shake.screen`.
+6. **Sound**: internal and SN76489.
+7. **Whole game**: planner budget green for all 86 rooms, column maps
+   checked, walkthrough passes, timing.
+8. **MegaCart build**.
+
+---
+
+## 13. Decisions to make
+
+- **D1 — width**: 128 px with cropping (this plan), or the skeleton's
+  160 × 200 overscan screen (R1 = 80: no cropping, 80 text columns in 640-px
+  2-colour mode, but 15–16 KB VRAM, no free VRAM, 80-byte line stride,
+  and the edges may be cut on a real monitor).
+- **D2 — text** (decided 2026-12-22): 512 px 2-colour mode, SQ1 8×8 font,
+  AGI's 40 columns centred, popups wrapped up to ~56 columns, `$61` per band.
+  Still open: 8×8 in 8-line bands (192 lines) or 8×10 in 12-line bands (200
+  lines, better on a TV, popups 50 % taller per text line) — try both in
+  milestone 1.
+- **D3 — global messages**: resident packed, or read on demand.
+- **D4 — conflict rooms** (22): cut bands, `pan`, or manual offsets — per
+  room in the manifest after the preview.
+- **D5 — DOS**: which card(s) first (HBF floppy, an SD card); depends on the
+  file API (seek).
+
+## 14. Progress
+
+### Milestone 1 — screen (done 2026-12-22)
+
+Files:
+| File | What it does |
+|---|---|
+| `tvcagi.a80` | demo main: paging (VRAM at `$8000`), CRTC (R6 = 48, R7 = 60), status and input bands, picture viewer: Right/Space next, Left previous |
+| `engine/defs.a80` | ports, paging values, screen layout, split positions, keyboard bits |
+| `engine/irq.a80` | IM 1 handler at `$0038` walking the split list (mode, `$61` ink, next cursor, frame flag); `WAIT_FRAME` |
+| `engine/text.a80` | `PRINT_AT` (8×8 glyph = 8 byte writes, `TEXT_INVERSE` for the status bar), `FILL_LINES`, `PRINT_NUM3` |
+| `engine/zx7.a80` | `dzx7_turbo` (from the skeleton) |
+| `tools/agiread.py` | directories, VOL resources, picture renderer (AGI specs line algorithm, ScummVM fill/pen rules) |
+| `tools/zx7.py` | optimal ZX7 packer (numpy; ~0.2 s a picture) + decoder for round trips |
+| `tools/pic2tvc.py` | column map, EGA → IGRB (dark grey dithered), TVC 16-colour bytes, ZX7, priority RLE, previews, `gen/pics.a80` |
+| `tools/font2tvc.py` | `Fonts/sq1_font.txt` → `gen/font.a80` |
+| `manifest.json` | default column map + one per picture from `analysis.json` (conflict rooms: offset 16 for now) |
+| `backup/skeleton/` | the original skeleton sources |
+
+Checked in YATE (`yate run`, also with `--clock-stretching`):
+- the two splits land in the guard rows: status band lines 0–7, black 8–11,
+  play field 12–179 (a picture with a full-width top row shows it on line
+  12), black 180–183, input band 184–191;
+- unpacking a picture into VRAM takes ~480 000 T (~0.15 s) with clock
+  stretching;
+- the renderer matches ExtractAGI's visual screens on all 73 pictures (one
+  pixel apart in picture 28). Their priority screens differ where ExtractAGI
+  fills the priority screen on its own; ours follows AGI (with both screens
+  on, the visual screen decides; a white fill does nothing).
+
+Seen on screen: SQ1's brown becomes the TVC's dark yellow (olive), the
+nearest colour the TVC has.
+
+Not done in this milestone: the 8×10 text variant (D2), measuring the real
+interrupt latency margin inside the guard row (the theory: interrupt at the
+right edge of line 7, mode written ~90 T later, so ~3.5 lines are spare).
+
+### Milestone 2 — sprites (done 2026-12-22)
+
+Cursor keys walk the ego (view 0) while held; a second object (also view 0)
+walks left and right and turns where it is blocked; Space shows the next
+picture. The input band shows the ego's AGI x and y.
+
+Files:
+| File | What it does |
+|---|---|
+| `tools/view2tvc.py` | views → `gen/views.a80`: per cel `w, h, transparent colour`, rows of `colour<<4 \| length` runs ending in 0 (trailing transparent run left out), IGRB colours, AGI's mirrored loops written out flipped |
+| `tools/agiread.py` | + `decode_view` |
+| `tools/pic2tvc.py` | + priority RLE packed with ZX7 (`gen/pri_NNN.zx7`), 8-byte `PIC_TABLE` entries (visual, priority, number, column offset, ego start x/y), `PRI_MAX` |
+| `engine/sprite.a80` | object table, `SPRITE_UPDATE` (dirty rectangle, screen → compose buffer, saved backgrounds back in reverse order, save + draw in order), `DRAW_CEL` (priority test per pixel against `PRI_SPAN`), `PRI_SPAN_FILL` (one row of the priority RLE for x..x+w-1), `SPRITE_BLIT` (stack copy, or LDI with `-DBLIT_STACK=0`) |
+| `tvcagi.a80` | test driver: `EGO_STEP`, `WALKER_STEP`, `TRY_MOVE` (picture edges, horizon 36, control 0/1 under the baseline block), loops 0 right / 1 left / 2 down / 3 up, cel cycling |
+
+Memory: compose buffer `$C000–$E9FF` (U3, 168 × 64, same stride as the
+screen so a compose address and its screen address differ by a constant),
+`PRI_SPAN` `$EA00`, 4 save buffers of 768 bytes; the unpacked priority data
+(`PRI_BUF`) sits in the program. (Layout after the optimisation: below.)
+
+Checked in YATE:
+- the ego goes behind the bed in picture 1 (priority 12 there; ego priority
+  from y), the second object hides in the priority-15 band at the bottom,
+  overlapping objects are restored and redrawn correctly, no trails;
+- the column offset works (picture 53, offset 32: an object left of AGI
+  x 32 is clipped);
+- stack copy and LDI copy give the same screen. The blit runs right after
+  the interrupt of line 180, which leaves ~140 lines before the play field
+  starts again; one blit of the test (≤ 30 bytes × 33 rows) takes ~11 000 T
+  (~56 lines).
+
+Found on the way: in the stack copy, byte 0 of each 14-byte chunk travels
+in AF, and `ADD IX/IY,SP` change F before the `PUSH AF`; the popped AF is now
+parked in AF'.
+
+### Sprite optimisation (done 2026-12-22)
+
+Benchmark: updates 3–42 of the `-AutoWalk` script (two objects, both
+moving), with clock stretching, timed with `yate debug` (run to the routine,
+`ret`, compare `clock`):
+
+| Engine | `SPRITE_UPDATE` avg | max | `SPRITE_BLIT` avg |
+|---|---|---|---|
+| milestone 2 (one union rectangle, per-pixel cels) | 168 800 T | 180 300 T | 19 100 T |
+| now | 91 500 T | 100 900 T | 20 800 T |
+
+What changed:
+- **groups instead of one union**: a changed object plus everything whose
+  drawn or new rectangle overlaps the group's rectangle; untouched objects
+  stay untouched, far apart objects are separate groups with separate blit
+  rectangles (`BLIT_LIST`);
+- **the compose buffer mirrors the play field**: a picture is unpacked into
+  it and copied to the screen once (`SHOW_PICTURE`), so an update no longer
+  copies the screen into it (no VRAM reads at all during an update);
+- **AGI draw order**: members are drawn by y (far first); saved backgrounds go
+  back in the reverse of the order they were last drawn (`DRAW_ORDER`), so
+  objects that change places in depth restore correctly;
+- **priority block map**: the priority data starts with 168 × 10 bytes
+  (lowest << 4 | highest priority per 16 columns). One or two lookups per
+  row decide: object priority ≥ highest → fast row, < lowest → row
+  skipped, else pixel by pixel against `PRI_SPAN` (also for objects that
+  cross a screen edge);
+- **fast rows**: the compose address and the pixel parity run through the
+  row; opaque runs write whole bytes (`COLOUR16[c << 4]`), half bytes only
+  at the ends; the run pointer lives in HL';
+- save/restore and the narrow part of the stack blit use the unrolled
+  `LDI_CHAIN` instead of `LDIR`.
+
+Check: `tools/spritecheck.py` composes the picture and the objects as AGI
+does (priority per pixel, far objects first) and compares with a VRAM dump.
+At six moments of the walk (overlapping objects, an object behind the bed,
+one clipped at the right edge) 0 bytes differ.
+
+Where the time goes now (one update, two objects): `DRAW_CEL` ~31 000 T per
+7×33 cel (~940 T a row), save + restore ~10 000 T per object, group
+bookkeeping ~13 000 T. The ego's rows have 1.9 opaque runs of 1.7 pixels
+and 1.2 transparent runs on average, so decoding the runs costs more than
+writing the pixels.
+
+Next step was a byte-wise cel format for chosen views: done, see "Byte
+cels" below.
+
+AGI moves objects once a cycle (10 a second at normal speed, 20 at fast):
+at ~1.5 frames per two-object update there are ~3.5 frames a cycle left
+for the logic at normal speed.
+
+### Sprites that animate in place (done 2026-12-22)
+
+Room 1's test objects (manifest `demo_objects`, set up from `PIC_OBJECTS`):
+the ceiling lights (view 12, 11×2, priority 15, like the room's `o8`) and
+the door (view 3, 7×46, `o2`'s place) cycle their cels every second step
+without moving.
+
+- **No save for an unmoved object alone in its group**: the restore has
+  just put its saved background back, so the save buffer is still right
+  (`GROUP_ALONE`, rectangle unchanged). Saves ~6 300 T per door frame.
+- **What is known about the place is kept per object** (`O_FX/FY/FH/FW`,
+  `O_FMODE`): where the cel was drawn last time and what was found there.
+  - priority 15, or every row was fast there with the same priority → all
+    rows drawn fast without any look (the lights);
+  - the second draw at the same place builds a cache after the save data
+    in the object's save buffer: per row a class byte (0 fast, 1 hidden,
+    2 mixed) and, for mixed rows, the priorities under the cel; later
+    draws read the class and copy the priorities instead of walking the
+    priority runs (`DC_CACHE_FITS`: only if it fits in the 768 bytes);
+  - another place → remembered, rows decided as before.
+- **Exact row decisions**: where the 16-column block map is not sure, the
+  exact priority span of the row decides (fast, hidden or mixed) before
+  falling back to pixel by pixel. At the door the block includes the wall
+  at x 140+, so all 46 rows were "mixed" by the blocks; exactly, most are
+  fast.
+
+Measured (`yate debug`, clock stretching; `-DNO_STILL` switches the
+shortcuts off, `-DSTILL_TEST` stops the ego and the walker):
+
+| | without | with |
+|---|---|---|
+| door `DRAW_CEL` (per frame) | 118 000 T (before the exact rows), 86 000 T | 47 000 T |
+| only the lights and the door animate: update, max | 136 900 T | 95 200 T |
+| 40-update walk benchmark with all four objects: avg / max | 167 200 / 251 600 T | 140 400 / 209 200 T |
+
+All checks with `tools/spritecheck.py` (now with views from the symbol
+file, 32-byte objects): 0 bytes differ at five moments with four objects.
+
+What still cost: the door's rows are nearly opaque but change colour
+every 1.5 pixels (2.3 runs a row), so decoding runs dominated there too.
+
+### Byte cels (done 2026-12-22)
+
+Views listed in manifest `byte_views` (now 0, 3, 12) are written by
+`tools/view2tvc.py` as screen bytes instead of runs:
+
+- Cel: `db w, h, $80 | table`, `dw` size of the even rows, then every row
+  as `(w + 1) / 2` screen bytes for an even screen x, then every row as
+  `w / 2 + 1` bytes for an odd x (shifted by a pixel at build time). So no
+  shifting at draw time, and no separate mask: transparent pixels hold the
+  cel's transparent colour, and a 256-byte table per transparent colour
+  gives for any byte the screen bits to keep. Bit 7 of the third header
+  byte tells byte cels from run cels.
+- Only three transparent colours occur in all of SQ1's views (TVC 0, 5, 2),
+  so at most three tables. `BYTE_MASKS_INIT` builds them at start at U3
+  `$F800` from `BYTE_TABLE_COLOURS`, so they take no program memory.
+- Drawing a byte: no transparent pixel → store; all transparent → skip;
+  otherwise `((screen ^ data) & keep) ^ data`. ~73 T a byte in the fast
+  loop.
+- Row paths for byte cels: fast (`DB_FAST`), hidden (`DB_HIDDEN`), and
+  per pixel against `PRI_SPAN` (`DB_MIXED`, also for the screen edges).
+- At a known place (all fast, or the cache built) and inside the screen,
+  the whole cel goes through one loop (`DB_WHOLE`) that keeps its data,
+  compose and cache pointers in registers between rows: ~500 T for a
+  fast 7-pixel row with everything included, instead of ~350 T just to
+  choose the row path in the general loop.
+- Smaller fixes on the way: `MUL8` for the cache size check (it looped
+  over the rows twice: ~2 000 T a draw), the stack moved to U3 `$FB00`.
+
+Measured on the same build (RLE = `byte_views` empty):
+
+| | RLE | byte cels |
+|---|---|---|
+| door `DRAW_CEL` (per frame, cache built) | 26 000–66 000 T, avg 46 800 | 35 600 T |
+| only the lights and the door animate: update avg / max | 38 500 / 94 900 T | 32 800 / 63 600 T |
+| 40-update walk benchmark: avg / max | 141 400 / 210 200 T | 127 300 / 176 000 T |
+| memory of views 0, 3, 12 | 4 748 bytes | 9 478 bytes |
+
+The gain is smaller than the per-byte numbers promise because for a
+moving object choosing each row's path (block map, exact span) costs as
+much as drawing it. All checks with `tools/spritecheck.py`: 0 bytes differ
+at five moments in room 1 (four objects), and in picture 53 (offset 32)
+with the walker across the left screen edge at an even and an odd x
+(`-DWALKER_GAP=12` / `11`).
+
+Demo memory: 3 pictures now (1, 17, 53), program ends at `$7DE9`. Objects
+are 32 bytes. U3: compose buffer `$C000–$E9FF`, `PRI_SPAN` `$EA00`,
+`COLOUR16` `$EB00`, save buffers (with the priority caches)
+`$EC00–$F7FF`, byte mask tables `$F800–$FAFF`, stack `$FB00–$FBFF`.
+
+### Milestone 3 — compiler + core (started 2026-12-22)
+
+Steps:
+1. **Logic compiler** (`tools/logic2z80.py`) — done.
+2. Interpreter semantics written down (`docs/agi_semantics.md`, from
+   ScummVM's AGI engine) — done.
+3. Paging: U2 as RAM; the video RAM paged into LAP2 only for the blit, text
+   and picture copies (code and data they use stay outside `$8000–$BFFF`) — done.
+4. Logic runtime: vars, flags, the AGI cycle, argument reading; every
+   routine not yet written is a stub that skips its arguments (tests:
+   false), so any logic runs — done.
+5. Objects, motion, cycling, positions and control lines on top of the
+   sprite engine (AGI coordinates, as in milestone 2) — done.
+6. Logic 0 + room 1 running in YATE — done (packed views, loop heap).
+7. Room units loaded from disk (HBF, SD); `new.room` 1 → 2 — done in
+   YATE (files beside the program); not yet tried on HBF or SD.
+
+**Compiler.** Reads the bytecode, not the decompiled text. Each jump target
+becomes a label (`Lnnn_oooo`), so `if`/`else`/`goto` keep the bytecode's
+shape: a condition is a chain of compares that jump to the `if`'s target
+when false (`||` groups jump to the group's end when true). Inline: the
+variable and flag tests (`equaln`, `lessn`, `greatern`, `…v`, `isset`) and
+`assignn/v`, `set`, `reset`, `increment` (stops at 255), `decrement` (at 0),
+`addn/v`, `subn/v`, `return`. All other commands: `CALL A_xxx` / `T_xxx`
+with the arguments as `DB` (said: `DB n` + `DW` words); tests return carry.
+Messages are decrypted and written as text with a table per logic
+(`LOGIC_nnn_MSGS`, set into `CUR_MSGS` on entry). `JP` is relaxed to `JR`
+where in range (the compiler sizes its own output).
+
+All 101 SQ1 logics compile and assemble: 71 477 bytes of bytecode → 102 467
+bytes of code, 1.43× (logic 0: 4 175 → 5 561, 1.33×; room 1: 1.41×).
+Message text: 100 KB in all (logic 0: 6.1 KB, room 1: 3.5 KB). 139
+different engine routines are used; 41 commands never occur in SQ1.
+
+Room 1 needs logic 0, logic 1, 13 views (12.7 KB as runs), a picture
+(1.8 KB packed): ~33 KB without messages, so it cannot be one tape
+program below `$8000` — the room units come from disk (step 7).
+
+**Objects (step 5, `engine/object.a80`).** An object is 64 bytes: the sprite
+engine's 32, then the AGI fields (view number, loops/cels count, flags,
+motion and cycle kind, step size/time, cycle time, direction, move.obj and
+follow data, previous place, height). 20 objects (`OBJ_MAX`, SQ1 uses up
+to o18). AGI "drawn" = the sprite shown (`OF_HIDE` clear); a hidden or
+viewless object costs nothing. Save buffers come per room from a pool in
+U3 (`$EC00–$F7FF`): `view2tvc` writes before each view the largest save
+area and cache its cels need (`dw save, cache`); an object takes save +
+cache if the pool has room, else the save buffer alone (no cache). Done:
+the cycle hooks (`CHECK_MOTIONS`: wander, follow.ego, move.obj, block;
+`UPDATE_OBJECTS`: loop from direction with loop tables 2/4, the four
+cycling kinds, step time, borders → v2/v4/v5, collisions, control lines
+via `PRI_SPAN_FILL` with flags 0/3 for ego, the `fixPosition` spiral),
+`draw.pic`/`show.pic` and ~60 commands and tests.
+
+First run (logic 0 + room 1, messages left out): the room's picture is
+drawn and shown, ego stands at 100,109 (`get.posn` works, so room 1 no
+longer bounces to room 4), 56 cycles in 300 frames at v10 = 2. With v6 = 7
+ego walks west, facing left, cels cycling, drawn over the console without
+leftovers.
+
+### Memory map (decided 2026-12-22)
+
+| Region | Address | What |
+|---|---|---|
+| system | `$0000–$19EE` | interrupt vectors, ROM variables, BASIC stub |
+| **static** | `$19EF–` (below `$8000`) | loader, engine (drawing, objects, logic runtime, text, sound, input), resident logics (logic 0 and the sub-logics it always calls), AGI variables, flags, object table, font, mask colours |
+| **transient** | after static, to `$BFFF` | one screen: the **priority data** of its picture (`PRI_BUF`, at the start), then the **room unit** (room logics, pictures, packed views of the room, the ego view in use included, word list later), then the **loop heap** up to `$C000` |
+| U3 | `$C000–$FFFF` | compose buffer (`$C000`, 10.5 KB, the double buffer), priority span, colour table, save pool (`$EC00–$F7FF`), mask tables (`$F800`), stack (`$FB00`) |
+| video RAM | paged in at `$8000` | 192 of its 256 lines are the screen; 4 KB free |
+
+The static part must stay below `$8000`: `VID_IN` pages the video RAM over
+U2, and everything the blit and the text code use is static. Nothing in the
+transient area is read while the video RAM is in.
+
+**Why the views are packed.** Room views as runs are 11 KB for room 1, and
+up to 34 KB for the rooms with logic 119 (48–62); even AGI's own files
+for room 53 add up to 27 KB, and none of these logics calls
+`discard.view`. Ego is not static: SQ1 has ~30 ego views and a screen uses
+one or two, so ego's view is part of the room unit like any other.
+Survey (`docs/views/large_views.png`: the largest views): 71 screens,
+median 11 KB of views as runs, 34 over 12 KB, 18 over 16 KB. The red
+uniform pairs 169/187, 182/211 and 183/184 differ in only 5–12% of their
+pixels (candidates for sharing if needed).
+
+**Packed views** (`view2tvc.convert_packed`, used by `roomunits.py`). Byte cels for one pixel parity
+(even x), ZX7-packed **per loop** (the cels of a loop share most of their
+pixels: per loop 22% of plain, per cel 46%). For the 10 largest views:
+40.5 KB as runs, 101 KB as byte cels for both parities, **11 KB packed**
+(8 KB if mirrored loops were flipped while unpacking instead of stored:
+not done yet). Format:
+
+```
+        dw  odd, save, cache        ; largest odd-x cel, save area, priority cache
+VIEW_n: db  loops
+        dw  packed, size, sizes     ; per loop: ZX7 data, unpacked size, cel sizes
+VIEW_n_Sj: db cels, w0, h0, w1, h1, ...
+VIEW_n_Pj: ZX7 of: db cels; dw cel offsets; cels: db w, h, $80|table, transparent byte, 0; rows for even x
+```
+
+**Loop heap** (`engine/object.a80`). An object that is not drawn needs only
+the cel sizes. When an object is drawn, its loop is unpacked into the heap
+(`LOOP_GET`, before each update in `ENSURE_LOOPS`) and shared with every
+object showing the same view and loop; loops stay there after a loop change,
+so turning back costs nothing. When the heap is full it is emptied and the
+drawn objects unpack again; new.room empties it. Unpacking measured in
+YATE: 63–65 T per byte (ego's largest loop: 68 000 T, about 1.1 frames).
+For an odd screen x, `ODD_CEL` shifts the cel by one pixel into the
+object's odd-x buffer (from the save pool, sized by the view's largest
+cel), only when the cel or the parity changes (~75 T per byte). Drawing
+then uses the byte cel paths for every object.
+
+**Room 1 when step 6 was done**: static 17.7 KB; room unit 11.5 KB (logic 1 2.9 KB, picture
+1.8 KB, 14 packed views with their size lists 6.0 KB); priority data
+4.2 KB; loop heap 8.8 KB, of which the drawn objects use 3.2 KB (4.2 KB
+once ego has walked in a second direction). All of room 1's
+objects are drawn (the screen on the console, both doors with their
+lights, the ceiling light, ego): the play field matches `spritecheck
+--game` (the reference composition, priority per pixel) byte for byte,
+also with ego walking west through even and odd x and a loop change.
+
+### Room units (step 7)
+
+**Build.** `tools/roomunits.py` makes one unit per room in manifest
+`build.rooms`. The unit holds the logics of the room's call tree that are
+not resident, the views those logics load or set (constant arguments) plus
+ego's view 0, and the room's picture. A unit is assembled as an sjasmplus
+`module RNNN` (its labels do not clash; engine labels resolve to the static
+part) and written by `output` straight to `RNNN.CAS`: a buffered CAS file
+(the 128-byte UPM header, then `dw` load address, then the unit). Each
+unit is placed right after its own picture's priority data, so every room
+has its own address. `agi.a80` writes `agi.bin` (the static part only)
+itself. `logic2z80.py` compiles the resident logics plus those of the
+rooms; `LOGIC_TABLE` lists only the resident ones.
+
+Unit header (`engine/loader.a80`): `"RM"`, room number, then pointers to
+three lists (logics and views: count, then number + address each;
+pictures: `PIC_ENTRY` records), the picture count, and the end of the
+unit, where the loop heap starts. `CALL_LOGIC` looks in `LOGIC_TABLE`,
+then in the unit; `VIEW_ADDR` and `draw.pic` look only in the unit.
+
+**Loading.** `new.room(n)` calls `ROOM_LOAD`, which builds the name `R` +
+three digits and uses the operating system's file calls (`RST 30h`:
+`CAS_OPEN` `D3h`, `CAS_BKIN` `D2h`, `CAS_CLOSE` `D4h`). Tape, VT-DOS and
+the SD DOSes all serve these calls, so one loader works from every medium.
+It reads the 2-byte load address, then the rest up to `$C000`; an
+end-of-file error there is the usual case. The ROM pages itself over U3
+during the call, so the loader switches to a 64-byte stack in the static
+part. Our interrupt routine stays in place: it uses only ports and static
+variables. A room whose file is missing keeps the old unit unloaded
+(`MISSING_LOGIC` = room); with `-RoomFallback n` it loads room n instead.
+After loading, `OBJECTS_NEW_ROOM` looks up ego's view again in the new
+unit (ego keeps its view number across rooms, as in AGI).
+
+**Run.** `yate run AGI.CAS --cassette <folder of the R*.CAS files>`. The
+units are also found beside the program without `--cassette`. Sizes:
+`agi.bin` 18.0 KB (`AGI.CAS`); `R001.CAS` 11.1 KB (unit `$7166–$9C58`
+after 4.2 KB priority data); `R002.CAS` 12.1 KB (logics 2, 94, 103, 108,
+13 views 7.3 KB, unit `$6C9C–$9B81`).
+
+**Checked in YATE** (`-RoomFallback 1`, since logic 0's first room is the
+intro, room 67, which is not built):
+- Start: `R067` is missing, `R001.CAS` is read, and room 1 is pixel-exact.
+- With ego walking east, it reaches x 135 and logic 1 calls `new.room(2)`.
+  `R002.CAS` is read, and ego enters at the left edge. The play field with
+  its 4 objects matches `spritecheck` for picture 2 byte for byte.
+- Walking west, room 2 → 1 reads `R001.CAS` again (a unit at another
+  address). All 6 objects are pixel-exact.
+- With the intro skipped, logic 0's self-destruct countdown (v73–v77) is
+  zero. Once room 2 starts it, the countdown runs out at once and calls
+  `new.room(77)`; the test sets v77 = 9 first.
+
+Not done yet: real HBF/SD (the interrupt routine stays active during the
+DOS calls, which is untested); `load.view.v`/`set.view.v` and pictures
+other than the room's own are not found by the call-tree scan; logic 0's
+other ego views (132, 163, 166, 169, 187) are only in a unit if a room
+logic loads them.
+
+## Sources
+
+Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
+ZX7 size estimate, row RLE of the priority PNGs) and from
+`AgiPlayer/sq1extract/analysis.json` and the decompiled logic texts.

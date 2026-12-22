@@ -1,0 +1,2293 @@
+        ;*********************************************************************
+        ; AGI objects on top of the sprite engine (docs/agi_semantics.md):
+        ; views, loops, cels, cycling, motion, positions, control lines,
+        ; collisions, pictures, and the logic commands for them.
+        ;
+        ; An object is a sprite engine object (offsets 0..31, OBJ_TABLE)
+        ; with the AGI fields after it. O_X / O_Y are AGI's x (left edge)
+        ; and y (baseline). AF_DRAWN is AGI's "drawn"; the sprite is shown
+        ; (OF_ACTIVE, no OF_HIDE) while it is set.
+        ;*********************************************************************
+
+A_VIEWN         equ     32              ; view number
+A_NLOOPS        equ     33
+A_NCELS         equ     34              ; cels in the current loop
+A_FL            equ     35              ; AF_ bits
+A_FL2           equ     36              ; AF2_ bits
+A_MOTION        equ     37              ; MT_
+A_CYCLE         equ     38              ; CY_
+A_STEP          equ     39              ; step size
+A_STEPT         equ     40              ; step time and its counter
+A_STEPC         equ     41
+A_CYCT          equ     42              ; cycle time and its counter
+A_CYCC          equ     43
+A_DIR           equ     44              ; direction 0..8
+A_MOVEX         equ     45              ; move.obj: target, step size to restore, flag
+A_MOVEY         equ     46
+A_MOVESTEP      equ     47
+A_MOVEFLAG      equ     48
+A_LOOPFLAG      equ     49              ; end.of.loop / reverse.loop flag
+A_FOLLOWCNT     equ     50
+A_WANDERCNT     equ     51
+A_PREVX         equ     52              ; place when last drawn (collisions)
+A_PREVY         equ     53
+A_H             equ     54              ; cel height (width: O_W)
+A_NUM           equ     55              ; object number
+A_FOLLOWSTEP    equ     56
+A_ODDBUF        equ     57              ; 2 bytes: odd-x rows of one cel (ODD_CEL)
+A_ODDCEL        equ     59              ; 2 bytes: the cel they are made from (0: none)
+A_ODDSZ         equ     61              ; 2 bytes: size of that buffer
+
+AF_ANIMATED     equ     0
+AF_UPDATE       equ     1
+AF_CYCLING      equ     2
+AF_FIXLOOP      equ     3
+AF_FIXPRI       equ     4
+AF_IGN_HORIZON  equ     5
+AF_IGN_BLOCKS   equ     6
+AF_IGN_OBJS     equ     7
+
+AF2_DRAWN       equ     0
+AF2_ON_WATER    equ     1
+AF2_ON_LAND     equ     2
+AF2_DONTUPD     equ     3               ; the cel was set this cycle: do not cycle once
+AF2_UPDPOS      equ     4               ; repositioned: no step this cycle
+AF2_DIDNTMOVE   equ     5
+
+MT_NORMAL       equ     0
+MT_WANDER       equ     1
+MT_FOLLOW       equ     2
+MT_MOVE         equ     3
+
+CY_NORMAL       equ     0
+CY_END          equ     1
+CY_REVLOOP      equ     2
+CY_REVERSE      equ     3
+
+AGI_WIDTH       equ     160
+AGI_HEIGHT      equ     168
+
+ANIMATED_DRAWN  equ     (1 << AF_ANIMATED) | (1 << AF_UPDATE)
+
+EGO_DIRECTION   equ     OBJ_TABLE + A_DIR
+
+HORIZON         db      36
+BLOCK_ON        db      0
+BLOCK_X1        db      0
+BLOCK_Y1        db      0
+BLOCK_X2        db      0
+BLOCK_Y2        db      0
+PIC_LOADED      db      0               ; the priority data is there
+POOL_PTR        dw      SAVE_POOL
+POOL_FAIL       db      0               ; objects that got no save buffer (tests)
+HEAP_BASE       dw      PRI_BUF         ; loop heap: start (after the room unit, ROOM_LOAD)
+HEAP_PTR        dw      PRI_BUF         ; first free byte
+HEAP_FLUSHED    db      0               ; the heap was emptied (ENSURE_LOOPS)
+HEAP_FLUSHES    dw      0               ; times it was emptied (tests)
+
+        macro   ARG_OBJ                 ; IX = the object the next argument names
+        ld      a, (hl)
+        inc     hl
+        call    OBJ_IX
+        endm
+
+        ; A = object number -> IX. Keeps BC, DE, HL
+OBJ_IX:
+        push    hl
+        push    de
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 64
+        ld      de, OBJ_TABLE
+        add     hl, de
+        push    hl
+        pop     ix
+        pop     de
+        pop     hl
+        ret
+        assert  OBJ_SIZE == 64
+
+        ; Z if IX is animated, updated and drawn (it moves and cycles)
+IS_MOVING:
+        ld      a, (ix + A_FL)
+        and     ANIMATED_DRAWN
+        cp      ANIMATED_DRAWN
+        ret     nz
+        bit     AF2_DRAWN, (ix + A_FL2)
+        jr      z, IM_NO
+        cp      a
+        ret
+IM_NO:
+        or      1
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Start of the game: every object off
+OBJECTS_RESET:
+        ld      hl, OBJ_TABLE
+        ld      de, OBJ_TABLE + 1
+        ld      bc, OBJ_SIZE * OBJ_MAX - 1
+        ld      (hl), 0
+        ldir
+        call    SPRITE_INIT
+        ld      a, OBJ_MAX              ; the sprite engine looks at all of them
+        ld      (OBJ_COUNT), a
+        ld      ix, OBJ_TABLE
+        xor     a
+OR_NUM:
+        ld      (ix + A_NUM), a
+        ld      de, OBJ_SIZE
+        add     ix, de
+        inc     a
+        cp      OBJ_MAX
+        jr      c, OR_NUM
+        ; then as for a new room
+
+        ; new.room: objects not animated, not drawn; times and steps 1;
+        ; horizon 36, no block, ego by v2, v16 = ego's view
+OBJECTS_NEW_ROOM:
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+ONR_LOOP:
+        ld      (ix + O_FLAGS), 0
+        ld      a, (ix + A_FL)
+        and     ~(1 << AF_ANIMATED)
+        or      1 << AF_UPDATE
+        ld      (ix + A_FL), a
+        res     AF2_DRAWN, (ix + A_FL2)
+        ld      a, 1
+        ld      (ix + A_STEPT), a
+        ld      (ix + A_STEPC), a
+        ld      (ix + A_CYCT), a
+        ld      (ix + A_CYCC), a
+        ld      (ix + A_STEP), a
+        xor     a
+        ld      (ix + O_SAVE), a        ; the save buffers start again
+        ld      (ix + O_SAVE + 1), a
+        ld      (ix + O_SAVESZ), a
+        ld      (ix + O_SAVESZ + 1), a
+        ld      (ix + O_FH), a
+        ld      (ix + O_VIEW), a        ; the views were the old room's
+        ld      (ix + O_VIEW + 1), a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+        ld      (ix + A_ODDSZ), a
+        ld      (ix + A_ODDSZ + 1), a
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    ONR_LOOP
+        ld      hl, SAVE_POOL
+        ld      (POOL_PTR), hl
+        ld      hl, (HEAP_BASE)
+        ld      (HEAP_PTR), hl
+        xor     a
+        ld      (BLOCK_ON), a
+        ld      (PIC_LOADED), a
+        ld      (BLIT_COUNT), a
+        ld      a, 36
+        ld      (HORIZON), a
+        ld      ix, OBJ_TABLE           ; ego keeps its view: find it in the new unit
+        ld      a, (ix + A_VIEWN)
+        call    SET_VIEW
+        ld      ix, OBJ_TABLE
+        ld      a, (ix + A_VIEWN)
+        ld      (VARS + V_EGO_VIEW), a
+        ld      a, (VARS + V_EGO_BORDER)
+        dec     a
+        jr      z, ONR_TOP
+        dec     a
+        jr      z, ONR_RIGHT
+        dec     a
+        jr      z, ONR_BOTTOM
+        dec     a
+        ret     nz
+        ld      a, AGI_WIDTH            ; left edge: in at the right
+        sub     (ix + O_W)
+        ld      (ix + O_X), a
+        ret
+ONR_TOP:                                ; top edge: in at the bottom
+        ld      (ix + O_Y), AGI_HEIGHT - 1
+        ret
+ONR_RIGHT:
+        ld      (ix + O_X), 0
+        ret
+ONR_BOTTOM:
+        ld      a, (HORIZON)
+        inc     a
+        ld      (ix + O_Y), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Every frame: the rectangles of the last update onto the screen
+FRAME_WORK:
+        jp      SPRITE_BLIT
+
+        ;---------------------------------------------------------------------
+        ; Sprite side. Changed: IX's place, view, loop or cel changed
+CHANGED:
+        set     OF_CHANGED, (ix + O_FLAGS)
+        ret
+
+        ; IX is drawn now: show its sprite (if it has a view and a buffer)
+SHOW_SPRITE:
+        ld      a, (ix + O_VIEW)
+        or      (ix + O_VIEW + 1)
+        ret     z
+        call    ALLOC_SAVE
+        ret     nc
+        ld      a, (ix + O_FLAGS)
+        or      (1 << OF_ACTIVE) | (1 << OF_CHANGED)
+        and     ~(1 << OF_HIDE)
+        ld      (ix + O_FLAGS), a
+        ret
+
+HIDE_SPRITE:
+        bit     OF_ACTIVE, (ix + O_FLAGS)
+        ret     z
+        ld      a, (ix + O_FLAGS)
+        or      (1 << OF_HIDE) | (1 << OF_CHANGED)
+        ld      (ix + O_FLAGS), a
+        ret
+
+        ; Buffers big enough for every cel of IX's view: the odd-x rows of a
+        ; cel, then the save area (with the priority cache if the pool has
+        ; room). The view's largest sizes are in front of it (view2tvc:
+        ; dw odd, save, cache). Carry: IX has them
+ALLOC_SAVE:
+        ld      l, (ix + O_VIEW)
+        ld      h, (ix + O_VIEW + 1)
+        dec     hl
+        ld      d, (hl)                 ; cache size
+        dec     hl
+        ld      e, (hl)
+        dec     hl
+        ld      b, (hl)                 ; save size
+        dec     hl
+        ld      c, (hl)
+        dec     hl
+        ld      a, (hl)                 ; odd-x cel size
+        dec     hl
+        ld      l, (hl)
+        ld      h, a
+        ld      (AS_ODD), hl
+        ld      l, (ix + A_ODDSZ)       ; big enough already?
+        ld      h, (ix + A_ODDSZ + 1)
+        push    de
+        ld      de, (AS_ODD)
+        or      a
+        sbc     hl, de
+        pop     de
+        jr      c, AS_NEW
+        ld      l, (ix + O_SAVESZ)
+        ld      h, (ix + O_SAVESZ + 1)
+        or      a
+        sbc     hl, bc
+        ccf
+        ret     c
+AS_NEW:
+        ex      de, hl
+        add     hl, bc                  ; save + cache
+        call    AS_TRY
+        ret     c
+        ld      l, c                    ; save only
+        ld      h, b
+        call    AS_TRY
+        ret     c
+        ld      hl, POOL_FAIL
+        inc     (hl)
+        or      a
+        ret
+AS_TRY:                                 ; HL = save size: carry if taken
+        push    bc
+        push    hl
+        ld      de, (AS_ODD)
+        add     hl, de                  ; + the odd-x cel
+        ld      de, (POOL_PTR)
+        add     hl, de
+        jr      c, AS_NO
+        push    hl
+        ld      de, SAVE_POOL_END + 1
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      nc, AS_NO
+        ld      de, (POOL_PTR)
+        ld      (POOL_PTR), hl
+        ld      (ix + A_ODDBUF), e
+        ld      (ix + A_ODDBUF + 1), d
+        ld      hl, (AS_ODD)
+        ld      (ix + A_ODDSZ), l
+        ld      (ix + A_ODDSZ + 1), h
+        add     hl, de
+        ld      (ix + O_SAVE), l
+        ld      (ix + O_SAVE + 1), h
+        pop     hl
+        ld      (ix + O_SAVESZ), l
+        ld      (ix + O_SAVESZ + 1), h
+        xor     a
+        ld      (ix + O_FH), a          ; nothing cached in the new buffer
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+        pop     bc
+        scf
+        ret
+AS_NO:
+        pop     hl
+        pop     bc
+        or      a
+        ret
+AS_ODD          dw      0
+
+        ;---------------------------------------------------------------------
+        ; Views, loops, cels. A view is packed (view2tvc --build): db loops,
+        ; per loop dw packed data, dw unpacked size, dw cel sizes (all an
+        ; object that is not drawn needs). A loop is unpacked into the loop
+        ; heap when an object is drawn with it, and shared by every object
+        ; showing it: db cels, dw cel addresses (offsets until unpacked);
+        ; a cel: db width, height, $80 | table, transparent byte, 0, then
+        ; its rows for an even screen x.
+
+        ; A = view number -> HL = its data (0: not in the room unit).
+        ; Keeps BC, DE
+VIEW_ADDR:
+        push    bc
+        push    de
+        ld      e, RH_VIEWS
+        call    ROOM_FIND
+        ex      de, hl
+        jr      c, VA_DONE
+        ld      hl, 0
+VA_DONE:
+        pop     de
+        pop     bc
+        ret
+
+        ; IX's view := A
+SET_VIEW:
+        ld      (ix + A_VIEWN), a
+        call    VIEW_ADDR
+        ld      (ix + O_VIEW), l
+        ld      (ix + O_VIEW + 1), h
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        call    CHANGED
+        ld      a, h
+        or      l
+        ret     z                       ; not in this room unit: not drawn
+        ld      a, (hl)
+        ld      (ix + A_NLOOPS), a
+        bit     AF2_DRAWN, (ix + A_FL2)
+        call    nz, SHOW_SPRITE         ; (bigger buffers if needed)
+        ld      a, (ix + O_LOOP)
+        cp      (ix + A_NLOOPS)
+        jr      c, SET_LOOP
+        xor     a
+        ; IX's loop := A (clipped to the last), the cel kept if it exists
+SET_LOOP:
+        ld      b, a
+        ld      a, (ix + O_VIEW)
+        or      (ix + O_VIEW + 1)
+        ret     z
+        ld      a, (ix + A_NLOOPS)
+        dec     a
+        cp      b
+        jr      c, SL_CLIP
+        ld      a, b
+SL_CLIP:
+        ld      (ix + O_LOOP), a
+        xor     a                       ; unpacked when it is drawn (ENSURE_LOOPS)
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        call    LOOP_SIZES
+        ld      a, (hl)
+        ld      (ix + A_NCELS), a
+        ld      a, (ix + O_CEL)
+        cp      (ix + A_NCELS)
+        jr      c, SET_CEL
+        xor     a
+        ; IX's cel := A (clipped); size, then kept inside the picture
+SET_CEL:
+        ld      b, a
+        ld      a, (ix + O_VIEW)
+        or      (ix + O_VIEW + 1)
+        ret     z
+        ld      a, (ix + A_NCELS)
+        dec     a
+        cp      b
+        jr      c, SC_CLIP
+        ld      a, b
+SC_CLIP:
+        ld      (ix + O_CEL), a
+        push    af
+        call    LOOP_SIZES
+        pop     bc
+        inc     hl                      ; width, height of the cel
+        ld      a, b
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        ld      (ix + O_W), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ix + A_H), a
+        call    CHANGED
+        ; clipViewCoordinates
+        ld      a, AGI_WIDTH
+        sub     (ix + O_W)
+        cp      (ix + O_X)
+        jr      nc, SC_X
+        ld      (ix + O_X), a
+        set     AF2_UPDPOS, (ix + A_FL2)
+SC_X:
+        ld      a, (ix + A_H)
+        dec     a
+        cp      (ix + O_Y)
+        jr      c, SC_Y
+        jr      z, SC_Y
+        ld      (ix + O_Y), a
+        set     AF2_UPDPOS, (ix + A_FL2)
+SC_Y:
+        bit     AF_IGN_HORIZON, (ix + A_FL)
+        ret     nz
+        ld      a, (HORIZON)
+        cp      (ix + O_Y)
+        ret     c
+        inc     a
+        ld      (ix + O_Y), a
+        set     AF2_UPDPOS, (ix + A_FL2)
+        ret
+
+        ; HL = the cel sizes of IX's loop: db cels, then width, height of
+        ; each (view2tvc: per loop dw packed, dw size, dw sizes). Destroys DE
+LOOP_SIZES:
+        call    LOOP_INFO
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ret
+
+        ; HL = IX's loop entry in its view: view + 1 + 6 * loop. Destroys DE
+LOOP_INFO:
+        ld      a, (ix + O_LOOP)
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, de
+        inc     hl
+        ld      e, (ix + O_VIEW)
+        ld      d, (ix + O_VIEW + 1)
+        add     hl, de
+        ret
+
+        ; HL = IX's current loop (unpacked again if the heap was emptied).
+        ; Z: no data (no view, or no room in the heap). Destroys BC, DE
+LOOP_ADDR:
+        ld      l, (ix + O_LOOPP)
+        ld      h, (ix + O_LOOPP + 1)
+        ld      a, h
+        or      l
+        ret     nz
+        ld      a, (ix + O_VIEW)
+        or      (ix + O_VIEW + 1)
+        ret     z
+        call    LOOP_GET
+        ld      (ix + O_LOOPP), l
+        ld      (ix + O_LOOPP + 1), h
+        ld      a, h
+        or      l
+        ret
+
+        ; Before drawing: every shown object has its loop (after the heap
+        ; was emptied the objects done before lost theirs: once more)
+ENSURE_LOOPS:
+        ld      c, 2
+EL_PASS:
+        xor     a
+        ld      (HEAP_FLUSHED), a
+        push    bc
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+EL_LOOP:
+        push    bc
+        bit     OF_ACTIVE, (ix + O_FLAGS)
+        call    nz, LOOP_ADDR
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    EL_LOOP
+        pop     bc
+        ld      a, (HEAP_FLUSHED)
+        or      a
+        ret     z
+        dec     c
+        jr      nz, EL_PASS
+        ret
+
+        ;---------------------------------------------------------------------
+        ; The loop heap: from HEAP_START (after the room unit and its
+        ; priority data) to HEAP_END. Entry: dw view, db loop, dw size, then
+        ; the unpacked loop. Emptied at new.room, or when it is full.
+
+        ; IX's loop (O_VIEW, O_LOOP) -> HL = the unpacked loop, 0 if there
+        ; is no room. Destroys A, BC, DE
+LOOP_GET:
+        ld      e, (ix + O_VIEW)
+        ld      d, (ix + O_VIEW + 1)
+        ld      c, (ix + O_LOOP)
+        ld      hl, (HEAP_BASE)
+LG_FIND:
+        push    de                      ; at the end?
+        ex      de, hl
+        ld      hl, (HEAP_PTR)
+        or      a
+        sbc     hl, de
+        ex      de, hl
+        pop     de
+        jr      z, LG_NEW
+        ld      a, (hl)
+        cp      e
+        jr      nz, LG_SKIP
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      d
+        jr      nz, LG_SKIP
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        dec     hl
+        cp      c
+        jr      nz, LG_SKIP
+        ld      bc, 5                   ; there already
+        add     hl, bc
+        ret
+LG_SKIP:
+        push    de
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        add     hl, de
+        pop     de
+        jr      LG_FIND
+LG_NEW:
+        ld      (LG_VIEW), de
+        ld      a, c
+        ld      (LG_LOOP), a
+        call    LOOP_INFO               ; packed data, unpacked size
+        ld      c, (hl)
+        inc     hl
+        ld      b, (hl)
+        inc     hl
+        ld      (LG_PACK), bc
+        ld      c, (hl)
+        inc     hl
+        ld      b, (hl)
+        ld      (LG_SIZE), bc
+        call    LG_ROOM
+        jr      c, LG_PUT
+        call    HEAP_FLUSH
+        call    LG_ROOM
+        jr      c, LG_PUT
+        ld      hl, 0
+        ret
+LG_PUT:
+        ld      hl, (HEAP_PTR)
+        ld      de, (LG_VIEW)
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      a, (LG_LOOP)
+        ld      (hl), a
+        inc     hl
+        ld      bc, (LG_SIZE)
+        ld      (hl), c
+        inc     hl
+        ld      (hl), b
+        inc     hl
+        ld      (LG_BASE), hl
+        ex      de, hl
+        ld      hl, (LG_SIZE)
+        add     hl, de
+        ld      (HEAP_PTR), hl
+        ld      hl, (LG_PACK)
+        call    dzx7_turbo
+        ld      hl, (LG_BASE)           ; cel offsets -> addresses
+        ld      b, (hl)
+        inc     hl
+        ld      de, (LG_BASE)
+LG_FIX:
+        ld      a, (hl)
+        add     a, e
+        ld      (hl), a
+        inc     hl
+        ld      a, (hl)
+        adc     a, d
+        ld      (hl), a
+        inc     hl
+        djnz    LG_FIX
+        ld      hl, (LG_BASE)
+        ret
+LG_ROOM:                                ; carry: the loop fits
+        ld      hl, (HEAP_PTR)
+        ld      bc, (LG_SIZE)
+        add     hl, bc
+        ld      bc, 5
+        add     hl, bc
+        ex      de, hl
+        ld      hl, HEAP_END
+        or      a
+        sbc     hl, de
+        ccf
+        ret
+
+LG_VIEW         dw      0
+LG_LOOP         db      0
+LG_PACK         dw      0
+LG_SIZE         dw      0
+LG_BASE         dw      0
+
+        ; Empties the heap: every object loses its loop and odd-x cel and
+        ; is drawn again. Keeps IX
+HEAP_FLUSH:
+        ld      hl, (HEAP_BASE)
+        ld      (HEAP_PTR), hl
+        ld      a, 1
+        ld      (HEAP_FLUSHED), a
+        ld      hl, (HEAP_FLUSHES)
+        inc     hl
+        ld      (HEAP_FLUSHES), hl
+        push    ix
+        push    bc
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+HF_LOOP:
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+        bit     OF_ACTIVE, (ix + O_FLAGS)
+        call    nz, CHANGED
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    HF_LOOP
+        pop     bc
+        pop     ix
+        ret
+
+        ; The rows of a cel for an odd screen x, made from its even-x rows
+        ; into IX's odd-x buffer (kept while the cel stays the same).
+        ; HL = the cel's even-x rows (cel + 5). Output: HL = odd-x rows.
+        ; Destroys A, BC, DE. An odd row has w / 2 + 1 bytes: the first
+        ; byte's left pixel is transparent, then the cel shifted right by
+        ; one pixel (left pixel bits $AA, right pixel bits $55)
+ODD_CEL:
+        ld      e, (ix + A_ODDCEL)
+        ld      d, (ix + A_ODDCEL + 1)
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      nz, OC_MAKE
+        ld      l, (ix + A_ODDBUF)
+        ld      h, (ix + A_ODDBUF + 1)
+        ret
+OC_MAKE:
+        ld      (ix + A_ODDCEL), l
+        ld      (ix + A_ODDCEL + 1), h
+        push    hl
+        dec     hl
+        dec     hl                      ; cel + 3: transparent byte
+        ld      a, (hl)
+        and     $aa
+        ld      (OC_TL + 1), a
+        ld      a, (hl)
+        and     $55
+        ld      (OC_TR + 1), a
+        dec     hl
+        dec     hl                      ; cel + 1: height
+        ld      a, (hl)
+        ld      (OC_ROWS), a
+        dec     hl
+        ld      a, (hl)                 ; width
+        rra
+        sbc     a, a                    ; odd width: $ff (no extra byte at the end)
+        ld      (OC_EVENW), a
+        ld      a, (hl)
+        inc     a
+        srl     a
+        ld      (OC_WE + 1), a          ; (w + 1) / 2 even-x bytes
+        pop     hl
+        ld      e, (ix + A_ODDBUF)
+        ld      d, (ix + A_ODDBUF + 1)
+OC_ROW:
+OC_TL:
+        ld      c, 0                    ; left pixel of the first byte
+OC_WE:
+        ld      b, 0
+OC_BYTE:
+        ld      a, (hl)
+        and     $aa                     ; left pixel -> right
+        rrca
+        or      c
+        ld      (de), a
+        inc     de
+        ld      a, (hl)
+        and     $55                     ; right pixel -> the next byte's left
+        add     a, a
+        ld      c, a
+        inc     hl
+        djnz    OC_BYTE
+        ld      a, (OC_EVENW)
+        or      a
+        jr      nz, OC_NEXT
+        ld      a, c                    ; even width: one more byte
+OC_TR:
+        or      0
+        ld      (de), a
+        inc     de
+OC_NEXT:
+        ld      a, (OC_ROWS)
+        dec     a
+        ld      (OC_ROWS), a
+        jr      nz, OC_ROW
+        ld      l, (ix + A_ODDBUF)
+        ld      h, (ix + A_ODDBUF + 1)
+        ret
+
+OC_ROWS         db      0
+OC_EVENW        db      0
+
+        ; IX's priority (fixed, or from y) -> A
+OBJ_PRIORITY:
+        ld      a, (ix + O_PRI)
+        or      a
+        ret     nz
+        ld      a, (ix + O_Y)
+        jp      PRIORITY_OF_Y
+
+        ;---------------------------------------------------------------------
+        ; Checks. Z if IX's place is inside the picture (checkPosition)
+POSITION_INSIDE:
+        ld      a, (ix + O_X)
+        add     a, (ix + O_W)
+        jr      c, PI_NO
+        cp      AGI_WIDTH + 1
+        jr      nc, PI_NO
+        ld      a, (ix + O_Y)
+        cp      AGI_HEIGHT
+        jr      nc, PI_NO
+        inc     a                       ; y + 1 >= h
+        cp      (ix + A_H)
+        jr      c, PI_NO
+        bit     AF_IGN_HORIZON, (ix + A_FL)
+        jr      nz, PI_YES
+        ld      a, (HORIZON)
+        cp      (ix + O_Y)
+        jr      nc, PI_NO
+PI_YES:
+        cp      a
+        ret
+PI_NO:
+        or      1
+        ret
+
+        ; Carry if IX touches another object (checkCollision)
+COLLIDES:
+        bit     AF_IGN_OBJS, (ix + A_FL)
+        jr      nz, CO_NO
+        ld      iy, OBJ_TABLE
+        ld      b, OBJ_MAX
+CO_LOOP:
+        push    ix
+        pop     hl
+        push    iy
+        pop     de
+        or      a
+        sbc     hl, de
+        jr      z, CO_NEXT              ; itself
+        bit     AF_ANIMATED, (iy + A_FL)
+        jr      z, CO_NEXT
+        bit     AF2_DRAWN, (iy + A_FL2)
+        jr      z, CO_NEXT
+        bit     AF_IGN_OBJS, (iy + A_FL)
+        jr      nz, CO_NEXT
+        ld      a, (ix + O_X)           ; x + w < other x: apart
+        add     a, (ix + O_W)
+        cp      (iy + O_X)
+        jr      c, CO_NEXT
+        ld      a, (iy + O_X)           ; x > other x + other w: apart
+        add     a, (iy + O_W)
+        cp      (ix + O_X)
+        jr      c, CO_NEXT
+        ld      a, (ix + O_Y)
+        cp      (iy + O_Y)
+        jr      z, CO_YES               ; the same baseline
+        jr      c, CO_ABOVE
+        ld      a, (ix + A_PREVY)       ; now below: was it above?
+        cp      (iy + A_PREVY)
+        jr      c, CO_YES
+        jr      CO_NEXT
+CO_ABOVE:
+        ld      a, (iy + A_PREVY)       ; now above: was it below?
+        cp      (ix + A_PREVY)
+        jr      c, CO_YES
+CO_NEXT:
+        ld      de, OBJ_SIZE
+        add     iy, de
+        djnz    CO_LOOP
+CO_NO:
+        or      a
+        ret
+CO_YES:
+        scf
+        ret
+
+        ; Carry if the control lines let IX stand where it is (checkPriority)
+PRIORITY_ALLOWS:
+        ld      a, (PIC_LOADED)
+        or      a
+        jr      z, PA_YES
+        call    OBJ_PRIORITY
+        cp      15
+        jr      z, PA_YES
+        ld      a, (ix + O_Y)
+        ld      b, (ix + O_X)
+        ld      c, (ix + O_W)
+        call    PRI_SPAN_FILL           ; high nibble: control + 1 (0: none)
+        ld      hl, PRI_SPAN
+        ld      b, (ix + O_W)
+        ld      de, $0100               ; D = water so far, E = trigger
+PA_PIXEL:
+        ld      a, (hl)
+        inc     hl
+        and     $f0
+        cp      $10
+        jr      z, PA_BLOCKED           ; control 0
+        cp      $40
+        jr      z, PA_NEXT              ; control 3: water
+        ld      d, 0
+        cp      $20
+        jr      nz, PA_TRIGGER
+        bit     AF_IGN_BLOCKS, (ix + A_FL)
+        jr      z, PA_BLOCKED           ; control 1
+        jr      PA_NEXT
+PA_TRIGGER:
+        cp      $30
+        jr      nz, PA_NEXT
+        ld      e, 1                    ; control 2
+PA_NEXT:
+        djnz    PA_PIXEL
+        ld      a, d                    ; water / land restrictions
+        or      a
+        jr      nz, PA_WATER
+        bit     AF2_ON_WATER, (ix + A_FL2)
+        jr      nz, PA_RESULT_NO
+        jr      PA_EGO
+PA_WATER:
+        bit     AF2_ON_LAND, (ix + A_FL2)
+        jr      nz, PA_RESULT_NO
+PA_EGO:
+        ld      a, (ix + A_NUM)
+        or      a
+        jr      nz, PA_YES
+        push    de
+        ld      a, 3                    ; ego: flag 3 trigger, flag 0 water
+        bit     0, e
+        call    FLAG_SET_IF
+        pop     de
+        xor     a
+        bit     0, d
+        call    FLAG_SET_IF
+PA_YES:
+        scf
+        ret
+PA_BLOCKED:
+        ld      de, 0
+PA_RESULT_NO:
+        ld      a, (ix + A_NUM)
+        or      a
+        jr      nz, PA_NO
+        push    de
+        ld      a, 3
+        bit     0, e
+        call    FLAG_SET_IF
+        pop     de
+        xor     a
+        bit     0, d
+        call    FLAG_SET_IF
+PA_NO:
+        or      a
+        ret
+
+        ; Flag A := NZ (from the BIT before the call). Destroys B, HL
+FLAG_SET_IF:
+        jp      nz, FLAG_SET
+        jp      FLAG_RESET
+
+        ; Carry if IX may be where it is: inside, no collision, control lines
+PLACE_OK:
+        call    POSITION_INSIDE
+        jr      nz, PO_NO
+        call    COLLIDES
+        jr      c, PO_NO
+        jp      PRIORITY_ALLOWS
+PO_NO:
+        or      a
+        ret
+
+        ; fixPosition: below the horizon, then a spiral until the place is good
+FIX_POSITION:
+        bit     AF_IGN_HORIZON, (ix + A_FL)
+        jr      nz, FP_SEARCH
+        ld      a, (HORIZON)
+        cp      (ix + O_Y)
+        jr      c, FP_SEARCH
+        inc     a
+        ld      (ix + O_Y), a
+FP_SEARCH:
+        call    CHANGED
+        ld      bc, $0101               ; B = size, C = count
+        ld      e, 0                    ; direction: 0 W, 1 S, 2 E, 3 N
+FP_LOOP:
+        push    bc
+        push    de
+        call    PLACE_OK
+        pop     de
+        pop     bc
+        ret     c
+        ld      a, e
+        or      a
+        jr      nz, FP_S
+        dec     (ix + O_X)
+        jr      FP_STEP
+FP_S:
+        dec     a
+        jr      nz, FP_E
+        inc     (ix + O_Y)
+        jr      FP_STEP
+FP_E:
+        dec     a
+        jr      nz, FP_N
+        inc     (ix + O_X)
+        jr      FP_STEP
+FP_N:
+        dec     (ix + O_Y)
+FP_STEP:
+        dec     c
+        jr      nz, FP_LOOP
+        ld      a, e                    ; next leg; longer after S and N
+        inc     a
+        and     3
+        ld      e, a
+        and     1
+        jr      nz, FP_SAME
+        inc     b
+FP_SAME:
+        ld      c, b
+        jr      FP_LOOP
+
+        ;---------------------------------------------------------------------
+        ; Directions
+DIR_DX          db      0, 0, 1, 1, 1, 0, -1, -1, -1
+DIR_DY          db      0, -1, -1, 0, 1, 1, 1, 0, -1
+DIR_TABLE       db      8, 1, 2, 7, 0, 3, 6, 5, 4
+LOOP_TABLE2     db      4, 4, 0, 0, 0, 4, 1, 1, 1
+LOOP_TABLE4     db      4, 3, 0, 0, 0, 2, 1, 1, 1
+
+        ; A = from, B = to, C = step -> A = 0 (to <= from - step), 1, 2 (to >= from + step)
+CHECK_STEP:
+        ld      l, b
+        ld      h, 0
+        ld      e, a
+        ld      d, h
+        or      a
+        sbc     hl, de                  ; delta
+        ld      e, c
+        push    hl
+        add     hl, de                  ; delta + step <= 0: 0
+        bit     7, h
+        jr      nz, CS_NEG
+        ld      a, h
+        or      l
+        jr      z, CS_NEG
+        pop     hl
+        or      a
+        sbc     hl, de                  ; delta - step >= 0: 2
+        ld      a, 2
+        bit     7, h
+        ret     z
+        dec     a
+        ret
+CS_NEG:
+        pop     hl
+        xor     a
+        ret
+
+        ; Direction from (IX's x, y) to (D, E) with step C -> A
+GET_DIRECTION:
+        push    de
+        ld      a, (ix + O_Y)
+        ld      b, e
+        call    CHECK_STEP
+        ld      b, a
+        add     a, a
+        add     a, b                    ; 3 * y step
+        pop     de
+        push    af
+        ld      a, (ix + O_X)
+        ld      b, d
+        call    CHECK_STEP
+        pop     bc
+        add     a, b
+        ld      e, a
+        ld      d, 0
+        ld      hl, DIR_TABLE
+        add     hl, de
+        ld      a, (hl)
+        ret
+
+        ; IX's direction := A (ego: v6 too)
+SET_DIR:
+        ld      (ix + A_DIR), a
+        ld      b, a
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      a, b
+        ld      (VARS + V_EGO_DIR), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Motions, before logic 0 (checkAllMotions)
+CHECK_MOTIONS:
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+CM_LOOP:
+        push    bc
+        call    IS_MOVING
+        jr      nz, CM_NEXT
+        ld      a, (ix + A_STEPC)
+        dec     a
+        jr      nz, CM_NEXT
+        ld      a, (ix + A_MOTION)
+        cp      MT_WANDER
+        call    z, MOTION_WANDER
+        ld      a, (ix + A_MOTION)
+        cp      MT_FOLLOW
+        call    z, MOTION_FOLLOW
+        ld      a, (ix + A_MOTION)
+        cp      MT_MOVE
+        call    z, MOTION_MOVE
+        ld      a, (BLOCK_ON)
+        or      a
+        jr      z, CM_NEXT
+        bit     AF_IGN_BLOCKS, (ix + A_FL)
+        jr      nz, CM_NEXT
+        ld      a, (ix + A_DIR)
+        or      a
+        call    nz, BLOCK_STEP
+CM_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    CM_LOOP
+        ret
+
+        ; Would IX's next step cross the block's edge? Then it stops
+BLOCK_STEP:
+        ld      b, (ix + O_X)
+        ld      c, (ix + O_Y)
+        call    IN_BLOCK
+        push    af
+        call    NEXT_STEP               ; B, C = after the step
+        call    IN_BLOCK
+        pop     bc
+        xor     b
+        rra                             ; carry: inside differs
+        ret     nc
+        xor     a
+        jp      SET_DIR
+
+        ; B = x, C = y -> A bit 0: inside the block (strictly)
+IN_BLOCK:
+        ld      a, (BLOCK_X1)
+        cp      b
+        jr      nc, IB_NO
+        ld      a, b
+        ld      hl, BLOCK_X2
+        cp      (hl)
+        jr      nc, IB_NO
+        ld      a, (BLOCK_Y1)
+        cp      c
+        jr      nc, IB_NO
+        ld      a, c
+        ld      hl, BLOCK_Y2
+        cp      (hl)
+        jr      nc, IB_NO
+        ld      a, 1
+        ret
+IB_NO:
+        xor     a
+        ret
+
+        ; B, C = IX's x, y after one step in its direction (8 bit)
+NEXT_STEP:
+        ld      e, (ix + A_DIR)
+        ld      d, 0
+        ld      hl, DIR_DX
+        add     hl, de
+        ld      a, (hl)
+        call    TIMES_STEP
+        add     a, (ix + O_X)
+        ld      b, a
+        ld      hl, DIR_DY
+        add     hl, de
+        ld      a, (hl)
+        call    TIMES_STEP
+        add     a, (ix + O_Y)
+        ld      c, a
+        ret
+
+        ; A = -1, 0 or 1 -> A * step
+TIMES_STEP:
+        or      a
+        ret     z
+        ld      a, (ix + A_STEP)
+        ret     p
+        neg
+        ret
+
+MOTION_MOVE:
+        ld      d, (ix + A_MOVEX)
+        ld      e, (ix + A_MOVEY)
+        ld      c, (ix + A_STEP)
+        call    GET_DIRECTION
+        call    SET_DIR
+        ld      a, (ix + A_DIR)
+        or      a
+        ret     nz
+        ; arrived (or stopped): motionMoveObjStop
+MOVE_STOP:
+        ld      a, (ix + A_MOVESTEP)
+        ld      (ix + A_STEP), a
+        ld      a, (ix + A_MOVEFLAG)
+        call    FLAG_SET
+        ld      (ix + A_MOTION), MT_NORMAL
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      a, 1
+        ld      (PLAYER_CONTROL), a
+        xor     a
+        ld      (VARS + V_EGO_DIR), a
+        ret
+
+MOTION_WANDER:
+        ld      a, (ix + A_WANDERCNT)
+        dec     (ix + A_WANDERCNT)
+        or      a
+        jr      z, MW_NEW
+        bit     AF2_DIDNTMOVE, (ix + A_FL2)
+        ret     z
+MW_NEW:
+        ld      b, 9
+        call    RANDOM
+        call    SCALE                   ; 0..8
+        call    SET_DIR
+MW_COUNT:
+        ld      a, (ix + A_WANDERCNT)
+        cp      6
+        ret     nc
+        ld      b, 51
+        call    RANDOM
+        call    SCALE                   ; 0..50
+        ld      (ix + A_WANDERCNT), a
+        jr      MW_COUNT
+
+MOTION_FOLLOW:
+        ld      iy, OBJ_TABLE           ; ego's centre and baseline
+        ld      a, (iy + O_W)
+        srl     a
+        add     a, (iy + O_X)
+        ld      d, a
+        ld      e, (iy + O_Y)
+        ld      a, (ix + O_W)           ; from IX's centre: shift the target instead
+        srl     a
+        ld      b, a
+        ld      a, d
+        sub     b
+        jr      nc, MF_X
+        xor     a
+MF_X:
+        ld      d, a
+        push    de
+        ld      c, (ix + A_FOLLOWSTEP)
+        call    GET_DIRECTION
+        pop     de
+        or      a
+        jr      nz, MF_GOING
+        ld      (ix + A_DIR), a         ; there: stop, set the flag
+        ld      (ix + A_MOTION), MT_NORMAL
+        ld      a, (ix + A_MOVEFLAG)
+        jp      FLAG_SET
+MF_GOING:
+        ld      c, a                    ; C = direction to the ego
+        ld      a, (ix + A_FOLLOWCNT)
+        cp      $ff
+        jr      nz, MF_COUNTING
+        ld      (ix + A_FOLLOWCNT), 0
+        jr      MF_STEP
+MF_COUNTING:
+        bit     AF2_DIDNTMOVE, (ix + A_FL2)
+        jr      z, MF_STEP
+MF_RANDOM:                              ; stuck: a random direction for a while
+        ld      b, 8
+        call    RANDOM
+        call    SCALE
+        inc     a                       ; 1..8 (ScummVM: 1..7 by looping)
+        ld      (ix + A_DIR), a
+        ld      a, (iy + O_Y)           ; d = (|dy| + |dx|) / 2
+        sub     (ix + O_Y)
+        jr      nc, MF_DY
+        neg
+MF_DY:
+        ld      l, a
+        ld      a, d
+        sub     (ix + O_X)
+        jr      nc, MF_DX
+        neg
+MF_DX:
+        add     a, l
+        rra
+        cp      (ix + A_STEP)
+        jr      nc, MF_FAR
+        ld      a, (ix + A_STEP)
+        ld      (ix + A_FOLLOWCNT), a
+        ret
+MF_FAR:
+        ld      b, a
+        inc     b
+MF_PICK:
+        call    RANDOM
+        call    SCALE
+        cp      (ix + A_STEP)
+        jr      c, MF_PICK
+        ld      (ix + A_FOLLOWCNT), a
+        ret
+MF_STEP:
+        ld      a, (ix + A_FOLLOWCNT)
+        or      a
+        jr      z, MF_TOWARDS
+        sub     (ix + A_STEP)
+        jr      nc, MF_LEFT
+        xor     a
+MF_LEFT:
+        ld      (ix + A_FOLLOWCNT), a
+        ret
+MF_TOWARDS:
+        ld      (ix + A_DIR), c
+        ret
+
+        ;---------------------------------------------------------------------
+        ; After logic 0 (updateScreenObjTable): loops from the direction,
+        ; cycling, positions; then the sprite engine draws what changed
+UPDATE_OBJECTS:
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+        ld      c, 0                    ; moving objects
+UO_LOOP:
+        push    bc
+        call    IS_MOVING
+        jr      nz, UO_NEXT
+        pop     bc
+        inc     c
+        push    bc
+        bit     AF_FIXLOOP, (ix + A_FL)
+        jr      nz, UO_CYCLE
+        ld      a, (ix + A_NLOOPS)
+        ld      hl, LOOP_TABLE4
+        cp      4
+        jr      z, UO_TABLE
+        ld      hl, LOOP_TABLE2
+        cp      2
+        jr      z, UO_TABLE
+        cp      3
+        jr      nz, UO_CYCLE
+UO_TABLE:
+        ld      e, (ix + A_DIR)
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        cp      4
+        jr      z, UO_CYCLE
+        cp      (ix + O_LOOP)
+        call    nz, SET_LOOP
+UO_CYCLE:
+        bit     AF_CYCLING, (ix + A_FL)
+        jr      z, UO_NEXT
+        ld      a, (ix + A_CYCC)
+        or      a
+        jr      z, UO_NEXT              ; cycle time 0: frozen
+        dec     (ix + A_CYCC)
+        jr      nz, UO_NEXT
+        call    NEXT_CEL
+        ld      a, (ix + A_CYCT)
+        ld      (ix + A_CYCC), a
+UO_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    UO_LOOP
+        ld      a, c
+        or      a
+        call    nz, UPDATE_POSITIONS
+        ld      hl, OBJ_TABLE + A_FL2   ; ego: on water / on land last one cycle
+        ld      a, (hl)
+        and     ~((1 << AF2_ON_WATER) | (1 << AF2_ON_LAND))
+        ld      (hl), a
+        call    ENSURE_LOOPS
+        call    SPRITE_UPDATE
+        ld      ix, OBJ_TABLE           ; the places drawn now (collisions)
+        ld      b, OBJ_MAX
+UO_PREV:
+        ld      a, (ix + O_X)
+        ld      (ix + A_PREVX), a
+        ld      a, (ix + O_Y)
+        ld      (ix + A_PREVY), a
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    UO_PREV
+        ret
+
+        ; One cycling step of IX (updateView)
+NEXT_CEL:
+        bit     AF2_DONTUPD, (ix + A_FL2)
+        jr      z, NC_GO
+        res     AF2_DONTUPD, (ix + A_FL2)
+        ret
+NC_GO:
+        ld      a, (ix + A_NCELS)
+        dec     a
+        ld      c, a                    ; last cel
+        ld      b, (ix + O_CEL)
+        ld      a, (ix + A_CYCLE)
+        or      a
+        jr      nz, NC_END
+        ld      a, b                    ; normal: next, wrapping
+        inc     a
+        cp      c
+        jr      c, NC_SET
+        jr      z, NC_SET
+        xor     a
+        jr      NC_SET
+NC_END:
+        dec     a
+        jr      nz, NC_REVLOOP
+        ld      a, b                    ; end of loop
+        cp      c
+        jr      nc, NC_FINISHED
+        inc     a
+        cp      c
+        jr      nz, NC_SET
+        call    NC_SET
+        jr      NC_FINISHED
+NC_REVLOOP:
+        dec     a
+        jr      nz, NC_REVERSE
+        ld      a, b                    ; reverse loop
+        or      a
+        jr      z, NC_FINISHED
+        dec     a
+        jr      nz, NC_SET
+        call    NC_SET
+        jr      NC_FINISHED
+NC_REVERSE:
+        ld      a, b                    ; reverse: back, wrapping
+        or      a
+        jr      nz, NC_BACK
+        ld      a, c
+        jr      NC_SET
+NC_BACK:
+        dec     a
+NC_SET:
+        jp      SET_CEL
+NC_FINISHED:
+        ld      a, (ix + A_LOOPFLAG)
+        call    FLAG_SET
+        res     AF_CYCLING, (ix + A_FL)
+        ld      (ix + A_DIR), 0
+        ld      (ix + A_CYCLE), CY_NORMAL
+        ret
+
+        ; Steps, edges, collisions, control lines (updatePosition)
+UPDATE_POSITIONS:
+        xor     a
+        ld      (VARS + V_OBJ_BORDER_NR), a
+        ld      (VARS + V_OBJ_BORDER), a
+        ld      (VARS + V_EGO_BORDER), a
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+UP_LOOP:
+        push    bc
+        call    IS_MOVING
+        jr      nz, UP_NEXT
+        ld      a, (ix + A_STEPC)
+        cp      2
+        jr      c, UP_GO
+        dec     (ix + A_STEPC)
+        jr      UP_NEXT
+UP_GO:
+        ld      a, (ix + A_STEPT)
+        ld      (ix + A_STEPC), a
+        call    UPDATE_POSITION
+UP_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    UP_LOOP
+        ret
+
+UPDATE_POSITION:
+        ld      a, (ix + O_X)
+        ld      (UP_OLDX), a
+        ld      l, a
+        ld      h, 0
+        ld      (UP_NX), hl
+        ld      a, (ix + O_Y)
+        ld      (UP_OLDY), a
+        ld      l, a
+        ld      (UP_NY), hl
+        bit     AF2_UPDPOS, (ix + A_FL2)
+        jr      nz, UP_MOVED
+        ld      e, (ix + A_DIR)         ; x, y += step * direction (16 bit, signed)
+        ld      d, 0
+        ld      hl, DIR_DX
+        add     hl, de
+        ld      a, (hl)
+        call    TIMES_STEP
+        ld      hl, (UP_NX)
+        call    ADD_SIGNED
+        ld      (UP_NX), hl
+        ld      hl, DIR_DY
+        add     hl, de
+        ld      a, (hl)
+        call    TIMES_STEP
+        ld      hl, (UP_NY)
+        call    ADD_SIGNED
+        ld      (UP_NY), hl
+UP_MOVED:
+        ld      c, 0                    ; border
+        ld      hl, (UP_NX)
+        bit     7, h                    ; x < 0: left edge
+        jr      z, UP_RIGHT
+        ld      l, 0
+        ld      c, 4
+        jr      UP_X
+UP_RIGHT:
+        ld      a, h                    ; x + w > 160: right edge
+        or      a
+        jr      nz, UP_R_OUT
+        ld      a, l
+        add     a, (ix + O_W)
+        jr      c, UP_R_OUT
+        cp      AGI_WIDTH + 1
+        jr      c, UP_X
+UP_R_OUT:
+        ld      a, AGI_WIDTH
+        sub     (ix + O_W)
+        ld      l, a
+        ld      c, 2
+UP_X:
+        ld      (ix + O_X), l
+        ld      hl, (UP_NY)
+        bit     7, h                    ; y - h < -1 (y + 1 < h): top
+        jr      nz, UP_TOP
+        ld      a, h
+        or      a
+        jr      nz, UP_BOTTOM
+        ld      a, l
+        inc     a
+        jr      z, UP_BOTTOM
+        cp      (ix + A_H)
+        jr      nc, UP_NOT_TOP
+UP_TOP:
+        ld      a, (ix + A_H)
+        dec     a
+        ld      (ix + O_Y), a
+        ld      c, 1
+        jr      UP_CHECK
+UP_NOT_TOP:
+        ld      a, l                    ; y > 167: bottom
+        cp      AGI_HEIGHT
+        jr      c, UP_HORIZON
+UP_BOTTOM:
+        ld      (ix + O_Y), AGI_HEIGHT - 1
+        ld      c, 3
+        jr      UP_CHECK
+UP_HORIZON:
+        ld      (ix + O_Y), l
+        bit     AF_IGN_HORIZON, (ix + A_FL)
+        jr      nz, UP_CHECK
+        ld      a, (HORIZON)
+        cp      l
+        jr      c, UP_CHECK
+        inc     a
+        ld      (ix + O_Y), a
+        ld      c, 1
+UP_CHECK:
+        push    bc
+        call    COLLIDES
+        jr      c, UP_BACK
+        call    PRIORITY_ALLOWS
+        jr      c, UP_PLACED
+UP_BACK:
+        ld      a, (UP_OLDX)
+        ld      (ix + O_X), a
+        ld      a, (UP_OLDY)
+        ld      (ix + O_Y), a
+        pop     bc
+        ld      c, 0
+        push    bc
+        call    FIX_POSITION
+UP_PLACED:
+        pop     bc
+        ld      a, c
+        or      a
+        jr      z, UP_NO_BORDER
+        ld      a, (ix + A_NUM)
+        or      a
+        jr      nz, UP_OBJ_BORDER
+        ld      a, c
+        ld      (VARS + V_EGO_BORDER), a
+        jr      UP_NO_BORDER
+UP_OBJ_BORDER:
+        ld      (VARS + V_OBJ_BORDER_NR), a
+        ld      a, c
+        ld      (VARS + V_OBJ_BORDER), a
+        ld      a, (ix + A_MOTION)
+        cp      MT_MOVE
+        call    z, MOVE_STOP
+UP_NO_BORDER:
+        res     AF2_UPDPOS, (ix + A_FL2)
+        res     AF2_DIDNTMOVE, (ix + A_FL2)
+        ld      a, (UP_OLDX)
+        cp      (ix + O_X)
+        jr      nz, UP_CHANGED
+        ld      a, (UP_OLDY)
+        cp      (ix + O_Y)
+        jr      nz, UP_CHANGED
+        set     AF2_DIDNTMOVE, (ix + A_FL2)
+        ret
+UP_CHANGED:
+        jp      CHANGED
+
+UP_NX           dw      0
+UP_NY           dw      0
+UP_OLDX         db      0
+UP_OLDY         db      0
+
+        ; HL += A (signed). Keeps DE
+ADD_SIGNED:
+        push    de
+        ld      e, a
+        rla
+        sbc     a, a
+        ld      d, a
+        add     hl, de
+        pop     de
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Pictures
+        ; draw.pic(v): the picture into the compose buffer and its
+        ; priority data into PRI_BUF; the objects are drawn again over it
+A_DRAW_PIC:
+        pop     hl
+        ARG_VAR
+        push    hl
+        ld      c, a
+        ld      hl, (ROOM_HDR)          ; the pictures of the room unit
+        ld      a, h
+        or      l
+        ret     z
+        ld      de, RH_NPICS
+        add     hl, de
+        ld      b, (hl)
+        dec     hl
+        ld      a, (hl)
+        dec     hl
+        ld      l, (hl)
+        ld      h, a
+        inc     b
+        dec     b
+        ret     z
+        ld      de, PIC_ENTRY
+DP_FIND:
+        push    hl
+        inc     hl
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        pop     hl
+        cp      c
+        jr      z, DP_FOUND
+        add     hl, de
+        djnz    DP_FIND
+        ret                             ; not in this build
+DP_FOUND:
+        ld      e, (hl)                 ; visual
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    de
+        ld      e, (hl)                 ; priority
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        ld      (MAP_OFFSET), a
+        ex      de, hl
+        ld      de, PRI_BUF
+        call    dzx7_turbo
+        pop     hl
+        ld      de, COMPOSE
+        call    dzx7_turbo
+        ld      a, 1
+        ld      (PIC_LOADED), a
+        jp      SPRITE_FORGET
+
+        ; show.pic: the compose buffer onto the screen
+A_SHOW_PIC:
+        VID_IN
+        ld      hl, COMPOSE
+        ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
+        ld      bc, PLAY_HEIGHT * SCREEN_WIDTH
+        ldir
+        VID_OUT
+        xor     a
+        ld      (BLIT_COUNT), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Object commands
+A_ANIMATE_OBJ:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        bit     AF_ANIMATED, (ix + A_FL)
+        ret     nz
+        ld      (ix + A_FL), (1 << AF_ANIMATED) | (1 << AF_UPDATE) | (1 << AF_CYCLING)
+        bit     AF2_DRAWN, (ix + A_FL2)
+        res     AF2_DRAWN, (ix + A_FL2)
+        call    nz, HIDE_SPRITE
+        xor     a
+        ld      (ix + A_MOTION), a
+        ld      (ix + A_CYCLE), a
+        ld      (ix + A_DIR), a
+        ld      (ix + O_PRI), a
+        ret
+
+A_UNANIMATE_ALL:
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+UA_LOOP:
+        res     AF_ANIMATED, (ix + A_FL)
+        res     AF2_DRAWN, (ix + A_FL2)
+        call    HIDE_SPRITE
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    UA_LOOP
+        ret
+
+A_DRAW:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        bit     AF2_DRAWN, (ix + A_FL2)
+        ret     nz
+        set     AF_UPDATE, (ix + A_FL)
+        call    FIX_POSITION
+        ld      a, (ix + O_X)
+        ld      (ix + A_PREVX), a
+        ld      a, (ix + O_Y)
+        ld      (ix + A_PREVY), a
+        set     AF2_DRAWN, (ix + A_FL2)
+        res     AF2_DONTUPD, (ix + A_FL2)
+        jp      SHOW_SPRITE
+
+A_ERASE:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        bit     AF2_DRAWN, (ix + A_FL2)
+        ret     z
+        res     AF2_DRAWN, (ix + A_FL2)
+        jp      HIDE_SPRITE
+
+A_POSITION:
+        pop     hl
+        ARG_OBJ
+        ARG
+        ld      b, a
+        ARG
+        jr      POSITION_AT
+A_POSITION_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+POSITION_AT:
+        ld      (ix + O_X), b
+        ld      (ix + A_PREVX), b
+        ld      (ix + O_Y), a
+        ld      (ix + A_PREVY), a
+        push    hl
+        jp      CHANGED
+
+A_GET_POSN:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + O_X)
+        call    STORE_VAR
+        ld      a, (ix + O_Y)
+        call    STORE_VAR
+        jp      (hl)
+
+        ; The variable the next argument names := A. Destroys DE
+STORE_VAR:
+        ld      e, (hl)
+        inc     hl
+        ld      d, high(VARS)
+        ld      (de), a
+        ret
+
+A_REPOSITION:                           ; x, y += signed vars (not below 0)
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+        push    hl
+        ld      c, a
+        set     AF2_UPDPOS, (ix + A_FL2)
+        ld      a, (ix + O_X)
+        call    ADD_CLAMPED
+        ld      (ix + O_X), a
+        ld      b, c
+        ld      a, (ix + O_Y)
+        call    ADD_CLAMPED
+        ld      (ix + O_Y), a
+        jp      FIX_POSITION
+ADD_CLAMPED:                            ; A + B (signed), not below 0
+        bit     7, b
+        jr      z, AC_PLUS
+        add     a, b
+        ret     c
+        xor     a
+        ret
+AC_PLUS:
+        add     a, b
+        ret
+
+A_REPOSITION_TO:
+        pop     hl
+        ARG_OBJ
+        ARG
+        ld      b, a
+        ARG
+        jr      REPOSITION_AT
+A_REPOSITION_TO_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+REPOSITION_AT:
+        push    hl
+        ld      (ix + O_X), b
+        ld      (ix + O_Y), a
+        set     AF2_UPDPOS, (ix + A_FL2)
+        jp      FIX_POSITION
+
+A_SET_VIEW:
+        pop     hl
+        ARG_OBJ
+        ARG
+        push    hl
+        jp      SET_VIEW
+A_SET_VIEW_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        push    hl
+        jp      SET_VIEW
+
+A_SET_LOOP:
+        pop     hl
+        ARG_OBJ
+        ARG
+        push    hl
+        jp      SET_LOOP
+A_SET_LOOP_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        push    hl
+        jp      SET_LOOP
+
+A_SET_CEL:
+        pop     hl
+        ARG_OBJ
+        ARG
+        jr      SET_CEL_ARG
+A_SET_CEL_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+SET_CEL_ARG:
+        push    hl
+        res     AF2_DONTUPD, (ix + A_FL2)
+        jp      SET_CEL
+
+A_LAST_CEL:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + A_NCELS)
+        dec     a
+        call    STORE_VAR
+        jp      (hl)
+
+A_CURRENT_CEL:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + O_CEL)
+        call    STORE_VAR
+        jp      (hl)
+
+A_CURRENT_LOOP:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + O_LOOP)
+        call    STORE_VAR
+        jp      (hl)
+
+A_CURRENT_VIEW:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + A_VIEWN)
+        call    STORE_VAR
+        jp      (hl)
+
+A_NUMBER_OF_LOOPS:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + A_NLOOPS)
+        call    STORE_VAR
+        jp      (hl)
+
+A_SET_PRIORITY:
+        pop     hl
+        ARG_OBJ
+        ARG
+        jr      SET_PRI
+A_SET_PRIORITY_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+SET_PRI:
+        ld      (ix + O_PRI), a
+        set     AF_FIXPRI, (ix + A_FL)
+        push    hl
+        jp      CHANGED
+
+A_RELEASE_PRIORITY:
+        pop     hl
+        ARG_OBJ
+        ld      (ix + O_PRI), 0
+        res     AF_FIXPRI, (ix + A_FL)
+        push    hl
+        jp      CHANGED
+
+A_GET_PRIORITY:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        call    OBJ_PRIORITY
+        pop     hl
+        call    STORE_VAR
+        jp      (hl)
+
+        ; Commands that set or clear one bit of the object
+        macro   OBJ_BIT fld, bt, val
+        pop     hl
+        ARG_OBJ
+        if      val
+        set     bt, (ix + fld)
+        else
+        res     bt, (ix + fld)
+        endif
+        jp      (hl)
+        endm
+
+A_FIX_LOOP:             OBJ_BIT A_FL, AF_FIXLOOP, 1
+A_RELEASE_LOOP:         OBJ_BIT A_FL, AF_FIXLOOP, 0
+A_STOP_UPDATE:          OBJ_BIT A_FL, AF_UPDATE, 0
+A_START_UPDATE:         OBJ_BIT A_FL, AF_UPDATE, 1
+A_IGNORE_HORIZON:       OBJ_BIT A_FL, AF_IGN_HORIZON, 1
+A_OBSERVE_HORIZON:      OBJ_BIT A_FL, AF_IGN_HORIZON, 0
+A_IGNORE_OBJS:          OBJ_BIT A_FL, AF_IGN_OBJS, 1
+A_OBSERVE_OBJS:         OBJ_BIT A_FL, AF_IGN_OBJS, 0
+A_IGNORE_BLOCKS:        OBJ_BIT A_FL, AF_IGN_BLOCKS, 1
+A_OBSERVE_BLOCKS:       OBJ_BIT A_FL, AF_IGN_BLOCKS, 0
+A_STOP_CYCLING:         OBJ_BIT A_FL, AF_CYCLING, 0
+A_START_CYCLING:        OBJ_BIT A_FL, AF_CYCLING, 1
+
+A_FORCE_UPDATE:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        jp      CHANGED
+
+A_OBJECT_ON_WATER:
+        pop     hl
+        ARG_OBJ
+        set     AF2_ON_WATER, (ix + A_FL2)
+        res     AF2_ON_LAND, (ix + A_FL2)
+        jp      (hl)
+A_OBJECT_ON_LAND:
+        pop     hl
+        ARG_OBJ
+        set     AF2_ON_LAND, (ix + A_FL2)
+        res     AF2_ON_WATER, (ix + A_FL2)
+        jp      (hl)
+A_OBJECT_ON_ANYTHING:
+        pop     hl
+        ARG_OBJ
+        res     AF2_ON_LAND, (ix + A_FL2)
+        res     AF2_ON_WATER, (ix + A_FL2)
+        jp      (hl)
+
+A_SET_HORIZON:
+        pop     hl
+        ARG
+        ld      (HORIZON), a
+        jp      (hl)
+
+A_BLOCK:
+        pop     hl
+        ld      de, BLOCK_X1
+        ld      bc, 4
+        ldir
+        ld      a, 1
+        ld      (BLOCK_ON), a
+        jp      (hl)
+
+A_UNBLOCK:
+        xor     a
+        ld      (BLOCK_ON), a
+        ret
+
+A_DISTANCE:                             ; |centre dx| + |dy|, max 254; 255 if not both drawn
+        pop     hl
+        ARG
+        call    OBJ_IX
+        push    ix
+        pop     iy
+        ARG_OBJ
+        ld      a, 255
+        bit     AF2_DRAWN, (ix + A_FL2)
+        jr      z, DI_STORE
+        bit     AF2_DRAWN, (iy + A_FL2)
+        jr      z, DI_STORE
+        ld      a, (ix + O_W)
+        srl     a
+        add     a, (ix + O_X)
+        ld      b, a
+        ld      a, (iy + O_W)
+        srl     a
+        add     a, (iy + O_X)
+        sub     b
+        jr      nc, DI_X
+        neg
+DI_X:
+        ld      b, a
+        ld      a, (ix + O_Y)
+        sub     (iy + O_Y)
+        jr      nc, DI_Y
+        neg
+DI_Y:
+        add     a, b
+        jr      c, DI_MAX
+        cp      255
+        jr      c, DI_STORE
+DI_MAX:
+        ld      a, 254
+DI_STORE:
+        call    STORE_VAR
+        jp      (hl)
+
+A_NORMAL_CYCLE:
+        ld      b, CY_NORMAL
+        jr      SET_CYCLE
+A_REVERSE_CYCLE:
+        ld      b, CY_REVERSE
+SET_CYCLE:
+        pop     hl
+        ARG_OBJ
+        ld      (ix + A_CYCLE), b
+        set     AF_CYCLING, (ix + A_FL)
+        jp      (hl)
+
+A_END_OF_LOOP:
+        ld      b, CY_END
+        jr      LOOP_TO_END
+A_REVERSE_LOOP:
+        ld      b, CY_REVLOOP
+LOOP_TO_END:
+        pop     hl
+        ARG_OBJ
+        ld      (ix + A_CYCLE), b
+        ld      a, (ix + A_FL)
+        or      (1 << AF_UPDATE) | (1 << AF_CYCLING)
+        ld      (ix + A_FL), a
+        set     AF2_DONTUPD, (ix + A_FL2)
+        ARG
+        ld      (ix + A_LOOPFLAG), a
+        push    hl
+        jp      FLAG_RESET
+
+A_CYCLE_TIME:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      (ix + A_CYCT), a
+        ld      (ix + A_CYCC), a
+        jp      (hl)
+
+A_STEP_SIZE:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      (ix + A_STEP), a
+        jp      (hl)
+
+A_STEP_TIME:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      (ix + A_STEPT), a
+        ld      (ix + A_STEPC), a
+        jp      (hl)
+
+A_STOP_MOTION:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        ld      (ix + A_DIR), 0
+        ld      (ix + A_MOTION), MT_NORMAL
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      (VARS + V_EGO_DIR), a
+        ld      (PLAYER_CONTROL), a
+        ret
+
+A_START_MOTION:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        ld      (ix + A_MOTION), MT_NORMAL
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      (VARS + V_EGO_DIR), a
+        inc     a
+        ld      (PLAYER_CONTROL), a
+        ret
+
+A_NORMAL_MOTION:
+        pop     hl
+        ARG_OBJ
+        ld      (ix + A_MOTION), MT_NORMAL
+        jp      (hl)
+
+A_SET_DIR:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      (ix + A_DIR), a
+        jp      (hl)
+
+A_GET_DIR:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + A_DIR)
+        call    STORE_VAR
+        jp      (hl)
+
+A_MOVE_OBJ:
+        pop     hl
+        ARG_OBJ
+        ARG
+        ld      b, a
+        ARG
+        ld      c, a
+        ARG
+        jr      MOVE_OBJ
+A_MOVE_OBJ_V:
+        pop     hl
+        ARG_OBJ
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+        ld      c, a
+        ARG_VAR
+MOVE_OBJ:                               ; B, C = target, A = step size (0: keep)
+        ld      (ix + A_MOVEX), b
+        ld      (ix + A_MOVEY), c
+        ld      b, a
+        ld      a, (ix + A_STEP)
+        ld      (ix + A_MOVESTEP), a
+        ld      a, b
+        or      a
+        jr      z, MO_STEP
+        ld      (ix + A_STEP), a
+MO_STEP:
+        ARG
+        ld      (ix + A_MOVEFLAG), a
+        push    hl
+        call    FLAG_RESET
+        ld      (ix + A_MOTION), MT_MOVE
+        set     AF_UPDATE, (ix + A_FL)
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      (PLAYER_CONTROL), a
+        ret
+
+A_FOLLOW_EGO:
+        pop     hl
+        ARG_OBJ
+        ARG
+        cp      (ix + A_STEP)
+        jr      nc, FE_STEP
+        ld      a, (ix + A_STEP)
+FE_STEP:
+        ld      (ix + A_FOLLOWSTEP), a
+        ARG
+        ld      (ix + A_MOVEFLAG), a
+        push    hl
+        call    FLAG_RESET
+        ld      (ix + A_FOLLOWCNT), 255
+        ld      (ix + A_MOTION), MT_FOLLOW
+        set     AF_UPDATE, (ix + A_FL)
+        ret
+
+A_WANDER:
+        pop     hl
+        ARG_OBJ
+        push    hl
+        ld      (ix + A_MOTION), MT_WANDER
+        set     AF_UPDATE, (ix + A_FL)
+        ld      a, (ix + A_NUM)
+        or      a
+        ret     nz
+        ld      (PLAYER_CONTROL), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Position tests (o, x1, y1, x2, y2): carry if L >= x1, y >= y1,
+        ; R <= x2, y <= y2, where L, R = x for posn, x + w / 2 for
+        ; center.posn, x + w - 1 for right.posn, x and x + w - 1 for obj.in.box
+T_POSN:
+        ld      c, 0
+        jr      POSN_TEST
+T_CENTER_POSN:
+        ld      c, 1
+        jr      POSN_TEST
+T_RIGHT_POSN:
+        ld      c, 2
+        jr      POSN_TEST
+T_OBJ_IN_BOX:
+        ld      c, 3
+POSN_TEST:
+        pop     hl
+        ARG_OBJ
+        ld      a, (ix + O_X)
+        ld      d, a                    ; D = L, E = R
+        ld      e, a
+        ld      a, c
+        or      a
+        jr      z, PT_TEST
+        ld      a, (ix + O_W)
+        dec     c
+        jr      nz, PT_RIGHT
+        srl     a
+        add     a, d
+        ld      d, a
+        ld      e, a
+        jr      PT_TEST
+PT_RIGHT:
+        dec     a
+        add     a, d
+        ld      e, a                    ; right edge
+        dec     c
+        jr      z, PT_TEST              ; obj.in.box: L stays x
+        ld      d, a                    ; right.posn: both
+PT_TEST:
+        ld      b, 1                    ; inside so far
+        ld      a, d
+        cp      (hl)                    ; L >= x1
+        jr      nc, PT_1
+        ld      b, 0
+PT_1:
+        inc     hl
+        ld      a, (ix + O_Y)
+        cp      (hl)                    ; y >= y1
+        jr      nc, PT_2
+        ld      b, 0
+PT_2:
+        inc     hl
+        ld      a, (hl)                 ; R <= x2
+        cp      e
+        jr      nc, PT_3
+        ld      b, 0
+PT_3:
+        inc     hl
+        ld      a, (hl)                 ; y <= y2
+        cp      (ix + O_Y)
+        jr      nc, PT_4
+        ld      b, 0
+PT_4:
+        inc     hl
+        ld      a, b
+        rra                             ; carry = inside
+        jp      (hl)

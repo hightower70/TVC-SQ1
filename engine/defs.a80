@@ -1,0 +1,74 @@
+        ;*********************************************************************
+        ; TVCAGI - hardware and screen definitions
+        ;*********************************************************************
+
+PROGRAM_START_ADDRESS   equ 6639        ; $19EF, BASIC program area
+
+; System memory
+P_SAVE          equ     $0003           ; mirror of port $02 (the ROM IRQ restores paging from it)
+IRQ_VECTOR      equ     $0038           ; IM 1 entry, in U0
+VIDEOMEM        equ     $8000           ; video RAM when paged into LAP2
+
+; Ports
+PORT_BORDER     equ     $00
+PORT_PAGE       equ     $02
+PORT_KBD_ROW    equ     $03
+PORT_MODE       equ     $06             ; bits 0-1 video mode, bits 2-5 volume
+PORT_IRQ_ACK    equ     $07
+PORT_KBD_READ   equ     $58
+PORT_PAL0       equ     $60
+PORT_PAL1       equ     $61
+CRTC_ADDRESS    equ     $70
+CRTC_DATA       equ     $71
+
+; Paging (port $02). Normally U0 U1 U2 U3; the video RAM is paged into
+; LAP2 only while something is drawn there (VID_IN .. VID_OUT), so code and
+; data used then must be outside $8000-$BFFF. Destroy A.
+P_U0_U1_U2_U3   equ     $b0
+P_U0_U1_VID_U3  equ     $90
+
+        macro   VID_IN
+        ld      a, P_U0_U1_VID_U3
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        endm
+
+        macro   VID_OUT
+        ld      a, P_U0_U1_U2_U3
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        endm
+
+; Video modes (port $06 bits 0-1)
+MODE_2          equ     0               ; 512 px, 2 colours (text bands)
+MODE_16         equ     2               ; 128 px, 16 colours (play field)
+
+; Palette values (I G R B in bits 6, 4, 2, 0)
+PAL_BLACK       equ     $00
+PAL_WHITE       equ     $55
+PAL_GREEN       equ     $50
+PAL_CYAN        equ     $51
+
+; Screen layout: 4 lines per CRTC character row, 48 rows = 192 lines
+SCREEN_WIDTH    equ     64              ; bytes per line in every mode
+SCREEN_ROWS     equ     48              ; CRTC rows (R6)
+STATUS_LINE     equ     0               ; status band: lines 0-7 (rows 0-1)
+PLAY_LINE       equ     12              ; play field: lines 12-179 (rows 3-44)
+PLAY_HEIGHT     equ     168
+PROMPT_LINE     equ     184             ; input band: lines 184-191 (rows 46-47)
+TEXT_COL0       equ     12              ; AGI column 0 in the centred 40-column area
+
+; Raster splits: the cursor interrupt comes on line 3 of the cursor's
+; character row (R10 = 3), at its column. Column 63 is the right edge, so the
+; mode changes at the start of the next row: the black guard row.
+SPLIT_TO_PLAY   equ     1 * SCREEN_WIDTH + 63   ; end of row 1 (status band)
+SPLIT_TO_TEXT   equ     44 * SCREEN_WIDTH + 63  ; end of row 44 (play field)
+
+; Keyboard matrix (row, bit; 0 = pressed)
+KEY_ROW_CURSOR  equ     8
+KEY_BIT_LEFT    equ     6
+KEY_BIT_RIGHT   equ     5
+KEY_BIT_UP      equ     1
+KEY_BIT_DOWN    equ     2
+KEY_ROW_SPACE   equ     7
+KEY_BIT_SPACE   equ     5

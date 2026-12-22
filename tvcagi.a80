@@ -1,0 +1,546 @@
+        ;*********************************************************************
+        ; TVCAGI - Space Quest I for the Videoton TV Computer (64k)
+        ;
+        ; Milestone 2: sprites. Status band (512 px), play field (128 px,
+        ; 16 colours) and input band switched by raster interrupts. The ego
+        ; walks with the cursor keys (control lines block it, priority hides
+        ; it behind the scenery); a second walker goes left and right.
+        ; Space: next picture of gen/pics.a80.
+        ;*********************************************************************
+
+        include "engine/defs.a80"
+
+        org     PROGRAM_START_ADDRESS
+
+        ; BASIC program: 1 X=USR(6687)
+        db      $0f, $01, $00, $58, $9a, "USR", $96, "6687", $95, $ff, $00
+        ds      32                              ; BASIC symbol table
+
+ENTRY:
+        assert  ENTRY == 6687
+        di
+        ld      sp, STACK_TOP                   ; the program never returns to BASIC
+        jp      START
+
+        include "engine/irq.a80"
+        include "engine/text.a80"
+        include "engine/zx7.a80"
+        include "engine/screen.a80"
+        ifndef  BLIT_STACK
+BLIT_STACK equ  1                               ; 0: LDI copy
+        endif
+        include "engine/sprite.a80"
+
+
+; Memory in U3 (RAM at $C000 while the video RAM is at $8000)
+COMPOSE         equ     $c000                   ; 168 lines * 64
+PRI_SPAN        equ     $ea00                   ; 256-aligned
+COLOUR16        equ     $eb00                   ; 256-aligned, every 16th byte used
+SAVE_BUFFERS    equ     $ec00
+SAVE_BUFFER_SIZE equ    768
+        assert  SAVE_BUFFERS + OBJ_MAX * SAVE_BUFFER_SIZE <= $fb00
+BYTE_MASKS      equ     $f800                   ; byte cels' mask tables (up to 3)
+        assert  BYTE_MASKS + BYTE_TABLES * 256 <= $fb00
+STACK_TOP       equ     $fc00                   ; U3 $FB00-$FBFF
+
+HORIZON         equ     36
+
+        ifndef  START_PIC
+START_PIC equ   0
+        endif
+PIC_INDEX       db      START_PIC
+KEYS_LAST       db      0
+
+        ;---------------------------------------------------------------------
+START:
+        VID_IN
+
+        xor     a
+        out     (PORT_BORDER), a
+        out     (PORT_PAL0), a                  ; palette $60: always black
+        ld      a, PAL_WHITE
+        out     (PORT_PAL1), a
+        ld      a, MODE_2
+        out     (PORT_MODE), a
+
+        ld      hl, VIDEOMEM                    ; clear the video RAM
+        ld      de, VIDEOMEM + 1
+        ld      bc, $3fff
+        ld      (hl), 0
+        ldir
+
+        call    CRTC_INIT
+        call    IRQ_INIT
+
+        call    DRAW_STATUS
+        call    DRAW_PROMPT
+        VID_OUT                                 ; U2 at $8000 from now on
+        call    SPRITE_INIT
+        call    SHOW_PICTURE
+        ei
+
+MAIN_LOOP:
+        call    WAIT_FRAME
+        call    SPRITE_BLIT                     ; the beam is below the play field now
+        call    READ_KEYS                       ; bit 0: Space
+        ld      hl, KEYS_LAST
+        ld      b, (hl)
+        ld      (hl), a
+        ld      c, a
+        ld      a, b
+        cpl
+        and     c                               ; newly pressed
+        bit     0, a
+        jr      nz, ML_NEXT
+        ld      a, (FRAME_COUNT)                ; objects move every second frame
+        rra
+        jr      c, MAIN_LOOP
+        call    EGO_STEP
+        call    WALKER_STEP
+        ld      hl, STEP_COUNT                  ; animations: every second step
+        inc     (hl)
+        bit     0, (hl)
+        call    z, CYCLE_STEP
+        call    SPRITE_UPDATE
+        call    SHOW_POSITION
+        jr      MAIN_LOOP
+ML_NEXT:
+        ld      a, (PIC_INDEX)
+        inc     a
+        cp      PIC_COUNT
+        jr      c, ML_SET
+        xor     a
+ML_SET:
+        ld      (PIC_INDEX), a
+        call    SHOW_PICTURE
+        jr      MAIN_LOOP
+
+        ;---------------------------------------------------------------------
+        ; Ego: the cursor keys give the direction while held
+EGO_STEP:
+        ifdef   STILL_TEST
+        ret
+        endif
+        ld      ix, OBJ_TABLE
+        call    READ_DIRECTION                  ; D = dx, E = dy
+        ld      a, d
+        or      e
+        ret     z
+        ld      c, 0                            ; loop: 0 right, 1 left, 2 down, 3 up
+        ld      a, d
+        or      a
+        jr      z, ES_VERTICAL
+        jp      p, ES_LOOP
+        inc     c
+        jr      ES_LOOP
+ES_VERTICAL:
+        ld      c, 2
+        bit     7, e
+        jr      z, ES_LOOP
+        inc     c
+ES_LOOP:
+        call    SET_LOOP
+        call    TRY_MOVE
+        ret     nc
+        jp      NEXT_CEL
+
+        ; Walker: left and right, turns where it is blocked
+WALKER_STEP:
+        ifdef   STILL_TEST                      ; measuring: only the animations change
+        ret
+        endif
+        ld      ix, OBJ_TABLE + OBJ_SIZE
+        ld      a, (WALKER_DX)
+        ld      d, a
+        ld      e, 0
+        call    TRY_MOVE
+        jp      c, NEXT_CEL
+        ld      a, (WALKER_DX)
+        neg
+        ld      (WALKER_DX), a
+        ld      c, 0
+        jp      p, SET_LOOP
+        inc     c
+        jp      SET_LOOP
+
+WALKER_DX       db      1
+STEP_COUNT      db      0
+
+        ; A new loop C for object IX (the cel stays if it exists there)
+SET_LOOP:
+        ld      a, c
+        cp      (ix + O_LOOP)
+        ret     z
+        ld      (ix + O_LOOP), a
+        set     OF_CHANGED, (ix + O_FLAGS)
+        call    CEL_COUNT
+        cp      (ix + O_CEL)
+        ret     nc
+        ret     nz
+        ld      (ix + O_CEL), 0
+        ret
+
+        ; Next cel of object IX's loop
+NEXT_CEL:
+        call    CEL_COUNT
+        ld      b, a
+        ld      a, (ix + O_CEL)
+        inc     a
+        cp      b
+        jr      c, NC_SET
+        xor     a
+NC_SET:
+        ld      (ix + O_CEL), a
+        set     OF_CHANGED, (ix + O_FLAGS)
+        ret
+
+        ; Cels in the loop of IX -> A. Destroys DE, HL
+CEL_COUNT:
+        ld      l, (ix + O_VIEW)
+        ld      h, (ix + O_VIEW + 1)
+        inc     hl
+        ld      a, (ix + O_LOOP)
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      a, (hl)
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Moves object IX by D, E if the new baseline is free: on the
+        ; picture, below the horizon, no blocking control line (control 0
+        ; or 1) under it. Carry set if it moved. Destroys: A, BC, DE, HL
+TRY_MOVE:
+        ld      a, (ix + O_X)
+        add     a, d
+        ld      b, a                            ; new x
+        add     a, (ix + O_W)
+        jr      c, TM_NO
+        cp      AGI_WIDTH + 1
+        jr      nc, TM_NO
+        ld      a, (ix + O_Y)
+        add     a, e
+        ld      c, a                            ; new y
+        cp      HORIZON + 1
+        jr      c, TM_NO
+        cp      PLAY_HEIGHT
+        jr      nc, TM_NO
+        push    bc
+        ld      a, c
+        ld      c, (ix + O_W)
+        call    PRI_SPAN_FILL
+        ld      hl, PRI_SPAN
+        ld      b, (ix + O_W)
+TM_CHECK:
+        ld      a, (hl)
+        and     $e0                             ; control + 1 = 1 or 2: blocked
+        jr      nz, TM_FREE
+        ld      a, (hl)
+        and     $f0
+        jr      nz, TM_BLOCKED
+TM_FREE:
+        inc     hl
+        djnz    TM_CHECK
+        pop     bc
+        ld      (ix + O_X), b
+        ld      (ix + O_Y), c
+        set     OF_CHANGED, (ix + O_FLAGS)
+        scf
+        ret
+TM_BLOCKED:
+        pop     bc
+TM_NO:
+        or      a
+        ret
+
+AGI_WIDTH       equ     160
+
+        ;---------------------------------------------------------------------
+        ; Cursor keys -> D = dx, E = dy (-1, 0, 1). Destroys A
+READ_DIRECTION:
+        ifdef   AUTO_WALK
+        ld      hl, (AW_PTR)                    ; test: (steps, dx, dy) list
+        ld      a, (hl)
+        or      a
+        jr      z, AW_END
+        dec     a
+        ld      (hl), a
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      e, (hl)
+        ret     nz
+        inc     hl
+        ld      (AW_PTR), hl
+        ret
+AW_END:
+        ld      de, 0
+        ret
+AW_PTR  dw      AW_SCRIPT
+AW_SCRIPT:
+        db      40, 0, -1                       ; up
+        db      30, 1, 0                        ; right
+        db      30, 0, -1
+        db      60, -1, 0                       ; left
+        db      40, 0, 1                        ; down
+        db      20, 1, 1
+        db      0
+        endif
+        ld      de, 0
+        ld      a, KEY_ROW_CURSOR
+        out     (PORT_KBD_ROW), a
+        in      a, (PORT_KBD_READ)
+        bit     KEY_BIT_RIGHT, a
+        jr      nz, RD_1
+        inc     d
+RD_1:
+        bit     KEY_BIT_LEFT, a
+        jr      nz, RD_2
+        dec     d
+RD_2:
+        bit     KEY_BIT_DOWN, a
+        jr      nz, RD_3
+        inc     e
+RD_3:
+        bit     KEY_BIT_UP, a
+        ret     nz
+        dec     e
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Ego position in the input band
+SHOW_POSITION:
+        VID_IN
+        ld      hl, TXT_X
+        ld      a, PROMPT_LINE
+        ld      c, TEXT_COL0 + 3
+        call    PRINT_AT
+        ld      a, (OBJ_TABLE + O_X)
+        ld      d, PROMPT_LINE
+        call    PRINT_NUM3
+        ld      hl, TXT_Y
+        ld      a, PROMPT_LINE
+        call    PRINT_AT
+        ld      a, (OBJ_TABLE + O_Y)
+        ld      d, PROMPT_LINE
+        call    PRINT_NUM3
+        VID_OUT
+        ret
+
+TXT_X           db      "x", 0
+TXT_Y           db      " y", 0
+
+        ;---------------------------------------------------------------------
+        ; Reads the keys: bit 0 - Space. Destroys B
+READ_KEYS:
+        ld      b, 0
+        ld      a, KEY_ROW_SPACE
+        out     (PORT_KBD_ROW), a
+        in      a, (PORT_KBD_READ)
+        bit     KEY_BIT_SPACE, a
+        jr      nz, RK_1
+        set     0, b
+RK_1:
+        ld      a, b
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Shows picture PIC_INDEX: visual data into the play field, priority
+        ; data into PRI_BUF, the objects at their start, the name in the
+        ; input band
+SHOW_PICTURE:
+        ld      a, (PIC_INDEX)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      de, PIC_TABLE
+        add     hl, de
+        ld      e, (hl)                         ; visual data
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    de
+        ld      e, (hl)                         ; priority data
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    de
+        ld      a, (hl)                         ; picture number
+        ld      (PIC_NUMBER), a
+        inc     hl
+        ld      a, (hl)
+        ld      (MAP_OFFSET), a
+        inc     hl
+        ld      b, (hl)                         ; ego start
+        inc     hl
+        ld      c, (hl)
+        call    OBJECTS_START
+        pop     hl
+        ld      de, PRI_BUF
+        call    dzx7_turbo
+        pop     hl                              ; visual data: into the compose buffer,
+        ld      de, COMPOSE                     ; then onto the screen
+        call    dzx7_turbo
+        VID_IN
+        ld      hl, COMPOSE
+        ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
+        ld      bc, PLAY_HEIGHT * SCREEN_WIDTH
+        ldir
+        call    SPRITE_FORGET
+
+        ld      hl, TXT_PICTURE
+        ld      a, PROMPT_LINE
+        ld      c, TEXT_COL0 + 20
+        call    PRINT_AT
+        ld      a, (PIC_NUMBER)
+        ld      d, PROMPT_LINE
+        call    PRINT_NUM3
+        ld      a, (PIC_INDEX)                  ; column map of the picture
+        ld      l, a
+        ld      h, 0
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, hl
+        add     hl, de
+        add     hl, hl
+        add     hl, de                          ; * 11
+        ld      de, PIC_LABELS
+        add     hl, de
+        inc     c
+        ld      a, PROMPT_LINE
+        call    PRINT_AT
+        VID_OUT
+        ret
+
+PIC_NUMBER      db      0
+
+        ; Ego at B, C; the walker 30 pixels left of it (or right); then the
+        ; picture's test objects (PIC_OBJECTS), which only cycle their cels
+OBJECTS_START:
+        ld      ix, OBJ_TABLE                   ; all slots off
+        ld      de, OBJ_SIZE
+        ld      a, OBJ_MAX
+OS_OFF:
+        ld      (ix + O_FLAGS), 0
+        add     ix, de
+        dec     a
+        jr      nz, OS_OFF
+        ld      ix, OBJ_TABLE
+        ld      hl, VIEW_0
+        ld      d, 2                            ; ego: facing the viewer
+        ld      e, 0
+        call    OS_ONE
+        ld      ix, OBJ_TABLE + OBJ_SIZE
+        ld      a, b
+        ifdef   WALKER_GAP
+        sub     WALKER_GAP                      ; (tests: closer to the ego)
+        else
+        sub     30
+        endif
+        jr      nc, OS_WALKER
+        add     a, 60
+OS_WALKER:
+        ld      b, a
+        ld      d, 0
+        call    OS_ONE
+        ld      a, 2
+        ld      (OBJ_COUNT), a
+        ld      a, (PIC_INDEX)                  ; the picture's objects
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      de, PIC_OBJECTS
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      b, a
+        inc     hl
+OS_EXTRA:
+        push    bc
+        ld      a, (OBJ_COUNT)                  ; IX = slot OBJ_COUNT
+        ld      ix, OBJ_TABLE
+        ld      de, OBJ_SIZE
+        or      a
+OS_SLOT:
+        jr      z, OS_SLOT_DONE
+        add     ix, de
+        dec     a
+        jr      OS_SLOT
+OS_SLOT_DONE:
+        ld      e, (hl)                         ; view
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      b, (hl)                         ; x, y
+        inc     hl
+        ld      c, (hl)
+        inc     hl
+        ld      a, (hl)                         ; priority
+        ld      (OS_PRI), a
+        inc     hl
+        ld      a, (hl)                         ; loop
+        inc     hl
+        push    hl                              ; data pointer
+        ex      de, hl                          ; HL = view
+        ld      d, a
+        ld      a, (OS_PRI)
+        ld      e, a
+        call    OS_ONE
+        set     OF_CYCLE, (ix + O_FLAGS)
+        pop     hl
+        ld      a, (OBJ_COUNT)
+        inc     a
+        ld      (OBJ_COUNT), a
+        pop     bc
+        djnz    OS_EXTRA
+        ret
+
+OS_PRI          db      0
+
+        ; Object IX: view HL at B, C, loop D, priority E (0: from y)
+OS_ONE:
+        ld      (ix + O_FLAGS), (1 << OF_ACTIVE) | (1 << OF_CHANGED)
+        ld      (ix + O_X), b
+        ld      (ix + O_Y), c
+        ld      (ix + O_VIEW), l
+        ld      (ix + O_VIEW + 1), h
+        ld      (ix + O_LOOP), d
+        ld      (ix + O_CEL), 0
+        ld      (ix + O_PRI), e
+        ld      (ix + O_W), 7
+        ld      (ix + O_FH), 0
+        ret
+
+        ; Objects that only animate: next cel
+CYCLE_STEP:
+        call    FOR_OBJECTS_START
+CS_LOOP:
+        bit     OF_CYCLE, (ix + O_FLAGS)
+        call    nz, NEXT_CEL
+        call    FOR_OBJECTS_NEXT
+        jr      nz, CS_LOOP
+        ret
+
+TXT_PICTURE     db      "Picture", 0
+
+        include "gen/font.a80"
+        include "gen/pics.a80"
+        include "gen/views.a80"
+
+PRI_BUF         ds      PRI_MAX                 ; priority data of the picture
+
+PROGRAM_END:
+        assert  PROGRAM_END <= VIDEOMEM

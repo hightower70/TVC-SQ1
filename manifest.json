@@ -1,0 +1,337 @@
+{
+  "game": "../sq1",
+  "default": {
+    "offset": 16
+  },
+  "demo_pictures": [
+    1,
+    17,
+    53
+  ],
+  "pictures": {
+    "1": {
+      "offset": 16,
+      "why": "analysis.json room 1: conflict, to decide (cut/pan)"
+    },
+    "2": {
+      "offset": 16,
+      "why": "analysis.json room 2: conflict, to decide (cut/pan)"
+    },
+    "3": {
+      "offset": 16,
+      "why": "analysis.json room 3: conflict, to decide (cut/pan)"
+    },
+    "4": {
+      "offset": 16,
+      "why": "analysis.json room 4: conflict, to decide (cut/pan)"
+    },
+    "5": {
+      "offset": 32,
+      "why": "analysis.json room 5: crop_left_32"
+    },
+    "6": {
+      "offset": 16,
+      "why": "analysis.json room 6: conflict, to decide (cut/pan)"
+    },
+    "7": {
+      "offset": 0,
+      "why": "analysis.json room 7: crop_right_32"
+    },
+    "8": {
+      "offset": 32,
+      "why": "analysis.json room 8: crop_left_32"
+    },
+    "9": {
+      "offset": 0,
+      "why": "analysis.json room 9: crop_right_32"
+    },
+    "10": {
+      "offset": 16,
+      "why": "analysis.json room 10: crop_both_16"
+    },
+    "11": {
+      "offset": 16,
+      "why": "analysis.json room 11: crop_both_16"
+    },
+    "12": {
+      "offset": 16,
+      "why": "analysis.json room 12: crop_both_16"
+    },
+    "13": {
+      "offset": 16,
+      "why": "analysis.json room 13: crop_both_16"
+    },
+    "14": {
+      "offset": 16,
+      "why": "analysis.json room 14: crop_both_16"
+    },
+    "15": {
+      "offset": 32,
+      "why": "analysis.json room 15: crop_left_32"
+    },
+    "16": {
+      "offset": 16,
+      "why": "analysis.json room 16: conflict, to decide (cut/pan)"
+    },
+    "17": {
+      "offset": 16,
+      "why": "analysis.json room 17: conflict, to decide (cut/pan)"
+    },
+    "18": {
+      "offset": 16,
+      "why": "analysis.json room 18: conflict, to decide (cut/pan)"
+    },
+    "19": {
+      "offset": 16,
+      "why": "analysis.json room 19: conflict, to decide (cut/pan)"
+    },
+    "20": {
+      "offset": 16,
+      "why": "analysis.json room 20: conflict, to decide (cut/pan)"
+    },
+    "21": {
+      "offset": 16,
+      "why": "analysis.json room 21: conflict, to decide (cut/pan)"
+    },
+    "22": {
+      "offset": 16,
+      "why": "analysis.json room 22: conflict, to decide (cut/pan)"
+    },
+    "23": {
+      "offset": 16,
+      "why": "analysis.json room 23: conflict, to decide (cut/pan)"
+    },
+    "24": {
+      "offset": 16,
+      "why": "analysis.json room 24: crop_both_16"
+    },
+    "25": {
+      "offset": 0,
+      "why": "analysis.json room 25: crop_right_32"
+    },
+    "26": {
+      "offset": 16,
+      "why": "analysis.json room 26: conflict, to decide (cut/pan)"
+    },
+    "27": {
+      "offset": 16,
+      "why": "analysis.json room 27: conflict, to decide (cut/pan)"
+    },
+    "28": {
+      "offset": 32,
+      "why": "analysis.json room 28: crop_left_32"
+    },
+    "29": {
+      "offset": 0,
+      "why": "analysis.json room 29: crop_right_32"
+    },
+    "30": {
+      "offset": 16,
+      "why": "analysis.json room 30: conflict, to decide (cut/pan)"
+    },
+    "31": {
+      "offset": 0,
+      "why": "analysis.json room 31: crop_right_32"
+    },
+    "32": {
+      "offset": 16,
+      "why": "analysis.json room 32: crop_both_16"
+    },
+    "33": {
+      "offset": 16,
+      "why": "analysis.json room 33: crop_both_16"
+    },
+    "34": {
+      "offset": 32,
+      "why": "analysis.json room 34: crop_left_32"
+    },
+    "35": {
+      "offset": 16,
+      "why": "analysis.json room 35: conflict, to decide (cut/pan)"
+    },
+    "36": {
+      "offset": 0,
+      "why": "analysis.json room 36: crop_right_32"
+    },
+    "37": {
+      "offset": 32,
+      "why": "analysis.json room 37: crop_left_32"
+    },
+    "38": {
+      "offset": 16,
+      "why": "analysis.json room 38: conflict, to decide (cut/pan)"
+    },
+    "39": {
+      "offset": 0,
+      "why": "analysis.json room 39: crop_right_32"
+    },
+    "41": {
+      "offset": 16,
+      "why": "analysis.json room 41: crop_both_16"
+    },
+    "42": {
+      "offset": 0,
+      "why": "analysis.json room 42: crop_right_32"
+    },
+    "43": {
+      "offset": 16,
+      "why": "analysis.json room 43: crop_both_16"
+    },
+    "45": {
+      "offset": 16,
+      "why": "analysis.json room 45: crop_both_16"
+    },
+    "46": {
+      "offset": 16,
+      "why": "analysis.json room 46: crop_both_16"
+    },
+    "48": {
+      "offset": 32,
+      "why": "analysis.json room 48: crop_left_32"
+    },
+    "49": {
+      "offset": 16,
+      "why": "analysis.json room 49: conflict, to decide (cut/pan)"
+    },
+    "50": {
+      "offset": 16,
+      "why": "analysis.json room 50: conflict, to decide (cut/pan)"
+    },
+    "51": {
+      "offset": 0,
+      "why": "analysis.json room 51: crop_right_32"
+    },
+    "53": {
+      "offset": 32,
+      "why": "analysis.json room 53: crop_left_32"
+    },
+    "54": {
+      "offset": 32,
+      "why": "analysis.json room 54: crop_left_32"
+    },
+    "55": {
+      "offset": 0,
+      "why": "analysis.json room 55: crop_right_32"
+    },
+    "57": {
+      "offset": 32,
+      "why": "analysis.json room 57: crop_left_32"
+    },
+    "58": {
+      "offset": 16,
+      "why": "analysis.json room 58: conflict, to decide (cut/pan)"
+    },
+    "59": {
+      "offset": 0,
+      "why": "analysis.json room 59: crop_right_32"
+    },
+    "61": {
+      "offset": 16,
+      "why": "analysis.json room 61: crop_both_16"
+    },
+    "62": {
+      "offset": 0,
+      "why": "analysis.json room 62: crop_right_32"
+    },
+    "64": {
+      "offset": 0,
+      "why": "analysis.json room 64: crop_right_32"
+    },
+    "65": {
+      "offset": 0,
+      "why": "analysis.json room 65: crop_right_32"
+    },
+    "67": {
+      "offset": 16,
+      "why": "analysis.json room 67: crop_both_16"
+    },
+    "70": {
+      "offset": 0,
+      "why": "analysis.json room 70: crop_right_32"
+    },
+    "71": {
+      "offset": 16,
+      "why": "analysis.json room 71: crop_both_16"
+    },
+    "73": {
+      "offset": 16,
+      "why": "analysis.json room 73: crop_both_16"
+    },
+    "75": {
+      "offset": 16,
+      "why": "analysis.json room 75: crop_both_16"
+    },
+    "77": {
+      "offset": 16,
+      "why": "analysis.json room 77: crop_both_16"
+    },
+    "80": {
+      "offset": 32,
+      "why": "analysis.json room 8: crop_left_32"
+    },
+    "81": {
+      "offset": 16,
+      "why": "analysis.json room 81: conflict, to decide (cut/pan)"
+    },
+    "82": {
+      "offset": 16,
+      "why": "analysis.json room 82: crop_both_16"
+    },
+    "83": {
+      "offset": 16,
+      "why": "analysis.json room 83: crop_both_16"
+    },
+    "104": {
+      "offset": 16,
+      "why": "analysis.json room 10: crop_both_16"
+    },
+    "120": {
+      "offset": 16,
+      "why": "analysis.json room 47: crop_both_16"
+    }
+  },
+  "views": [
+    0,
+    3,
+    12
+  ],
+  "demo_objects": {
+    "1": [
+      {
+        "view": 12,
+        "x": 80,
+        "y": 22,
+        "priority": 15,
+        "why": "room 1 o8: ceiling lights"
+      },
+      {
+        "view": 3,
+        "x": 133,
+        "y": 110,
+        "why": "room 1 o2: door, cycled here as a test"
+      }
+    ]
+  },
+  "byte_views": [
+    0,
+    3,
+    12
+  ],
+  "build": {
+    "why": "the game (agi.a80, .\\build.ps1 -Game). Static: engine, resident_logics, variables. One room unit per room (tools/roomunits.py, file R<room>.CAS): the logics of its call tree that are not resident, the views they load or set plus ego's view 0, its picture; loaded after the picture's priority data, the loop heap after it up to $C000",
+    "messages": false,
+    "resident_logics": [
+      0,
+      104
+    ],
+    "rooms": [
+      1,
+      2
+    ]
+  },
+  "logics": [
+    0,
+    1,
+    104
+  ]
+}

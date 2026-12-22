@@ -1,0 +1,7 @@
+# build outputs (.\build.ps1 makes them again)
+*.bin
+*.lst
+*.sym
+*.CAS
+gen/
+__pycache__/

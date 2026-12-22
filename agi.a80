@@ -1,0 +1,103 @@
+        ;*********************************************************************
+        ; TVCAGI - the game (milestone 3): the AGI cycle running compiled
+        ; logics (gen/logic, from tools/logic2z80.py; manifest "logics").
+        ;
+        ; Paging: U0 U1 U2 U3; the video RAM only while drawing (VID_IN).
+        ; Defines: ROOM_FALLBACK=n - new.room to a room not in this build
+        ; goes to room n instead (tests).
+        ;
+        ; Memory (PLAN.md, "Memory map"):
+        ;   $19EF       static: engine, resident logics, variables (agi.bin);
+        ;               below $8000, since the video RAM pages in over U2
+        ;   PRI_BUF     transient: the priority data of the picture, then the
+        ;               room unit (file R<room>, engine/loader.a80): other
+        ;               logics, pictures, packed views; then the loop heap
+        ;               up to $C000
+        ;   $C000       U3: compose buffer, buffers, save pool, stack
+        ;*********************************************************************
+
+        include "engine/defs.a80"
+
+        output  "agi.bin"               ; the static part only (the units: their own files)
+        org     PROGRAM_START_ADDRESS
+
+        ; BASIC program: 1 X=USR(6687)
+        db      $0f, $01, $00, $58, $9a, "USR", $96, "6687", $95, $ff, $00
+        ds      32                              ; BASIC symbol table
+
+ENTRY:
+        assert  ENTRY == 6687
+        di
+        ld      sp, STACK_TOP
+        jp      START
+
+        include "engine/irq.a80"
+        include "engine/text.a80"
+        include "engine/zx7.a80"
+        include "engine/screen.a80"
+        define  GAME_OBJECTS
+        define  PACKED_VIEWS            ; views: packed loops, unpacked into the loop heap
+OBJ_SIZE        equ     64              ; sprite fields, then the AGI fields (object.a80)
+OBJ_MAX         equ     20
+SAVE_POOL       equ     $ec00           ; save buffers, given out per room (object.a80)
+SAVE_POOL_END   equ     $f7ff
+SAVE_BUFFERS    equ     SAVE_POOL       ; (sprite.a80 wants the name)
+BLIT_STACK      equ     1
+        include "engine/sprite.a80"
+        include "engine/logic.a80"
+        include "engine/cycle.a80"
+        include "engine/object.a80"
+        include "engine/loader.a80"
+
+; U3 (RAM at $C000 all the time)
+COMPOSE         equ     $c000           ; 168 lines * 64
+PRI_SPAN        equ     $ea00           ; 256-aligned
+COLOUR16        equ     $eb00           ; 256-aligned
+BYTE_MASKS      equ     $f800           ; byte cels' mask tables (up to 3)
+        assert  BYTE_MASKS + BYTE_TABLES * 256 <= $fb00
+STACK_TOP       equ     $fc00           ; $FB00-$FBFF
+
+        ;---------------------------------------------------------------------
+START:
+        VID_IN
+        xor     a
+        out     (PORT_BORDER), a
+        out     (PORT_PAL0), a
+        ld      a, PAL_WHITE
+        out     (PORT_PAL1), a
+        ld      a, MODE_2
+        out     (PORT_MODE), a
+        ld      hl, VIDEOMEM
+        ld      de, VIDEOMEM + 1
+        ld      bc, $3fff
+        ld      (hl), 0
+        ldir
+        call    CRTC_INIT
+        call    IRQ_INIT
+        call    DRAW_STATUS
+        call    DRAW_PROMPT
+        VID_OUT
+        ei
+        jp      AGI_START               ; room 0: logic 0's new.room loads the first unit
+
+        include "font.a80"
+        include "build/viewtables.a80"
+        include "logic/logics.a80"
+        include "logic/stubs.a80"
+
+        align   256
+VARS            ds      256
+FLAGS           ds      32
+                ds      64              ; the operating system's calls (ROOM_LOAD):
+LOAD_STACK_TOP:                         ; below U3, which the ROM pages out
+
+PROGRAM_END:
+        assert  PROGRAM_END <= VIDEOMEM
+        outend
+
+        ;---------------------------------------------------------------------
+        ; The transient area: the priority data of the room's picture, then
+        ; its unit (gen/build/room_NNN.a80, each written to RNNN.CAS)
+PRI_BUF         equ     (PROGRAM_END + 255) & $ff00
+HEAP_END        equ     $c000           ; the loop heap: unpacked loops (object.a80)
+        include "build/rooms.a80"

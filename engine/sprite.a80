@@ -1,0 +1,1955 @@
+        ;*********************************************************************
+        ; Sprites: animated objects drawn over the picture with AGI priority.
+        ;
+        ; The background exists only on the screen and, under each drawn
+        ; object, in that object's save buffer. The changed objects are
+        ; split into groups: a group is a changed object plus every object
+        ; whose rectangle (drawn or new) overlaps the group's rectangle. Per
+        ; group:
+        ;   1. (the compose buffer is a copy of the play field already)
+        ;   2. put back the members' saved backgrounds, last drawn first ->
+        ;      pure picture
+        ;   3. members by y (far ones first, as AGI): save the background
+        ;      under the new rectangle, draw the cel with the priority test
+        ;   4. note the rectangle for SPRITE_BLIT, which copies it to the
+        ;      screen right after the frame interrupt
+        ; Objects outside every group are not touched. The compose buffer
+        ; is a second play field (168 lines of 64 bytes) that always holds
+        ; what the screen will show after the next SPRITE_BLIT (a new
+        ; picture goes into both: SHOW_PICTURE), so a compose address and
+        ; the screen address of the same pixel differ by a constant.
+        ;
+        ; Coordinates: objects use AGI coordinates (x 0..159 left edge, y
+        ; 0..167 baseline). MAP_OFFSET is the AGI x of screen column 0.
+        ;*********************************************************************
+
+; Object structure (IX)
+O_FLAGS         equ     0               ; OF_xxx bits
+O_X             equ     1
+O_Y             equ     2
+O_VIEW          equ     3               ; 2 bytes: view data
+O_LOOP          equ     5
+O_CEL           equ     6
+O_PRI           equ     7               ; 0: from y
+O_OBX           equ     8               ; drawn rectangle: first byte (even), bytes (even, 0: none), top line, rows
+O_OBW           equ     9
+O_OY            equ     10
+O_OH            equ     11
+O_SAVE          equ     12              ; 2 bytes: save buffer
+O_NBX           equ     14              ; new rectangle
+O_NBW           equ     15
+O_NY            equ     16
+O_NH            equ     17
+O_CELP          equ     18              ; 2 bytes: current cel
+O_W             equ     20              ; cel width in pixels
+O_DIR           equ     21              ; motion direction 0..8
+O_FX            equ     22              ; where the cel was drawn last time: x, y, height,
+O_FY            equ     23              ; width (O_FH = 0: nowhere), and the priority if O_FMODE = 1
+O_FH            equ     24
+O_FW            equ     25
+O_FP            equ     26
+O_FMODE         equ     27              ; at O_FX..: 0 nothing known, 1 every row fast (with O_FP), 2 priorities cached
+O_SAVESZ        equ     28              ; 2 bytes: save buffer size (SAVE_POOL builds)
+O_LOOPP         equ     30              ; 2 bytes: the unpacked loop (PACKED_VIEWS builds; 0: none)
+        ifndef  GAME_OBJECTS            ; the game (DEFINE GAME_OBJECTS) sets OBJ_SIZE, OBJ_MAX
+OBJ_SIZE        equ     32              ; and gives the save buffers from a pool
+OBJ_MAX         equ     4
+        endif
+
+OF_ACTIVE       equ     0
+OF_DRAWN        equ     1               ; the save buffer holds the background of the drawn rectangle
+OF_CHANGED      equ     2               ; place, loop or cel changed
+OF_DONE         equ     3               ; this update: drawn already
+OF_IN           equ     4               ; this update: member of the group being built
+OF_CYCLE        equ     5               ; (the test driver's) cycles its cels in place
+OF_HIDE         equ     6               ; active but not shown (AGI erase): empty rectangle
+
+        ifdef   NO_STILL                ; for measuring: no shortcuts for unmoved objects
+STILL_ON        equ     0
+        else
+STILL_ON        equ     1
+        endif
+
+PRI_BLOCKS      equ     168 * 10        ; block map at the start of the priority data
+
+MAP_OFFSET      db      16
+OBJ_COUNT       db      1
+D_Y0            db      0               ; group rectangle: lines (inclusive), bytes (inclusive)
+D_Y1            db      0
+D_BX0           db      0
+D_BX1           db      0
+BLIT_COUNT      db      0               ; rectangles for SPRITE_BLIT
+BLIT_LIST       ds      4 * OBJ_MAX     ; copies of D_Y0, D_Y1, D_BX0, D_BX1
+DRAW_ORDER      ds      2 * OBJ_MAX     ; objects in the order they were last drawn
+BEST_OBJ        dw      0
+GROUP_ALONE     db      0               ; the group has one member
+
+OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
+
+        ; IX = each object in turn (OBJ_COUNT of them); B counts. Use as:
+        ;   call FOR_OBJECTS_START / ... / call FOR_OBJECTS_NEXT / jr nz, loop
+        ; (macro-like helpers keep the loops short)
+FOR_OBJECTS_START:
+        ld      ix, OBJ_TABLE
+        ld      a, (OBJ_COUNT)
+        ld      (FO_LEFT), a
+        ret
+FOR_OBJECTS_NEXT:                               ; Z when done. Keeps BC, DE, HL
+        push    de
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     de
+        ld      a, (FO_LEFT)
+        dec     a
+        ld      (FO_LEFT), a
+        ret
+FO_LEFT         db      0
+
+        ;---------------------------------------------------------------------
+        ; Clears the object table and gives each object its save buffer
+SPRITE_INIT:
+        ld      hl, OBJ_TABLE
+        ld      de, OBJ_TABLE + 1
+        ld      bc, OBJ_SIZE * OBJ_MAX - 1
+        ld      (hl), 0
+        ldir
+        ld      ix, OBJ_TABLE
+        ld      hl, SAVE_BUFFERS
+        ld      iy, DRAW_ORDER
+        ld      b, OBJ_MAX
+SI_LOOP:
+        ifndef  GAME_OBJECTS            ; (with a pool the game gives the buffers)
+        ld      (ix + O_SAVE), l
+        ld      (ix + O_SAVE + 1), h
+        ld      (ix + O_SAVESZ), low(SAVE_BUFFER_SIZE)
+        ld      (ix + O_SAVESZ + 1), high(SAVE_BUFFER_SIZE)
+        ld      de, SAVE_BUFFER_SIZE
+        add     hl, de
+        endif
+        push    ix
+        pop     de
+        ld      (iy + 0), e
+        ld      (iy + 1), d
+        inc     iy
+        inc     iy
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    SI_LOOP
+        xor     a
+        ld      (BLIT_COUNT), a
+        call    BYTE_MASKS_INIT
+        jp      COLOUR16_INIT
+
+        ;---------------------------------------------------------------------
+        ; The screen was redrawn under the objects (new picture): forget the
+        ; saved backgrounds
+SPRITE_FORGET:
+        ld      ix, OBJ_TABLE
+        ld      de, OBJ_SIZE
+        ld      b, OBJ_MAX
+SF_LOOP:
+        res     OF_DRAWN, (ix + O_FLAGS)
+        set     OF_CHANGED, (ix + O_FLAGS)
+        ld      (ix + O_FH), 0                  ; a new picture under it
+        add     ix, de
+        djnz    SF_LOOP
+        xor     a
+        ld      (BLIT_COUNT), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Looks up the cel of object IX and its new rectangle
+        ; Destroys: A, BC, DE, HL
+SPRITE_PLACE:
+        bit     OF_HIDE, (ix + O_FLAGS)
+        jr      z, SP_SHOWN
+        ld      (ix + O_NBW), 0                 ; erased: nothing new to draw
+        ret
+SP_SHOWN:
+        ifdef   PACKED_VIEWS                    ; the loop, unpacked (object.a80: LOOP_GET)
+        ld      l, (ix + O_LOOPP)
+        ld      h, (ix + O_LOOPP + 1)
+        ld      a, h
+        or      l
+        jr      z, SP_HIDDEN                    ; no data: not drawn
+        ld      d, 0
+        else
+        ld      l, (ix + O_VIEW)                ; view -> loop -> cel
+        ld      h, (ix + O_VIEW + 1)
+        inc     hl
+        ld      a, (ix + O_LOOP)
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        endif
+        inc     hl
+        ld      a, (ix + O_CEL)
+        add     a, a
+        ld      e, a
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      (ix + O_CELP), l
+        ld      (ix + O_CELP + 1), h
+        ld      a, (hl)                         ; width
+        ld      (ix + O_W), a
+        inc     hl
+        ld      c, (hl)                         ; height
+        ld      (ix + O_NH), c
+        ld      a, (ix + O_Y)
+        sub     c
+        inc     a
+        ld      (ix + O_NY), a                  ; top line
+        ; visible AGI columns: max(x, offset) .. min(x + w - 1, offset + 127)
+        ld      a, (MAP_OFFSET)
+        ld      b, a
+        ld      a, (ix + O_X)
+        cp      b
+        jr      nc, SP_LEFT
+        ld      a, b
+SP_LEFT:
+        sub     b                               ; left screen pixel
+        ld      e, a
+        ld      a, (ix + O_X)
+        add     a, (ix + O_W)
+        dec     a                               ; right AGI column
+        sub     b
+        jr      c, SP_HIDDEN                    ; right edge left of the screen
+        cp      128
+        jr      c, SP_RIGHT
+        ld      a, 127
+SP_RIGHT:
+        cp      e
+        jr      c, SP_HIDDEN
+        ; bytes: first = left/2 rounded down to even, last = right/2 rounded up to odd
+        rra
+        or      1
+        ld      d, a                            ; last byte
+        ld      a, e
+        rra
+        and     $fe
+        ld      (ix + O_NBX), a
+        cpl
+        inc     a
+        add     a, d
+        inc     a
+        ld      (ix + O_NBW), a
+        ret
+SP_HIDDEN:
+        ld      (ix + O_NBW), 0
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Priority of an object from its y (AGI bands: 4 above y 48, then
+        ; 5..14 every 12 lines). A - y. Output: A - priority. Destroys: B
+PRIORITY_OF_Y:
+        sub     48
+        jr      nc, POY_BAND
+        ld      a, 4
+        ret
+POY_BAND:
+        ld      b, 5
+POY_LOOP:
+        sub     12
+        jr      c, POY_DONE
+        inc     b
+        jr      POY_LOOP
+POY_DONE:
+        ld      a, b
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Draws the changed objects into the compose buffer, group by group,
+        ; and lists the rectangles for SPRITE_BLIT
+SPRITE_UPDATE:
+        call    FOR_OBJECTS_START               ; new places, clear the marks
+SU_PLACE:
+        ld      a, (ix + O_FLAGS)
+        and     ~((1 << OF_DONE) | (1 << OF_IN))
+        ld      (ix + O_FLAGS), a
+        and     (1 << OF_ACTIVE) | (1 << OF_CHANGED)
+        cp      (1 << OF_ACTIVE) | (1 << OF_CHANGED)
+        call    z, SPRITE_PLACE
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_PLACE
+
+SU_GROUP:
+        call    FOR_OBJECTS_START               ; no group yet
+SU_CLEAR:
+        res     OF_IN, (ix + O_FLAGS)
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_CLEAR
+        call    FOR_OBJECTS_START               ; a changed object not drawn yet
+SU_FIND:
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_ACTIVE) | (1 << OF_CHANGED) | (1 << OF_DONE)
+        cp      (1 << OF_ACTIVE) | (1 << OF_CHANGED)
+        jr      z, SU_FOUND
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_FIND
+        ret
+SU_FOUND:
+        ld      a, 255
+        ld      (D_Y0), a
+        ld      (D_BX0), a
+        xor     a
+        ld      (D_Y1), a
+        ld      (D_BX1), a
+        set     OF_IN, (ix + O_FLAGS)
+        call    ADD_OBJECT_RECTS
+        ld      a, STILL_ON
+        ld      (GROUP_ALONE), a
+SU_GROW:                                        ; take in whatever touches the group
+        ld      c, 0
+        call    FOR_OBJECTS_START
+SU_GROW_OBJ:
+        ld      a, (ix + O_FLAGS)
+        bit     OF_ACTIVE, a
+        jr      z, SU_GROW_NEXT
+        bit     OF_IN, a
+        jr      nz, SU_GROW_NEXT
+        and     (1 << OF_DRAWN) | (1 << OF_CHANGED)
+        jr      z, SU_GROW_NEXT
+        push    bc
+        call    OBJECT_TOUCHES
+        pop     bc
+        jr      nc, SU_GROW_NEXT
+        set     OF_IN, (ix + O_FLAGS)
+        xor     a
+        ld      (GROUP_ALONE), a
+        bit     OF_CHANGED, (ix + O_FLAGS)
+        call    z, SAME_PLACE
+        push    bc
+        call    ADD_OBJECT_RECTS
+        pop     bc
+        inc     c
+SU_GROW_NEXT:
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_GROW_OBJ
+        ld      a, c
+        or      a
+        jr      nz, SU_GROW
+
+        ld      a, (D_BX1)                      ; nothing visible: only the bookkeeping
+        ld      b, a
+        ld      a, (D_BX0)
+        cp      b
+        jr      z, SU_COMPOSE
+        jr      c, SU_COMPOSE
+        call    FOR_OBJECTS_START
+SU_EMPTY:
+        bit     OF_IN, (ix + O_FLAGS)
+        call    nz, SU_UNDRAWN
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_EMPTY
+        jp      SU_GROUP
+
+SU_COMPOSE:
+        ; 2. saved backgrounds back, last drawn first
+        ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
+        ld      b, OBJ_MAX
+SU_RESTORE:
+        push    bc
+        push    hl
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        push    hl
+        pop     ix
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_IN) | (1 << OF_DRAWN)
+        cp      (1 << OF_IN) | (1 << OF_DRAWN)
+        jr      nz, SU_RESTORE_NEXT
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, SU_RESTORE_NEXT
+        ld      a, (ix + O_OY)
+        ld      c, (ix + O_OBX)
+        call    CADDR
+        ex      de, hl                          ; DE = compose
+        ld      l, (ix + O_SAVE)
+        ld      h, (ix + O_SAVE + 1)
+        ld      a, (ix + O_OBW)
+        ld      b, (ix + O_OH)
+        call    COPY_FROM_LINEAR
+SU_RESTORE_NEXT:
+        pop     hl
+        dec     hl
+        dec     hl
+        pop     bc
+        djnz    SU_RESTORE
+
+        ; 3. members by y: save and draw
+SU_DRAW:
+        ld      c, 255                          ; smallest y + 1 so far
+        ld      hl, 0
+        ld      (BEST_OBJ), hl
+        call    FOR_OBJECTS_START
+SU_PICK:
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_IN) | (1 << OF_DONE)
+        cp      1 << OF_IN
+        jr      nz, SU_PICK_NEXT
+        ld      a, (ix + O_Y)
+        cp      c
+        jr      nc, SU_PICK_NEXT
+        ld      c, a
+        ld      (BEST_OBJ), ix
+SU_PICK_NEXT:
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_PICK
+        ld      ix, (BEST_OBJ)
+        ld      a, ixh
+        or      ixl
+        jr      z, SU_GROUP_DONE
+        call    ORDER_TO_END
+        ld      a, (ix + O_NBW)
+        or      a
+        jr      z, SU_HIDDEN
+        ; alone in its group and not moved: the restore just put the saved
+        ; background back, so the save buffer is right as it is
+        ld      a, (GROUP_ALONE)
+        or      a
+        jr      z, SU_SAVE
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, SU_SAVE
+        ld      a, (ix + O_NBX)
+        cp      (ix + O_OBX)
+        jr      nz, SU_SAVE
+        ld      a, (ix + O_NBW)
+        cp      (ix + O_OBW)
+        jr      nz, SU_SAVE
+        ld      a, (ix + O_NY)
+        cp      (ix + O_OY)
+        jr      nz, SU_SAVE
+        ld      a, (ix + O_NH)
+        cp      (ix + O_OH)
+        jr      z, SU_SAVED
+SU_SAVE:
+        ld      a, (ix + O_NY)                  ; save the background
+        ld      c, (ix + O_NBX)
+        call    CADDR
+        ld      e, (ix + O_SAVE)
+        ld      d, (ix + O_SAVE + 1)
+        ld      a, (ix + O_NBW)
+        ld      b, (ix + O_NH)
+        call    COPY_TO_LINEAR
+SU_SAVED:
+        call    DRAW_CEL
+        set     OF_DRAWN, (ix + O_FLAGS)
+        call    NEW_IS_DRAWN
+        jp      SU_DRAW
+SU_HIDDEN:
+        call    SU_UNDRAWN
+        jp      SU_DRAW
+
+SU_GROUP_DONE:
+        ; 4. the rectangle for SPRITE_BLIT
+        ld      a, (BLIT_COUNT)
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, BLIT_LIST
+        add     hl, de
+        ex      de, hl
+        ld      hl, D_Y0
+        ld      bc, 4
+        ldir
+        ld      hl, BLIT_COUNT
+        inc     (hl)
+        jp      SU_GROUP
+
+        ; Member IX is not on the screen any more
+SU_UNDRAWN:
+        res     OF_DRAWN, (ix + O_FLAGS)
+        ; the new rectangle becomes the drawn one, the object is done
+NEW_IS_DRAWN:
+        ld      a, (ix + O_NBX)
+        ld      (ix + O_OBX), a
+        ld      a, (ix + O_NBW)
+        ld      (ix + O_OBW), a
+        ld      a, (ix + O_NY)
+        ld      (ix + O_OY), a
+        ld      a, (ix + O_NH)
+        ld      (ix + O_OH), a
+        ld      a, (ix + O_FLAGS)
+        and     ~(1 << OF_CHANGED)
+        or      1 << OF_DONE
+        ld      (ix + O_FLAGS), a
+        ret
+
+        ; An unchanged object joins a group: it is drawn again where it is
+SAME_PLACE:
+        ld      a, (ix + O_OBX)
+        ld      (ix + O_NBX), a
+        ld      a, (ix + O_OBW)
+        ld      (ix + O_NBW), a
+        ld      a, (ix + O_OY)
+        ld      (ix + O_NY), a
+        ld      a, (ix + O_OH)
+        ld      (ix + O_NH), a
+        ret
+
+        ; Moves object IX to the end of DRAW_ORDER. Destroys A, BC, DE, HL
+ORDER_TO_END:
+        push    ix
+        pop     de
+        ld      hl, DRAW_ORDER
+        ld      b, OBJ_MAX
+OTE_FIND:
+        ld      a, (hl)
+        inc     hl
+        cp      e
+        jr      nz, OTE_NO
+        ld      a, (hl)
+        cp      d
+        jr      z, OTE_FOUND
+OTE_NO:
+        inc     hl
+        djnz    OTE_FIND
+        ret
+OTE_FOUND:                                      ; HL = entry + 1, B = entries from it to the end
+        dec     b
+        ret     z                               ; already last
+        push    de
+        ld      d, h
+        ld      e, l
+        dec     de                              ; DE = entry
+        inc     hl                              ; HL = next entry
+        ld      a, b
+        add     a, a
+        ld      c, a
+        ld      b, 0
+        ldir
+        pop     hl
+        ex      de, hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Adds the drawn rectangle (if drawn) and the new rectangle (if
+        ; visible) of IX to the group rectangle. Destroys A, BC, DE, HL
+ADD_OBJECT_RECTS:
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, AOR_NEW
+        ld      a, (ix + O_OBX)
+        ld      b, (ix + O_OBW)
+        ld      d, (ix + O_OY)
+        ld      e, (ix + O_OH)
+        call    DIRTY_ADD
+AOR_NEW:
+        ld      a, (ix + O_NBX)
+        ld      b, (ix + O_NBW)
+        ld      d, (ix + O_NY)
+        ld      e, (ix + O_NH)
+        jp      DIRTY_ADD
+
+        ; Carry set if the drawn rectangle (if drawn) or the new rectangle
+        ; (if changed) of IX overlaps the group rectangle. Destroys A, BC, DE, HL
+OBJECT_TOUCHES:
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, OT_NEW
+        ld      a, (ix + O_OBX)
+        ld      b, (ix + O_OBW)
+        ld      d, (ix + O_OY)
+        ld      e, (ix + O_OH)
+        call    RECT_TOUCHES
+        ret     c
+OT_NEW:
+        bit     OF_CHANGED, (ix + O_FLAGS)
+        jr      z, OT_NO
+        ld      a, (ix + O_NBX)
+        ld      b, (ix + O_NBW)
+        ld      d, (ix + O_NY)
+        ld      e, (ix + O_NH)
+        jp      RECT_TOUCHES
+OT_NO:
+        or      a
+        ret
+
+        ; Carry set if the rectangle A (first byte), B (bytes, 0: none),
+        ; D (top line), E (rows) overlaps the group rectangle. Destroys A, C, HL
+RECT_TOUCHES:
+        inc     b
+        dec     b
+        jr      z, RT_NO
+        ld      c, a
+        ld      a, (D_BX1)
+        cp      c
+        jr      c, RT_NO                        ; left of it > group right
+        ld      a, c
+        add     a, b
+        dec     a
+        ld      hl, D_BX0
+        cp      (hl)
+        jr      c, RT_NO                        ; right of it < group left
+        ld      a, (D_Y1)
+        cp      d
+        jr      c, RT_NO
+        ld      a, d
+        add     a, e
+        dec     a
+        ld      hl, D_Y0
+        cp      (hl)
+        jr      c, RT_NO
+        scf
+        ret
+RT_NO:
+        or      a
+        ret
+
+        ; Adds a rectangle to the group one. A - first byte, B - bytes (0: none),
+        ; D - top line, E - rows. Destroys: A, HL
+DIRTY_ADD:
+        inc     b
+        dec     b
+        ret     z
+        ld      hl, D_BX0
+        cp      (hl)
+        jr      nc, DA_1
+        ld      (hl), a
+DA_1:
+        add     a, b
+        dec     a
+        ld      hl, D_BX1
+        cp      (hl)
+        jr      c, DA_2
+        ld      (hl), a
+DA_2:
+        ld      a, d
+        ld      hl, D_Y0
+        cp      (hl)
+        jr      nc, DA_3
+        ld      (hl), a
+DA_3:
+        add     a, e
+        dec     a
+        ld      hl, D_Y1
+        cp      (hl)
+        ret     c
+        ld      (hl), a
+        ret
+
+        ; Output: A - group width in bytes, B - rows
+DIRTY_SIZE:
+        push    hl
+        ld      hl, D_Y0
+        ld      a, (D_Y1)
+        sub     (hl)
+        inc     a
+        ld      b, a
+        ld      hl, D_BX0
+        ld      a, (D_BX1)
+        sub     (hl)
+        inc     a
+        pop     hl
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Compose buffer address. A - play field line, C - byte
+        ; Output: HL. Destroys: A
+CADDR:
+        rrca
+        rrca
+        ld      h, a
+        and     $c0
+        or      c
+        ld      l, a
+        ld      a, h
+        and     $3f
+        add     a, high(COMPOSE)
+        ld      h, a
+        ret
+
+        ; Screen address. A - play field line, C - byte. Output: DE. Destroys: A
+VADDR:
+        add     a, PLAY_LINE
+        jp      LINE_ADDR
+
+        ;---------------------------------------------------------------------
+        ; A - width (1..64). Output: BC - entry into LDI_CHAIN for that
+        ; many LDIs, A - 64 - width
+LDI_ENTRY:
+        neg
+        add     a, 64
+        push    af
+        add     a, a
+        add     a, low(LDI_CHAIN)
+        ld      c, a
+        ld      a, high(LDI_CHAIN)
+        adc     a, 0
+        ld      b, a
+        pop     af
+        ret
+
+        ; Stride 64 -> packed. HL - source, DE - destination, A - width, B - rows
+        ; Destroys: A, BC, DE, HL
+COPY_TO_LINEAR:
+        push    bc
+        call    LDI_ENTRY
+        ld      (CTL_CALL + 1), bc
+        ld      (CTL_STEP + 1), a
+        pop     af                              ; A = rows
+CTL_ROW:
+CTL_CALL:
+        call    LDI_CHAIN
+CTL_STEP:
+        ld      bc, 0                           ; 64 - width
+        add     hl, bc
+        dec     a
+        jr      nz, CTL_ROW
+        ret
+
+        ; Packed -> stride 64. HL - source, DE - destination, A - width, B - rows
+        ; Destroys: A, BC, DE, HL
+COPY_FROM_LINEAR:
+        push    bc
+        call    LDI_ENTRY
+        ld      (CFL_CALL + 1), bc
+        ld      (CFL_STEP + 1), a
+        pop     af                              ; A = rows
+CFL_ROW:
+CFL_CALL:
+        call    LDI_CHAIN
+CFL_STEP:
+        ld      bc, 0                           ; 64 - width
+        ex      de, hl
+        add     hl, bc
+        ex      de, hl
+        dec     a
+        jr      nz, CFL_ROW
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Lowest and highest priority of AGI columns x .. x + count - 1 on
+        ; one line, and where that span starts in the row runs (for
+        ; PRI_SPAN_WRITE). A - line, B - x, C - count (>= 1)
+        ; Output: D - lowest, E - highest priority. Destroys: A, BC, HL
+PRI_SPAN_RANGE:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      de, PRI_BUF + PRI_BLOCKS
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, PRI_BUF
+        add     hl, de                          ; HL = runs of the line
+        ld      a, c
+        ld      (PSW_COUNT), a
+        ld      c, b                            ; columns to skip
+PSR_SKIP:
+        ld      a, c
+        sub     (hl)
+        jr      c, PSR_IN
+        ld      c, a
+        inc     hl
+        inc     hl
+        jr      PSR_SKIP
+PSR_IN:
+        neg
+        ld      b, a                            ; columns left in this run
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        ld      (PSW_RUNS), hl
+        ld      (PSW_VALUE), a
+        ld      c, a
+        ld      a, b
+        ld      (PSW_LEFT), a
+        ld      a, c
+        ld      de, $0f00
+        ld      a, (PSW_COUNT)
+        ld      c, a
+        ld      a, (PSW_VALUE)
+PSR_RUN:
+        and     15
+        cp      d
+        jr      nc, PSR_1
+        ld      d, a
+PSR_1:
+        cp      e
+        jr      c, PSR_2
+        ld      e, a
+PSR_2:
+        ld      a, c
+        sub     b
+        ret     c
+        ret     z
+        ld      c, a
+        ld      b, (hl)
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        jr      PSR_RUN
+
+        ; Fills PRI_SPAN with the values of the span PRI_SPAN_RANGE found
+        ; Destroys: A, BC, DE, HL
+PRI_SPAN_WRITE:
+        ld      hl, (PSW_RUNS)
+        ld      a, (PSW_LEFT)
+        ld      b, a
+        ld      a, (PSW_COUNT)
+        ld      c, a
+        ld      a, (PSW_VALUE)
+        ld      de, PRI_SPAN
+PSW_OUT:
+        ld      (de), a
+        inc     e
+        dec     c
+        ret     z
+        djnz    PSW_OUT
+        ld      b, (hl)
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        jr      PSW_OUT
+
+PSW_RUNS        dw      0
+PSW_LEFT        db      0
+PSW_VALUE       db      0
+PSW_COUNT       db      0
+
+        ; PRI_SPAN = values of AGI columns x .. x + count - 1 on one line
+        ; A - line, B - x, C - count. Destroys: A, BC, DE, HL
+PRI_SPAN_FILL:
+        call    PRI_SPAN_RANGE
+        jp      PRI_SPAN_WRITE
+
+        ;---------------------------------------------------------------------
+        ; Draws the cel of IX into the compose buffer at its new place.
+        ; A pixel is drawn if its colour is not the cel's transparent colour
+        ; and the object's priority >= the picture's priority there. Per
+        ; row the block map decides first: every block under the row below
+        ; or equal -> runs drawn byte-wise without tests; every block above
+        ; -> row skipped; mixed (or the object crosses a screen edge) ->
+        ; pixel by pixel with PRI_SPAN. The run pointer lives in HL'.
+        ; Destroys: A, BC, DE, HL, BC', DE', HL'
+DRAW_CEL:
+        ld      a, (ix + O_PRI)
+        or      a
+        jr      nz, DC_HAVE_PRI
+        ld      a, (ix + O_Y)
+        call    PRIORITY_OF_Y
+DC_HAVE_PRI:
+        ld      (DC_PRI), a
+        inc     a
+        ld      (DC_PRI_CMP + 1), a             ; skip if picture priority >= object priority + 1
+        ld      a, (MAP_OFFSET)
+        ld      b, a
+        ld      a, (ix + O_X)
+        sub     b
+        ld      (DC_XOFF + 1), a                ; screen x = px + x - offset
+        ld      c, 1                            ; crosses an edge?
+        jr      c, DC_CLIP
+        ld      e, a
+        add     a, (ix + O_W)
+        cp      129
+        jr      nc, DC_CLIP
+        dec     c
+        ld      a, e                            ; fast rows start at byte x / 2,
+        and     1                               ; on its right pixel if x is odd
+        ld      (DF_PAR + 1), a
+        ld      a, e
+        srl     a
+        ld      (DF_XB + 1), a
+DC_CLIP:
+        ld      a, c
+        ld      (DC_EDGE), a
+        ; blocks under the cel: x / 16 .. (x + w - 1) / 16
+        ld      a, (ix + O_X)
+        rrca
+        rrca
+        rrca
+        rrca
+        and     15
+        ld      c, a
+        ld      a, (ix + O_X)
+        add     a, (ix + O_W)
+        dec     a
+        rrca
+        rrca
+        rrca
+        rrca
+        and     15
+        sub     c
+        inc     a
+        ld      (DC_NBLOCKS), a
+        ld      a, (ix + O_NY)                  ; block map row of the top line
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, de                          ; * 10
+        ld      b, 0
+        add     hl, bc
+        ld      de, PRI_BUF
+        add     hl, de
+        ld      (DC_BLOCKP), hl
+        ld      a, (ix + O_NY)                  ; compose row of the top line
+        ld      (DC_LINE), a
+        ld      c, 0
+        call    CADDR
+        ld      (DC_ROWP), hl
+        ld      l, (ix + O_CELP)
+        ld      h, (ix + O_CELP + 1)
+        inc     hl
+        ld      a, (hl)                         ; height
+        ld      (DC_ROWS), a
+        inc     hl
+        ld      a, (hl)
+        bit     7, a
+        jp      nz, DC_BYTE_SETUP               ; a byte cel
+        ld      (DC_TC + 1), a                  ; transparent colour
+        rlca
+        rlca
+        rlca
+        rlca
+        ld      (DF_TC + 1), a                  ; ... << 4
+        inc     hl
+        push    hl
+        exx
+        pop     hl                              ; HL' = runs
+        exx
+        ld      hl, DF_START                    ; the row paths for run cels
+        ld      (DC_FAST + 1), hl
+        ld      hl, DH_START
+        ld      (DC_HIDDEN_JP + 1), hl
+        ld      hl, DC_RUNS
+        ld      (DC_SPAN_READY + 1), hl
+        xor     a
+        ld      (DB_IS), a
+DC_KNOWN:
+        ; What is known about this place (O_FX/FY/FH/FW = where the object
+        ; was drawn last time, O_FMODE = what was found there):
+        ;   priority 15, or FMODE 1 with the same priority -> every row fast,
+        ;     no looking at all
+        ;   FMODE 2 -> each row's class (fast, hidden, mixed) and the
+        ;     priorities of the mixed rows are cached after the save data
+        ;   same place, nothing found yet -> build that cache this time
+        ;   another place -> remember it, look row by row
+        xor     a
+        ld      (DC_CACHE), a
+        inc     a
+        ld      (DC_ALLFAST), a                 ; so far every row fast
+        ld      hl, DC_BLOCKS
+        if      STILL_ON == 0
+        xor     a
+        ld      (DC_ALLFAST), a
+        jr      DC_MODE_SET
+        endif
+        ld      a, (DC_EDGE)
+        or      a
+        jr      nz, DC_NOT_ALL
+        ld      a, (DC_PRI)
+        cp      15
+        jr      z, DC_ALL_FAST
+        ld      a, (ix + O_FH)                  ; the same place as last time?
+        cp      (ix + O_NH)
+        jr      nz, DC_NEW_PLACE
+        ld      a, (ix + O_FX)
+        cp      (ix + O_X)
+        jr      nz, DC_NEW_PLACE
+        ld      a, (ix + O_FY)
+        cp      (ix + O_Y)
+        jr      nz, DC_NEW_PLACE
+        ld      a, (ix + O_FW)
+        cp      (ix + O_W)
+        jr      nz, DC_NEW_PLACE
+        ld      a, (ix + O_FMODE)
+        cp      2
+        jr      z, DC_USE_CACHE
+        dec     a
+        jr      nz, DC_BUILD_CACHE
+        ld      a, (ix + O_FP)                  ; every row was fast with this priority?
+        ld      b, a
+        ld      a, (DC_PRI)
+        cp      b
+        jr      z, DC_ALL_FAST
+DC_BUILD_CACHE:
+        call    DC_CACHE_FITS
+        jr      nc, DC_MODE_SET
+        ld      a, 1
+        jr      DC_CACHE_MODE
+DC_USE_CACHE:
+        call    DC_CACHE_FITS                   ; (sets DC_CACHEP)
+        ld      a, 2
+DC_CACHE_MODE:
+        ld      (DC_CACHE), a
+        jr      DC_MODE_SET
+DC_NEW_PLACE:
+        ld      a, (ix + O_X)
+        ld      (ix + O_FX), a
+        ld      a, (ix + O_Y)
+        ld      (ix + O_FY), a
+        ld      a, (ix + O_NH)
+        ld      (ix + O_FH), a
+        ld      a, (ix + O_W)
+        ld      (ix + O_FW), a
+        ld      (ix + O_FMODE), 0
+        jr      DC_MODE_SET
+DC_ALL_FAST:
+        ld      hl, DC_FAST
+DC_NOT_ALL:
+        xor     a
+        ld      (DC_ALLFAST), a
+DC_MODE_SET:
+        ld      (DC_MODE + 1), hl
+        ld      a, (DB_IS)                      ; a byte cel at a known place,
+        or      a                               ; inside the screen: the whole
+        jr      z, DC_ROW                       ; cel in one loop
+        ld      a, (DC_EDGE)
+        or      a
+        jr      nz, DC_ROW
+        ld      a, (DC_CACHE)
+        cp      2
+        jp      z, DB_WHOLE_CACHED
+        ld      a, l
+        cp      low(DC_FAST)
+        jr      nz, DC_ROW
+        ld      a, h
+        cp      high(DC_FAST)
+        jp      z, DB_WHOLE_FAST
+DC_ROW:
+        ld      hl, (DC_ROWP)                   ; compose row
+        ld      a, l
+        ld      (DC_ROWLO + 1), a
+DF_XB:
+        add     a, 0
+        ld      (DF_L + 1), a
+        ld      a, h
+        ld      (DC_ROWHI + 1), a
+        ld      (DF_ROWHI + 1), a
+        ld      de, SCREEN_WIDTH
+        add     hl, de
+        ld      (DC_ROWP), hl
+DC_MODE:
+        jp      DC_BLOCKS                       ; or DC_FAST
+DC_BLOCKS:
+        ld      hl, (DC_CACHEP)                 ; this row in the cache: class, priorities
+        ld      (DC_CACHE_ROW), hl
+        ld      a, (ix + O_W)
+        inc     a
+        ld      e, a
+        add     hl, de
+        ld      (DC_CACHEP), hl
+        ld      hl, (DC_BLOCKP)                 ; blocks under the row
+        ld      e, 10
+        add     hl, de
+        ld      (DC_BLOCKP), hl
+        sbc     hl, de                          ; (no carry from the add)
+        ld      a, (DC_CACHE)
+        cp      2
+        jr      z, DC_CACHED
+        ld      a, (DC_EDGE)
+        or      a
+        jr      nz, DC_EDGE_ROW
+        ld      a, (DC_NBLOCKS)
+        ld      b, a
+        ld      a, (hl)                         ; first block
+        ld      e, a
+        and     $f0
+        ld      d, a                            ; D = lowest << 4
+        ld      a, e
+        and     $0f
+        ld      e, a                            ; E = highest
+        dec     b
+        jr      z, DC_DECIDE
+DC_BLOCK:
+        inc     hl
+        ld      a, (hl)
+        and     $0f
+        cp      e
+        jr      c, DC_BLOCK_1
+        ld      e, a
+DC_BLOCK_1:
+        ld      a, (hl)
+        and     $f0
+        cp      d
+        jr      nc, DC_BLOCK_2
+        ld      d, a
+DC_BLOCK_2:
+        djnz    DC_BLOCK
+DC_DECIDE:
+        ld      a, (DC_PRI)
+        cp      e
+        jr      nc, DC_ROW_FAST                 ; object priority >= every block's highest
+        rlca
+        rlca
+        rlca
+        rlca
+        cp      d
+        jr      c, DC_ROW_HIDDEN                ; object priority < every block's lowest
+        ld      a, (DC_LINE)                    ; the blocks are not sure: the exact span
+        ld      b, (ix + O_X)
+        ld      c, (ix + O_W)
+        call    PRI_SPAN_RANGE                  ; D = lowest, E = highest
+        ld      a, (DC_PRI)
+        cp      e
+        jr      nc, DC_ROW_FAST
+        cp      d
+        jr      c, DC_ROW_HIDDEN
+        call    PRI_SPAN_WRITE
+        jr      DC_ROW_MIXED
+DC_EDGE_ROW:                                    ; crosses a screen edge: pixel by pixel
+        ld      a, (DC_LINE)
+        ld      b, (ix + O_X)
+        ld      c, (ix + O_W)
+        call    PRI_SPAN_FILL
+DC_ROW_MIXED:
+        ld      a, (DC_CACHE)                   ; building the cache: class 2 and the span
+        dec     a
+        jr      nz, DC_MIXED
+        ld      hl, (DC_CACHE_ROW)
+        ld      (hl), 2
+        inc     hl
+        ex      de, hl
+        ld      hl, PRI_SPAN
+        jr      DC_SPAN_COPY
+DC_ROW_FAST:
+        xor     a
+        call    DC_RECORD
+        jp      DC_FAST
+DC_ROW_HIDDEN:
+        ld      a, 1
+        call    DC_RECORD
+        jp      DC_HIDDEN
+DC_CACHED:                                      ; the class says it
+        ld      hl, (DC_CACHE_ROW)
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jp      z, DC_FAST
+        dec     a
+        jp      z, DC_HIDDEN
+        ld      de, PRI_SPAN
+DC_SPAN_COPY:
+        ld      c, (ix + O_W)
+        ld      b, 0
+        ldir
+DC_MIXED:
+        xor     a
+        ld      (DC_ALLFAST), a
+DC_SPAN_READY:
+        jp      DC_RUNS                         ; or DB_MIXED
+DC_RUNS:
+        ld      e, 0                            ; E = pixel in the cel row
+DC_RUN:
+        exx
+        ld      a, (hl)
+        inc     hl
+        exx
+        or      a
+        jp      z, DC_ROW_END
+        ld      b, a
+        and     15
+        ld      c, a                            ; C = run length
+        ld      a, b
+        rrca
+        rrca
+        rrca
+        rrca
+        and     15
+DC_TC:
+        cp      0
+        jr      nz, DC_OPAQUE
+        ld      a, e                            ; transparent run
+        add     a, c
+        ld      e, a
+        jr      DC_RUN
+DC_OPAQUE:
+        ld      hl, COLOUR_BYTES
+        add     a, l
+        ld      l, a
+        ld      d, (hl)                         ; D = colour in both pixels of a byte
+        ld      b, c
+DC_PIXEL:
+        ld      h, high(PRI_SPAN)
+        ld      l, e
+        ld      a, (hl)
+        and     15
+DC_PRI_CMP:
+        cp      0
+        jr      nc, DC_SKIP
+        ld      a, e
+DC_XOFF:
+        add     a, 0
+        cp      128
+        jr      nc, DC_SKIP                     ; off the screen (left or right)
+        srl     a
+        ld      c, $aa                          ; even pixel: left one
+        jr      nc, DC_EVEN
+        ld      c, $55
+DC_EVEN:
+DC_ROWLO:
+        or      0
+        ld      l, a
+DC_ROWHI:
+        ld      h, 0
+        ld      a, d
+        xor     (hl)
+        and     c
+        xor     (hl)
+        ld      (hl), a
+DC_SKIP:
+        inc     e
+        djnz    DC_PIXEL
+        jr      DC_RUN
+
+DC_HIDDEN:                                      ; skip the row
+        xor     a
+        ld      (DC_ALLFAST), a
+DC_HIDDEN_JP:
+        jp      DH_START                        ; or DB_HIDDEN
+DH_START:
+        exx
+DH_LOOP:
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jr      nz, DH_LOOP
+        exx
+        jp      DC_ROW_END
+
+DC_FAST:                                        ; every opaque pixel is drawn
+        jp      DF_START                        ; or DB_FAST
+DF_START:
+DF_L:
+        ld      l, 0                            ; HL = compose byte, E = 1 on its right pixel
+DF_PAR:
+        ld      e, 0
+DF_RUN:
+        exx
+        ld      a, (hl)
+        inc     hl
+        exx
+        or      a
+        jp      z, DC_ROW_END
+        ld      c, a
+        and     $f0
+DF_TC:
+        cp      0
+        jr      z, DF_TRANS
+        ld      b, l
+        ld      l, a
+        ld      h, high(COLOUR16)
+        ld      d, (hl)                         ; D = colour byte
+        ld      l, b
+DF_ROWHI:
+        ld      h, 0
+        ld      a, c
+        and     15
+        ld      c, a                            ; C = run length
+        ld      a, e
+        or      a
+        jr      z, DF_EVEN
+        ld      a, d                            ; on a right pixel: draw it
+        xor     (hl)
+        and     $55
+        xor     (hl)
+        ld      (hl), a
+        inc     l
+        ld      e, 0
+        dec     c
+        jr      z, DF_RUN
+DF_EVEN:
+        srl     c                               ; C = whole bytes, carry = one pixel more
+        jr      z, DF_TAIL
+DF_BYTE:
+        ld      (hl), d
+        inc     l
+        dec     c
+        jr      nz, DF_BYTE
+DF_TAIL:
+        jr      nc, DF_RUN
+        ld      a, d                            ; the left pixel of the next byte
+        xor     (hl)
+        and     $aa
+        xor     (hl)
+        ld      (hl), a
+        inc     e                               ; now on its right pixel
+        jr      DF_RUN
+DF_TRANS:                                       ; transparent run: move on
+        ld      a, c
+        and     15
+        add     a, e
+        ld      b, a
+        srl     a
+        add     a, l
+        ld      l, a
+        ld      a, b
+        and     1
+        ld      e, a
+        jr      DF_RUN
+
+        ;---------------------------------------------------------------------
+        ; Byte cels. DB_PTR = this row's bytes (for the screen x parity),
+        ; DB_WB bytes a row, the first at screen byte DB_SB (signed). A byte
+        ; is drawn as ((screen ^ data) & keep) ^ data; keep = the mask table
+        ; entry of the byte (its transparent pixels).
+DC_BYTE_SETUP:                                  ; HL = cel + 2, A = $80 | table
+        and     $7f
+        add     a, high(BYTE_MASKS)
+        ld      (DB_TAB + 1), a
+        inc     hl
+        ld      e, (hl)                         ; size of the even rows
+        inc     hl
+        ld      d, (hl)
+        inc     hl                              ; rows for an even x
+        ld      a, (ix + O_W)
+        ld      c, a
+        inc     a
+        srl     a                               ; (w + 1) / 2
+        ld      b, a
+        ld      a, (DC_XOFF + 1)
+        and     1
+        ld      (DB_PAR), a
+        ld      a, b
+        jr      z, DBS_WIDTH
+        ifdef   PACKED_VIEWS
+        push    bc                              ; odd x: rows made from the even ones
+        call    ODD_CEL
+        pop     bc
+        else
+        add     hl, de                          ; odd x: after the even rows
+        endif
+        ld      a, c
+        srl     a
+        inc     a                               ; w / 2 + 1
+DBS_WIDTH:
+        ld      (DB_WB + 1), a
+        ld      (DBH_WB + 1), a
+        ld      (DB_PTR), hl
+        ld      a, (DC_XOFF + 1)
+        sra     a
+        ld      (DB_SB + 1), a
+        ld      (DBM_SB + 1), a
+        ld      a, (DB_TAB + 1)
+        ld      (DBM_TAB + 1), a
+        ld      hl, DB_FAST
+        ld      (DC_FAST + 1), hl
+        ld      hl, DB_HIDDEN
+        ld      (DC_HIDDEN_JP + 1), hl
+        ld      hl, DB_MIXED
+        ld      (DC_SPAN_READY + 1), hl
+        ld      a, 1
+        ld      (DB_IS), a
+        jp      DC_KNOWN
+
+DB_FAST:                                        ; every pixel visible, on the screen
+        ld      bc, (DB_PTR)
+        ld      a, (DC_ROWLO + 1)
+DB_SB:
+        add     a, 0
+        ld      e, a
+        ld      a, (DC_ROWHI + 1)
+        ld      d, a                            ; DE = compose
+        ld      a, e
+DB_WB:
+        add     a, 0
+        ld      (DB_END + 1), a
+DB_TAB:
+        ld      h, 0                            ; HL = mask table entry
+DB_LOOP:
+        ld      a, (bc)
+        inc     bc
+        ld      l, a
+        ld      a, (hl)
+        or      a
+        jr      nz, DB_PART
+        ld      a, l                            ; no transparent pixel
+        ld      (de), a
+DB_NEXT:
+        inc     e
+        ld      a, e
+DB_END:
+        cp      0
+        jr      nz, DB_LOOP
+        ld      (DB_PTR), bc
+        jp      DC_ROW_END
+DB_PART:
+        inc     a
+        jr      z, DB_NEXT                      ; all transparent
+        ld      a, (de)
+        xor     l
+        and     (hl)
+        xor     l
+        ld      (de), a
+        jr      DB_NEXT
+
+DB_HIDDEN:                                      ; skip the row's bytes
+        ld      hl, (DB_PTR)
+DBH_WB:
+        ld      de, 0
+        add     hl, de
+        ld      (DB_PTR), hl
+        jp      DC_ROW_END
+
+DB_MIXED:                                       ; priority per pixel (PRI_SPAN), screen edges
+        call    DBM_ROW
+        jp      DC_ROW_END
+DBM_ROW:
+        ld      de, (DB_PTR)                    ; DE = data
+        ld      a, (DB_PAR)
+        neg
+        ld      l, a                            ; L = cel pixel of the left half (-1 for an odd x)
+        ld      h, high(PRI_SPAN)
+        ld      a, (DC_PRI_CMP + 1)
+        ld      c, a                            ; C = covering priority
+        ld      a, (DB_WB + 1)
+        ld      b, a                            ; B = bytes
+        exx
+        ld      a, (DC_ROWHI + 1)
+        ld      h, a
+DBM_SB:
+        ld      e, 0                            ; E' = screen byte
+        ld      a, (DC_ROWLO + 1)
+        add     a, e
+        ld      l, a                            ; HL' = compose byte (used while E' < 64)
+DBM_TAB:
+        ld      d, 0                            ; D' = mask table page
+        exx
+DBM_LOOP:
+        ld      a, (hl)                         ; covered pixels -> keep the screen
+        and     15
+        cp      c
+        ccf
+        sbc     a, a
+        and     $aa
+        inc     l
+        exx
+        ld      b, a
+        exx
+        ld      a, (hl)
+        and     15
+        cp      c
+        ccf
+        sbc     a, a
+        and     $55
+        inc     l
+        exx
+        or      b
+        ld      b, a                            ; B' = covered bits
+        exx
+        ld      a, (de)
+        inc     de
+        exx
+        ld      c, a                            ; C' = data
+        ld      a, e
+        cp      64
+        jr      nc, DBM_SKIP                    ; off the screen
+        push    hl
+        ld      l, c
+        ld      h, d
+        ld      a, (hl)                         ; + transparent bits
+        or      b
+        pop     hl
+        ld      b, a
+        ld      a, (hl)
+        xor     c
+        and     b
+        xor     c
+        ld      (hl), a
+DBM_SKIP:
+        inc     l
+        inc     e
+        exx
+        djnz    DBM_LOOP
+        ld      (DB_PTR), de
+        ret
+
+        ; The whole byte cel at a known place inside the screen: the rows'
+        ; classes from the cache (DB_WHOLE_CACHED), or every row fast.
+        ; BC = data, DE = compose, IY = this row in the cache
+DB_WHOLE_FAST:
+        ld      hl, $00af                       ; "xor a / nop / nop": class 0
+        ld      (DBW_CLASS), hl
+        xor     a
+        ld      (DBW_CLASS + 2), a
+        jr      DB_WHOLE
+DB_WHOLE_CACHED:
+        ld      hl, $7efd                       ; "ld a, (iy + 0)"
+        ld      (DBW_CLASS), hl
+        xor     a
+        ld      (DBW_CLASS + 2), a
+DB_WHOLE:
+        ld      a, (DC_ROWS)
+        ld      (DBW_N), a
+        ld      a, (ix + O_W)
+        inc     a
+        ld      (DBW_STEP + 1), a
+        ld      a, (DB_WB + 1)
+        ld      (DBW_WB + 1), a
+        ld      (DBW_WB2 + 1), a
+        ld      a, (DB_TAB + 1)
+        ld      (DBW_TAB + 1), a
+        ld      hl, (DC_ROWP)
+        ld      a, (DB_SB + 1)
+        add     a, l
+        ld      e, a
+        ld      d, h                            ; DE = compose of the first byte
+        ld      bc, (DB_PTR)
+        ld      iy, (DC_CACHEP)
+DBW_ROW:
+DBW_CLASS:
+        ld      a, (iy + 0)
+        or      a
+        jr      nz, DBW_OTHER
+        push    de
+        ld      a, e
+DBW_WB:
+        add     a, 0
+        ld      (DBW_END + 1), a
+DBW_TAB:
+        ld      h, 0
+DBW_LOOP:
+        ld      a, (bc)
+        inc     bc
+        ld      l, a
+        ld      a, (hl)
+        or      a
+        jr      nz, DBW_PART
+        ld      a, l                            ; no transparent pixel
+        ld      (de), a
+DBW_NEXT:
+        inc     e
+        ld      a, e
+DBW_END:
+        cp      0
+        jr      nz, DBW_LOOP
+        pop     de
+DBW_NEXT_ROW:
+        ld      a, e                            ; next compose row
+        add     a, SCREEN_WIDTH
+        ld      e, a
+        jr      nc, DBW_NC
+        inc     d
+DBW_NC:
+        push    de
+DBW_STEP:
+        ld      de, 0                           ; next row in the cache
+        add     iy, de
+        pop     de
+        ld      hl, DBW_N
+        dec     (hl)
+        jr      nz, DBW_ROW
+        jp      DC_CEL_DONE
+DBW_PART:
+        inc     a
+        jr      z, DBW_NEXT                     ; all transparent
+        ld      a, (de)
+        xor     l
+        and     (hl)
+        xor     l
+        ld      (de), a
+        jr      DBW_NEXT
+DBW_OTHER:
+        push    af
+        xor     a
+        ld      (DC_ALLFAST), a
+        pop     af
+        dec     a
+        jr      nz, DBW_MIXED
+        ld      a, c                            ; hidden: skip its bytes
+DBW_WB2:
+        add     a, 0
+        ld      c, a
+        jr      nc, DBW_NEXT_ROW
+        inc     b
+        jr      DBW_NEXT_ROW
+DBW_MIXED:
+        push    de
+        push    iy
+        ld      (DB_PTR), bc
+        ld      a, (DB_SB + 1)                  ; the row for DBM_ROW
+        neg
+        add     a, e
+        ld      (DC_ROWLO + 1), a
+        ld      a, d
+        ld      (DC_ROWHI + 1), a
+        push    iy                              ; the priorities from the cache
+        pop     hl
+        inc     hl
+        ld      de, PRI_SPAN
+        ld      c, (ix + O_W)
+        ld      b, 0
+        ldir
+        call    DBM_ROW
+        ld      bc, (DB_PTR)
+        pop     iy
+        pop     de
+        jr      DBW_NEXT_ROW
+
+        ; The byte cels' mask tables: for table t (transparent colour c) and
+        ; any screen byte d, BYTE_MASKS[t * 256 + d] has the bits of the
+        ; pixels of d that have colour c
+BYTE_MASKS_INIT:
+        ld      hl, BYTE_TABLE_COLOURS
+        ld      d, high(BYTE_MASKS)
+        ld      a, BYTE_TABLES
+        or      a
+        ret     z
+        ld      b, a
+BMI_TABLE:
+        push    bc
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        rlca
+        rlca
+        rlca
+        rlca                                    ; colour bits I G R B at 7..4
+        ld      c, 0
+        ld      b, 4
+BMI_SPREAD:
+        rla
+        rl      c
+        sla     c
+        djnz    BMI_SPREAD                      ; C = I.G.R.B. (the left pixel)
+        ld      b, c
+        srl     b                               ; B = .I.G.R.B (the right pixel)
+        ld      e, 0
+BMI_BYTE:
+        ld      a, e
+        and     $aa
+        cp      c
+        ld      l, 0
+        jr      nz, BMI_RIGHT
+        ld      l, $aa
+BMI_RIGHT:
+        ld      a, e
+        and     $55
+        cp      b
+        ld      a, l
+        jr      nz, BMI_STORE
+        or      $55
+BMI_STORE:
+        ld      (de), a
+        inc     e
+        jr      nz, BMI_BYTE
+        inc     d
+        pop     hl
+        pop     bc
+        djnz    BMI_TABLE
+        ret
+
+DBW_N           db      0
+DB_IS           db      0               ; 1: a byte cel
+
+DB_PTR          dw      0
+DB_PAR          db      0
+
+DC_ROW_END:
+        ld      hl, DC_LINE
+        inc     (hl)
+        ld      hl, DC_ROWS
+        dec     (hl)
+        jp      nz, DC_ROW
+DC_CEL_DONE:
+        ld      a, (DC_ALLFAST)                 ; every row was fast here
+        or      a
+        jr      z, DC_END_CACHE
+        ld      (ix + O_FMODE), 1
+        ld      a, (DC_PRI)
+        ld      (ix + O_FP), a
+        ret
+DC_END_CACHE:
+        ld      a, (DC_CACHE)                   ; the cache was built
+        dec     a
+        ret     nz
+        ld      (ix + O_FMODE), 2
+        ret
+
+        ; Carry set if the save buffer has room for the priority cache
+        ; after the save data: (bytes + width) * rows <= SAVE_BUFFER_SIZE.
+        ; Sets DC_CACHEP. Destroys A, BC, DE
+DC_CACHE_FITS:
+        push    hl
+        ld      a, (ix + O_NBW)
+        ld      e, a
+        ld      a, (ix + O_NH)
+        call    MUL8                            ; HL = save data size
+        ld      e, (ix + O_SAVE)
+        ld      d, (ix + O_SAVE + 1)
+        add     hl, de
+        ld      (DC_CACHEP), hl                 ; the cache follows the save data
+        ld      a, (ix + O_NBW)
+        add     a, (ix + O_W)
+        inc     a                               ; save bytes + class byte + priorities
+        ld      e, a
+        ld      a, (ix + O_NH)
+        call    MUL8
+        ld      e, (ix + O_SAVESZ)
+        ld      d, (ix + O_SAVESZ + 1)
+        inc     de
+        or      a
+        sbc     hl, de                          ; carry if total <= size
+        pop     hl
+        ret
+
+        ; HL = A * E. Destroys A, B, D
+MUL8:
+        ld      hl, 0
+        ld      d, h
+        ld      b, 8
+M8_LOOP:
+        add     hl, hl
+        rlca
+        jr      nc, M8_NEXT
+        add     hl, de
+M8_NEXT:
+        djnz    M8_LOOP
+        ret
+
+        ; Building the cache: this row's class A (0 fast, 1 hidden)
+DC_RECORD:
+        ld      b, a
+        ld      a, (DC_CACHE)
+        dec     a
+        ret     nz
+        ld      hl, (DC_CACHE_ROW)
+        ld      (hl), b
+        ret
+
+DC_CACHE        db      0               ; 0: no cache, 1: build it, 2: use it
+DC_CACHEP       dw      0
+DC_CACHE_ROW    dw      0
+
+DC_ALLFAST      db      0
+DC_ROWP         dw      0
+DC_BLOCKP       dw      0
+DC_NBLOCKS      db      0
+DC_LINE         db      0
+DC_ROWS         db      0
+DC_PRI          db      0
+DC_EDGE         db      0
+
+        ; COLOUR16[c << 4] = colour c in both pixels of a byte
+COLOUR16_INIT:
+        ld      hl, COLOUR_BYTES
+        ld      de, COLOUR16
+        ld      b, 16
+C16_LOOP:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        ld      a, e
+        add     a, 16
+        ld      e, a
+        djnz    C16_LOOP
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Copies the listed rectangles from the compose buffer to the
+        ; screen. Call right after the frame interrupt: the beam is below
+        ; the play field and the next interrupt is ~140 lines away.
+SPRITE_BLIT:
+        ld      a, (BLIT_COUNT)
+        or      a
+        ret     z
+        VID_IN
+        ld      a, (BLIT_COUNT)
+        ld      hl, BLIT_LIST
+SB_LOOP:
+        push    af
+        ld      de, D_Y0
+        ld      bc, 4
+        ldir
+        push    hl
+        ld      a, (D_Y0)
+        ld      hl, D_BX0
+        ld      c, (hl)
+        call    VADDR
+        push    de
+        ld      a, (D_Y0)
+        call    CADDR
+        pop     de
+        call    DIRTY_SIZE                      ; A = width (even), B = rows
+        if      BLIT_STACK
+        call    BLIT_RECT_STACK
+        else
+        call    BLIT_RECT_LDI
+        endif
+        pop     hl
+        pop     af
+        dec     a
+        jr      nz, SB_LOOP
+        ld      (BLIT_COUNT), a
+        VID_OUT
+        ret
+
+        ;---------------------------------------------------------------------
+        ; HL - compose, DE - screen, A - width (even, <= 64), B - rows
+BLIT_RECT_LDI:
+        neg
+        add     a, 64
+        add     a, a                            ; skip (64 - width) LDIs
+        ld      c, a
+        push    hl
+        ld      hl, LDI_CHAIN
+        ld      a, c
+        add     a, l
+        ld      l, a
+        jr      nc, BRL_1
+        inc     h
+BRL_1:
+        ld      (BRL_CALL + 1), hl
+        pop     hl
+BRL_ROW:
+        push    hl
+        push    de
+        push    bc
+BRL_CALL:
+        call    LDI_CHAIN
+        pop     bc
+        pop     de
+        pop     hl
+        ld      a, l
+        add     a, SCREEN_WIDTH
+        ld      l, a
+        jr      nc, BRL_2
+        inc     h
+BRL_2:
+        ld      a, e
+        add     a, SCREEN_WIDTH
+        ld      e, a
+        jr      nc, BRL_3
+        inc     d
+BRL_3:
+        djnz    BRL_ROW
+        ret
+
+LDI_CHAIN:
+        dup     64
+        ldi
+        edup
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Stack copy: per 14 bytes POP 7 pairs (AF HL DE BC HL' DE' BC') from
+        ; the compose buffer, PUSH them to the screen. The screen address is
+        ; the compose address + a constant (same stride), kept in IY's add.
+        ; Interrupts are off for one row at a time (<= 4 chunks, ~1100 T).
+        ; The rest of a row (< 14 bytes) goes with LDIs from LDI_CHAIN.
+        ; HL - compose, DE - screen, A - width (even, <= 64), B - rows
+BLIT_RECT_STACK:
+        ld      c, a
+        push    de                              ; delta = screen - compose
+        ex      de, hl
+        or      a
+        sbc     hl, de
+        ld      (BRS_DELTA + 2), hl
+        ex      de, hl                          ; HL = compose
+        pop     de
+        ld      a, c                            ; chunks of 14 and the rest
+        ld      e, 0
+BRS_DIV:
+        cp      14
+        jr      c, BRS_DIVIDED
+        sub     14
+        inc     e
+        jr      BRS_DIV
+BRS_DIVIDED:
+        ld      (BRS_REST + 1), a
+        push    hl                              ; entry into the LDI chain for the rest
+        neg
+        add     a, 64
+        add     a, a
+        ld      hl, LDI_CHAIN
+        add     a, l
+        ld      l, a
+        jr      nc, BRS_LDI_ADDR
+        inc     h
+BRS_LDI_ADDR:
+        ld      (BRS_LDI + 1), hl
+        pop     hl
+        ld      a, e
+        ld      (BRS_CHUNKS + 1), a
+BRS_ROW:
+        push    bc
+        push    hl
+        ld      (BRS_SP + 1), sp
+        push    hl
+        pop     ix                              ; IX = source of the next chunk
+BRS_CHUNKS:
+        ld      a, 0
+        or      a
+        jr      z, BRS_CHUNKS_DONE
+        ld      (BRS_COUNT), a
+        di
+BRS_CHUNK:
+        ld      sp, ix
+        pop     af
+        ex      af, af'                         ; the ADDs below change F
+        pop     hl
+        pop     de
+        pop     bc
+        exx
+        pop     hl
+        pop     de
+        pop     bc                              ; SP = source + 14
+        ld      ix, 0
+        add     ix, sp                          ; next source
+BRS_DELTA:
+        ld      iy, 0
+        add     iy, sp                          ; screen + 14
+        ld      sp, iy
+        push    bc
+        push    de
+        push    hl
+        exx
+        push    bc
+        push    de
+        push    hl
+        ex      af, af'
+        push    af
+        ld      hl, BRS_COUNT
+        dec     (hl)
+        jr      nz, BRS_CHUNK
+BRS_SP:
+        ld      sp, 0
+        ei
+BRS_CHUNKS_DONE:
+BRS_REST:
+        ld      a, 0                            ; rest of the row with LDIR
+        or      a
+        jr      z, BRS_NEXT
+        push    ix
+        pop     hl
+        ld      bc, (BRS_DELTA + 2)
+        ld      d, h
+        ld      e, l
+        ex      de, hl
+        add     hl, bc
+        ex      de, hl                          ; HL = source, DE = screen
+BRS_LDI:
+        call    LDI_CHAIN                       ; the last "rest" LDIs
+BRS_NEXT:
+        pop     hl
+        ld      bc, SCREEN_WIDTH
+        add     hl, bc
+        pop     bc
+        djnz    BRS_ROW
+        ret
+
+BRS_COUNT       db      0
+
+        align   16
+COLOUR_BYTES:                                   ; a TVC colour in both pixels of a byte
+        db      $00, $03, $0c, $0f, $30, $33, $3c, $3f
+        db      $c0, $c3, $cc, $cf, $f0, $f3, $fc, $ff

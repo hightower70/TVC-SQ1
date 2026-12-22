@@ -1,0 +1,119 @@
+        ;*********************************************************************
+        ; Interrupt: raster splits and frame counter
+        ;
+        ; The 6845 cursor interrupt comes once for each cursor position, so
+        ; the handler walks a split list: each entry sets the video mode and
+        ; the text palette for the part of the screen below it, then moves
+        ; the cursor to the next split. Mode / palette changes land in a black
+        ; guard row (value 0 is black in every mode, palette $60 stays black),
+        ; so a few lines of latency do not show.
+        ;
+        ; Split entry (5 bytes):
+        ;   db  mode            port $06 bits 0-1 (the volume bits are added)
+        ;   db  palette         port $61: the ink of a 2-colour band
+        ;   dw  next cursor     CRTC address of the next split
+        ;   db  flags           bit 0: frame interrupt (FRAME_COUNT += 1)
+        ; The list ends with $ff and starts again.
+        ;*********************************************************************
+
+FRAME_COUNT     db      0
+VOLUME_BITS     db      0               ; port $06 bits 2-5, kept on every mode write
+SPLIT_PTR       dw      SPLIT_LIST
+
+SPLIT_LIST:
+        ; end of the status band: play field in 16 colours
+        db      MODE_16, PAL_WHITE
+        dw      SPLIT_TO_TEXT
+        db      0
+        ; end of the play field: input band, vertical blank, status band
+        db      MODE_2, PAL_WHITE
+        dw      SPLIT_TO_PLAY
+        db      1
+        db      $ff
+
+        ;---------------------------------------------------------------------
+        ; Starts the splits: cursor on the first split, our handler on IM 1.
+        ; Interrupts must be off.
+IRQ_INIT:
+        ld      hl, SPLIT_LIST
+        ld      (SPLIT_PTR), hl
+        ld      a, 10                           ; cursor start line 3: the interrupt line
+        out     (CRTC_ADDRESS), a
+        ld      a, 3
+        out     (CRTC_DATA), a
+        ld      a, 11
+        out     (CRTC_ADDRESS), a
+        ld      a, 3
+        out     (CRTC_DATA), a
+        ld      hl, SPLIT_TO_PLAY
+        call    SET_CURSOR
+        ld      a, $c3                          ; JP INTERRUPT_ROUTINE at $0038
+        ld      (IRQ_VECTOR), a
+        ld      hl, INTERRUPT_ROUTINE
+        ld      (IRQ_VECTOR + 1), hl
+        out     (PORT_IRQ_ACK), a
+        ret
+
+        ; HL - CRTC address of the cursor. Destroys A
+SET_CURSOR:
+        ld      a, 14
+        out     (CRTC_ADDRESS), a
+        ld      a, h
+        out     (CRTC_DATA), a
+        ld      a, 15
+        out     (CRTC_ADDRESS), a
+        ld      a, l
+        out     (CRTC_DATA), a
+        ret
+
+        ;---------------------------------------------------------------------
+INTERRUPT_ROUTINE:
+        push    af
+        push    hl
+        ld      hl, (SPLIT_PTR)
+        ld      a, (VOLUME_BITS)                ; mode first: the beam is close
+        or      (hl)
+        out     (PORT_MODE), a
+        inc     hl
+        ld      a, (hl)
+        out     (PORT_PAL1), a
+        inc     hl
+        out     (PORT_IRQ_ACK), a               ; clear the request
+        ld      a, 15                           ; next cursor position
+        out     (CRTC_ADDRESS), a
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        inc     hl
+        ld      a, 14
+        out     (CRTC_ADDRESS), a
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        inc     hl
+        ld      a, (hl)                         ; flags
+        inc     hl
+        rra
+        jr      nc, IR_NOT_FRAME
+        ld      a, (FRAME_COUNT)
+        inc     a
+        ld      (FRAME_COUNT), a
+IR_NOT_FRAME:
+        ld      a, (hl)
+        inc     a
+        jr      nz, IR_STORE
+        ld      hl, SPLIT_LIST
+IR_STORE:
+        ld      (SPLIT_PTR), hl
+        pop     hl
+        pop     af
+        ei
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Waits for the next frame interrupt. Destroys A, HL
+WAIT_FRAME:
+        ld      hl, FRAME_COUNT
+        ld      a, (hl)
+WF_LOOP:
+        cp      (hl)
+        jr      z, WF_LOOP
+        ret
