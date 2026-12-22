@@ -1,0 +1,1171 @@
+        ;*********************************************************************
+        ; Text over the play field: bands, popups (print), display,
+        ; clear.lines and the status line.
+        ;
+        ; Text rows cannot share a line with 16-colour pixels, so text over the
+        ; play field goes into a band of CRTC rows (4 lines each) in the
+        ; 2-colour mode. A band [r0, r1): r0 .. r1 - 2 are 2-colour (r0 black,
+        ; the mode switch lands there), r1 - 1 is a black play-mode row (the
+        ; switch back lands there). Per row two counts: bands that want it in
+        ; 2-colour mode (ROW_TEXTC) and bands that hide it from the play field
+        ; (ROW_HIDEC); overlapping bands merge. Hidden rows are not blitted
+        ; (SPRITE_BLIT, show.pic); the compose buffer keeps the picture, so a
+        ; closed band is copied back from it.
+        ;
+        ; The split list is built from the rows (SPLITS_BUILD) into the free
+        ; one of two buffers; the interrupt takes it when it wraps at the
+        ; bottom of the frame. A band is blanked before its mode changes and
+        ; drawn after, so no frame shows the wrong mode's bytes.
+        ;
+        ; AGI text rows: 0 the status band, 1..21 the play field (row t is
+        ; screen line 8t + 4, as over a 200-line AGI screen), 22 the input
+        ; band; 23 and 24 (below AGI's input line) go over play rows 20, 21.
+        ;*********************************************************************
+
+PRINT_WIDTH     equ     50              ; popup text: columns (AGI: 30; wider boxes cover less)
+PRINT_LINES     equ     19              ; most lines (the band then fills the play field)
+MAX_SPLITS      equ     16
+ROW_PLAY0       equ     3               ; CRTC rows of the play field: 3..44
+ROW_PLAY1       equ     44
+V_WINDOW_TIMER  equ     21              ; print: close after v21 half seconds (0: a key)
+F_PRINT_STAYS   equ     15              ; print: the window stays, no waiting
+V_SCORE         equ     3
+V_MAX_SCORE     equ     7
+
+ROW_TEXTC       ds      48
+ROW_HIDEC       ds      48
+ROW_INK         ds      48
+BAND_COUNT      db      0               ; open bands (0: nothing to clip)
+SPLITS_A        ds      2 + 5 * MAX_SPLITS + 1
+SPLITS_B        ds      2 + 5 * MAX_SPLITS + 1
+TRANS_K         ds      MAX_SPLITS      ; transitions: first row of the new mode
+TRANS_INK       ds      MAX_SPLITS      ; its ink (0: 16 colours)
+WIN_OPEN        db      0               ; a popup is open: its rows
+WIN_R0          db      0
+WIN_R1          db      0
+DISP_BAND       ds      25              ; display opened the band of this AGI row
+TEXT_FG         db      PAL_WHITE       ; set.text.attribute: the ink of display bands
+LINES           ds      3 * PRINT_LINES ; wrapped text: dw start, db length
+LINE_COUNT      db      0
+LINE_MAX        db      0               ; the longest line
+WRAP_W          db      PRINT_WIDTH
+BOX_C0          db      0
+BOX_W           db      0               ; bytes: text + 2 (the frame columns)
+STATUS_ON       db      0
+STATUS_SHOWN    ds      3               ; v3, v7, flag 9 as last drawn ($ff: draw)
+STAT_BUF        ds      24
+
+        ;---------------------------------------------------------------------
+        ; The ink of CRTC row A: 0 for the 16-colour mode. Destroys: HL
+ROW_INK_OF:
+        push    de
+        ld      e, a
+        ld      d, 0
+        ld      hl, ROW_TEXTC
+        add     hl, de
+        ld      a, (hl)
+        or      a
+        jr      z, RIO_BASE
+        ld      hl, ROW_INK
+        add     hl, de
+        ld      a, (hl)
+        pop     de
+        ret
+RIO_BASE:
+        ld      a, e
+        pop     de
+        cp      2                       ; the status band
+        jr      c, RIO_TEXT
+        cp      ROW_PLAY1 + 1           ; the guard row and the input band
+        jr      nc, RIO_TEXT
+        xor     a
+        ret
+RIO_TEXT:
+        ld      a, PAL_WHITE
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Builds the split list for the rows as they are and waits until the
+        ; interrupt has taken it. Destroys: A, BC, DE, HL
+SPLITS_BUILD:
+        ld      hl, (SPLIT_NEW)         ; the last one not taken yet: wait
+        ld      a, h
+        or      l
+        jr      nz, SPLITS_BUILD
+        ld      de, TRANS_K             ; transitions
+        ld      b, 0                    ; count
+        xor     a
+        call    ROW_INK_OF
+        ld      c, a                    ; previous ink
+        ld      a, 1
+SB_ROW:
+        push    af
+        call    ROW_INK_OF
+        cp      c
+        jr      z, SB_SAME
+        ld      c, a
+        ld      a, b
+        cp      MAX_SPLITS
+        jr      nc, SB_SAME             ; (never: bands are few)
+        pop     af
+        push    af
+        ld      (de), a                 ; TRANS_K[count] = row
+        ld      hl, MAX_SPLITS
+        add     hl, de
+        ld      (hl), c                 ; TRANS_INK[count]
+        inc     de
+        inc     b
+SB_SAME:
+        pop     af
+        inc     a
+        cp      48
+        jr      c, SB_ROW
+        ld      a, b
+        or      a
+        jr      nz, SB_HAVE
+        ld      a, 47                   ; one row of one mode: still a frame interrupt
+        ld      (TRANS_K), a
+        call    ROW_INK_OF
+        ld      (TRANS_INK), a
+        ld      b, 1
+SB_HAVE:
+        ld      hl, (SPLIT_BASE)        ; the free buffer
+        ld      de, SPLITS_A + 2
+        or      a
+        sbc     hl, de
+        jr      nz, SB_BUF
+        ld      de, SPLITS_B + 2
+SB_BUF:
+        push    de                      ; the new list
+        ld      a, (TRANS_K)            ; header: the first cursor
+        call    TRANS_CURSOR
+        pop     hl
+        push    hl
+        dec     hl
+        ld      (hl), d
+        dec     hl
+        ld      (hl), e
+        inc     hl
+        inc     hl
+        ld      c, 0                    ; index
+SB_ENTRY:
+        push    bc
+        ld      a, c                    ; ink -> mode, palette
+        ld      de, TRANS_INK
+        call    INDEX_DE
+        ld      a, (de)
+        or      a
+        ld      b, MODE_16
+        jr      z, SB_MODE
+        ld      b, MODE_2
+SB_MODE:
+        ld      (hl), b
+        inc     hl
+        or      a
+        jr      nz, SB_PAL
+        ld      a, PAL_WHITE
+SB_PAL:
+        ld      (hl), a
+        inc     hl
+        pop     bc
+        push    bc
+        ld      a, c                    ; the next transition's cursor
+        inc     a
+        cp      b
+        jr      c, SB_NEXTK
+        xor     a
+SB_NEXTK:
+        ld      de, TRANS_K
+        call    INDEX_DE
+        ld      a, (de)
+        call    TRANS_CURSOR
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        pop     bc
+        ld      a, c                    ; flags: the last one counts the frame
+        inc     a
+        cp      b
+        ld      a, 0
+        jr      nz, SB_FLAGS
+        inc     a
+SB_FLAGS:
+        ld      (hl), a
+        inc     hl
+        inc     c
+        ld      a, c
+        cp      b
+        jr      c, SB_ENTRY
+        ld      (hl), $ff
+        pop     hl
+        ld      (SPLIT_NEW), hl
+SB_WAIT:
+        ld      hl, (SPLIT_NEW)
+        ld      a, h
+        or      l
+        jr      nz, SB_WAIT
+        ret
+
+        ; A = transition row -> DE = cursor (end of the row before). Keeps HL
+TRANS_CURSOR:
+        push    hl
+        dec     a
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 64
+        ld      a, l
+        or      63
+        ld      l, a
+        ex      de, hl
+        pop     hl
+        ret
+
+        ; DE += A
+INDEX_DE:
+        add     a, e
+        ld      e, a
+        ret     nc
+        inc     d
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Rows: video address of CRTC row A's first line -> DE. Destroys: A
+ROW_VADDR:
+        add     a, a
+        add     a, a
+        ld      c, 0
+        jp      LINE_ADDR
+
+        ; Blanks CRTC row A (4 lines; the video RAM paged in). Destroys: A, BC, DE, HL
+ROW_BLANK:
+        push    bc
+        call    ROW_VADDR
+        ld      h, d
+        ld      l, e
+        inc     de
+        ld      bc, 4 * SCREEN_WIDTH - 1
+        ld      (hl), 0
+        ldir
+        pop     bc
+        ret
+
+        ; Copies play row A (CRTC row) from the compose buffer (paged in).
+        ; Destroys: A, BC, DE, HL
+ROW_RESTORE:
+        push    bc
+        push    af
+        call    ROW_VADDR
+        pop     af
+        sub     ROW_PLAY0
+        add     a, a
+        add     a, a                    ; play line
+        ld      c, 0
+        call    CADDR
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
+        pop     bc
+        ret
+
+        ; Points HL at table DE's entry for row A. Destroys: A
+ROW_ENTRY:
+        ld      l, a
+        ld      h, 0
+        add     hl, de
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Opens a band: B = r0, C = r1 (exclusive), D = ink.
+        ; Destroys: A, BC, DE, HL
+BAND_OPEN:
+        ld      a, d
+        ld      (BO_INK), a
+        VID_IN
+        ld      a, b
+BO_HIDE:
+        push    af
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        ld      a, (hl)
+        inc     (hl)
+        or      a
+        jr      nz, BO_HIDDEN           ; hidden already: its bytes stay
+        pop     af
+        push    af
+        cp      ROW_PLAY0
+        jr      c, BO_HIDDEN
+        cp      ROW_PLAY1 + 1
+        call    c, ROW_BLANK
+BO_HIDDEN:
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BO_HIDE
+        VID_OUT
+        ld      a, c
+        dec     a
+        ld      c, a                    ; the last 2-colour row + 1
+        ld      a, b
+BO_TEXT:
+        push    af
+        ld      de, ROW_TEXTC
+        call    ROW_ENTRY
+        inc     (hl)
+        pop     af
+        push    af
+        ld      de, ROW_INK
+        call    ROW_ENTRY
+        ld      a, (BO_INK)
+        ld      (hl), a
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BO_TEXT
+        ld      hl, BAND_COUNT
+        inc     (hl)
+        jp      SPLITS_BUILD
+
+BO_INK          db      0
+
+        ; Closes a band: B = r0, C = r1. Destroys: A, BC, DE, HL
+BAND_CLOSE:
+        push    bc
+        ld      a, c
+        dec     a
+        ld      c, a
+        ld      a, b
+BC_TEXT:
+        push    af
+        ld      de, ROW_TEXTC
+        call    ROW_ENTRY
+        dec     (hl)
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BC_TEXT
+        pop     bc
+        push    bc
+        VID_IN
+        ld      a, b                    ; rows no band shows any more: blank
+BC_HIDE:
+        push    af
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        dec     (hl)
+        pop     af
+        push    af
+        ld      de, ROW_TEXTC
+        call    ROW_ENTRY
+        ld      a, (hl)
+        or      a
+        jr      nz, BC_KEEP
+        pop     af
+        push    af
+        cp      ROW_PLAY0
+        jr      c, BC_KEEP
+        cp      ROW_PLAY1 + 1
+        call    c, ROW_BLANK
+BC_KEEP:
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BC_HIDE
+        VID_OUT
+        ld      hl, BAND_COUNT
+        dec     (hl)
+        call    SPLITS_BUILD
+        pop     bc
+        VID_IN                          ; then the picture back where nothing hides it
+        ld      a, b
+BC_BACK:
+        push    af
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        ld      a, (hl)
+        or      a
+        jr      nz, BC_STILL
+        pop     af
+        push    af
+        cp      ROW_PLAY0
+        jr      c, BC_STILL
+        cp      ROW_PLAY1 + 1
+        call    c, ROW_RESTORE
+BC_STILL:
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BC_BACK
+        VID_OUT
+        ret
+
+        ; Z if CRTC row A is shown (not hidden by a band). Destroys: HL
+ROW_SHOWN:
+        push    de
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        pop     de
+        ld      a, (hl)
+        or      a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; The play field from the compose buffer, without the hidden rows
+        ; (show.pic with bands open). Video RAM paged in. Destroys: A, BC, DE, HL
+SHOW_VISIBLE:
+        ld      a, ROW_PLAY0
+SV_ROW:
+        push    af
+        call    ROW_SHOWN
+        jr      nz, SV_HIDDEN
+        pop     af
+        push    af
+        call    ROW_RESTORE
+SV_HIDDEN:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, SV_ROW
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Word wrap of TEXT_BUF into LINES (WRAP_W columns, \n breaks).
+        ; Output: LINE_COUNT, LINE_MAX. Destroys: A, BC, DE, HL, IX
+WRAP_TEXT:
+        ld      hl, TEXT_BUF
+        ld      ix, LINES
+        xor     a
+        ld      (LINE_COUNT), a
+        ld      (LINE_MAX), a
+WT_LINE:
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      a, (LINE_COUNT)
+        cp      PRINT_LINES
+        ret     nc
+        ld      (ix + 0), l             ; start
+        ld      (ix + 1), h
+        ld      de, 0                   ; the last space
+        ld      c, 0                    ; length
+WT_CHAR:
+        ld      a, (hl)
+        or      a
+        jr      z, WT_END               ; HL stays on the 0
+        cp      10
+        jr      z, WT_NEWLINE
+        ld      b, a
+        ld      a, (WRAP_W)
+        cp      c
+        jr      z, WT_FULL
+        ld      a, b
+        cp      " "
+        jr      nz, WT_NEXT
+        ld      d, h
+        ld      e, l
+WT_NEXT:
+        inc     hl
+        inc     c
+        jr      WT_CHAR
+WT_NEWLINE:
+        inc     hl
+        jr      WT_END
+WT_FULL:
+        ld      a, d
+        or      e
+        jr      z, WT_END               ; one long word: cut
+        ld      a, e                    ; length = the space - start
+        sub     (ix + 0)
+        ld      c, a
+        ex      de, hl
+        inc     hl                      ; on after the space
+WT_END:
+        ld      (ix + 2), c
+        ld      a, (LINE_MAX)
+        cp      c
+        jr      nc, WT_SHORTER
+        ld      a, c
+        ld      (LINE_MAX), a
+WT_SHORTER:
+        inc     ix
+        inc     ix
+        inc     ix
+        ld      a, (LINE_COUNT)
+        inc     a
+        ld      (LINE_COUNT), a
+        jr      WT_LINE
+
+        ;---------------------------------------------------------------------
+        ; print(m), print.v(v): a box in the middle of the play field; waits
+        ; for a key (or v21 half seconds) unless flag 15 is set, then closes
+A_PRINT:
+        pop     hl
+        ARG
+        push    hl
+        jr      PRINT_MSG
+A_PRINT_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+PRINT_MSG:
+        push    af
+        call    WIN_CLOSE
+        pop     af
+        call    MSG_TEXT
+        ret     c
+        ld      a, PRINT_WIDTH
+        ld      (WRAP_W), a
+        call    WRAP_TEXT
+        ld      a, (LINE_COUNT)
+        or      a
+        ret     z
+        ld      a, (LINE_MAX)           ; box: text + a frame column each side
+        add     a, 2
+        ld      (BOX_W), a
+        ld      b, a
+        ld      a, SCREEN_WIDTH
+        sub     b
+        srl     a
+        ld      (BOX_C0), a
+        ld      a, (LINE_COUNT)         ; rows: 2 a line + padding + guards
+        add     a, a
+        add     a, 4
+        ld      b, a
+        ld      a, ROW_PLAY1 + 1 - ROW_PLAY0
+        sub     b
+        srl     a
+        add     a, ROW_PLAY0
+        ld      (WIN_R0), a
+        add     a, b
+        ld      (WIN_R1), a
+        ld      a, (WIN_R0)
+        ld      b, a
+        ld      a, (WIN_R1)
+        ld      c, a
+        ld      d, PAL_WHITE
+        call    BAND_OPEN
+        ld      a, 1
+        ld      (WIN_OPEN), a
+        call    DRAW_BOX
+        ld      a, F_PRINT_STAYS
+        call    FLAG_TEST
+        ret     nz
+        call    PRINT_WAIT
+        ; close.window
+A_CLOSE_WINDOW:
+WIN_CLOSE:
+        ld      a, (WIN_OPEN)
+        or      a
+        ret     z
+        xor     a
+        ld      (WIN_OPEN), a
+        ld      a, (WIN_R0)
+        ld      b, a
+        ld      a, (WIN_R1)
+        ld      c, a
+        jp      BAND_CLOSE
+
+        ; The box and its text into the open window's band
+DRAW_BOX:
+        VID_IN
+        ld      a, (WIN_R0)
+        inc     a
+        add     a, a
+        add     a, a
+        ld      (DB_TOP), a             ; first line of the box
+        ld      a, (WIN_R1)
+        dec     a
+        add     a, a
+        add     a, a
+        dec     a
+        ld      (DB_BOT), a             ; last line
+        ld      a, (DB_TOP)
+DBX_LINE:
+        ld      (DB_Y), a
+        ld      a, $ff                  ; outer lines: white
+        ld      (DB_L), a
+        ld      (DB_M), a
+        ld      (DB_R), a
+        ld      a, (DB_Y)
+        ld      hl, DB_TOP
+        cp      (hl)
+        jr      z, DBX_DRAW
+        ld      hl, DB_BOT
+        cp      (hl)
+        jr      z, DBX_DRAW
+        ld      a, (DB_TOP)
+        inc     a
+        ld      b, a
+        ld      a, (DB_Y)
+        cp      b
+        jr      z, DBX_FRAME
+        ld      a, (DB_BOT)
+        dec     a
+        ld      b, a
+        ld      a, (DB_Y)
+        cp      b
+        jr      z, DBX_FRAME
+        ld      a, $cf                  ; the frame's sides (2 pixels, 2 in)
+        ld      (DB_L), a
+        ld      a, $f3
+        ld      (DB_R), a
+        jr      DBX_DRAW
+DBX_FRAME:                              ; the frame's top and bottom
+        ld      a, $c0
+        ld      (DB_L), a
+        xor     a
+        ld      (DB_M), a
+        ld      a, $03
+        ld      (DB_R), a
+DBX_DRAW:
+        ld      a, (BOX_C0)
+        ld      c, a
+        ld      a, (DB_Y)
+        call    LINE_ADDR
+        ex      de, hl
+        ld      a, (DB_L)
+        ld      (hl), a
+        inc     hl
+        ld      a, (BOX_W)
+        sub     2
+        ld      b, a
+        ld      a, (DB_M)
+DBX_MID:
+        ld      (hl), a
+        inc     hl
+        djnz    DBX_MID
+        ld      a, (DB_R)
+        ld      (hl), a
+        ld      a, (DB_Y)
+        ld      hl, DB_BOT
+        cp      (hl)
+        inc     a
+        jp      c, DBX_LINE             ; (C from the cp: inc keeps it)
+        ld      a, $ff                  ; the text: black on white
+        ld      (TEXT_INVERSE), a
+        ld      ix, LINES
+        ld      a, (WIN_R0)
+        add     a, 2
+        add     a, a
+        add     a, a                    ; first text line
+        ld      b, a
+        ld      a, (LINE_COUNT)
+        ld      c, a
+DBX_TEXT:
+        push    bc
+        ld      a, (BOX_C0)
+        inc     a
+        ld      c, a
+        ld      a, b
+        call    LINE_ADDR
+        ld      l, (ix + 0)
+        ld      h, (ix + 1)
+        ld      b, (ix + 2)
+        call    PUT_TEXT
+        pop     bc
+        ld      a, b
+        add     a, 8
+        ld      b, a
+        inc     ix
+        inc     ix
+        inc     ix
+        dec     c
+        jr      nz, DBX_TEXT
+        xor     a
+        ld      (TEXT_INVERSE), a
+        VID_OUT
+        ret
+
+DB_TOP          db      0
+DB_BOT          db      0
+DB_Y            db      0
+DB_L            db      0
+DB_M            db      0
+DB_R            db      0
+
+        ; B characters from HL at video address DE (glyph by glyph).
+        ; Destroys: A, B, DE, HL
+PUT_TEXT:
+        ld      a, b
+        or      a
+        ret     z
+PT_CHAR:
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        push    de
+        push    bc
+        call    PUT_GLYPH
+        pop     bc
+        pop     de
+        pop     hl
+        inc     de
+        djnz    PT_CHAR
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Waits for a key (released first, so the key that led here does not
+        ; count), or v21 half seconds; then v21 := 0
+PRINT_WAIT:
+        ld      a, (VARS + V_WINDOW_TIMER)  ; frames: v21 * 25
+        ld      l, a
+        ld      h, 0
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, de                  ; * 3
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 24
+        add     hl, de                  ; * 25
+        ld      (PW_LEFT), hl
+PW_RELEASE:
+        call    PW_TICK
+        ret     z
+        call    KEY_ANY
+        jr      nz, PW_RELEASE
+PW_PRESS:
+        call    PW_TICK
+        ret     z
+        call    KEY_ANY
+        jr      z, PW_PRESS
+PW_UP:
+        call    WAIT_FRAME
+        call    KEY_ANY
+        jr      nz, PW_UP
+        xor     a
+        ld      (VARS + V_WINDOW_TIMER), a
+        ret
+
+        ; One frame; Z when the time is up (never without a timer)
+PW_TICK:
+        call    WAIT_FRAME
+        ld      hl, (PW_LEFT)
+        ld      a, h
+        or      l
+        jr      z, PWT_NONE
+        dec     hl
+        ld      (PW_LEFT), hl
+        ld      a, h
+        or      l
+        ret     nz
+        ld      (VARS + V_WINDOW_TIMER), a
+        ret
+PWT_NONE:
+        inc     a                       ; NZ
+        ret
+
+PW_LEFT         dw      0
+
+        ; NZ if any key is down. Destroys: A, BC
+KEY_ANY:
+        ld      bc, 10 << 8
+KA_ROW:
+        ld      a, c
+        out     (PORT_KBD_ROW), a
+        in      a, (PORT_KBD_READ)
+        inc     a
+        ret     nz
+        inc     c
+        djnz    KA_ROW
+        xor     a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; AGI text row A -> B = r0, C = r1 of its band over the play field.
+        ; Carry: the status row (0) or the input row (22): no band
+TEXT_ROW_BAND:
+        or      a
+        scf
+        ret     z
+        cp      22
+        jr      c, TRB_PLAY
+        scf
+        ret     z
+        sub     3                       ; 23, 24 -> 20, 21 (over the play field)
+        cp      22
+        jr      c, TRB_PLAY
+        ld      a, 21
+TRB_PLAY:
+        add     a, a
+        ld      b, a
+        add     a, 4
+        ld      c, a
+        or      a
+        ret
+
+        ; display(row, col, m), display.v: the text at AGI row and column
+A_DISPLAY:
+        pop     hl
+        ARG
+        ld      b, a
+        ARG
+        ld      c, a
+        ARG
+        push    hl
+        jr      DISPLAY_MSG
+A_DISPLAY_V:
+        pop     hl
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+        ld      c, a
+        ARG_VAR
+        push    hl
+DISPLAY_MSG:
+        push    bc
+        call    MSG_TEXT
+        pop     bc
+        ret     c
+        ld      a, c
+        ld      (DM_COL0), a
+DM_LOOP:
+        ld      a, (hl)
+        or      a
+        ret     z
+        inc     hl
+        cp      10
+        jr      z, DM_NEWLINE
+        ld      d, a
+        ld      a, c
+        cp      40
+        jr      c, DM_PUT
+        inc     b                       ; past column 39: the next row
+        ld      c, 0
+DM_PUT:
+        ld      a, d
+        push    hl
+        push    bc
+        call    DISPLAY_CHAR
+        pop     bc
+        pop     hl
+        inc     c
+        jr      DM_LOOP
+DM_NEWLINE:
+        inc     b
+        ld      a, (DM_COL0)
+        ld      c, a
+        jr      DM_LOOP
+
+DM_COL0         db      0
+
+        ; A = character at AGI row B, column C (its band opened first).
+        ; Destroys: A, BC, DE, HL
+DISPLAY_CHAR:
+        ld      (DC_CHAR), a
+        ld      a, b
+        cp      25
+        ret     nc
+        ld      a, c
+        add     a, TEXT_COL0
+        ld      (DC_COL), a
+        ld      a, b
+        or      a
+        ld      b, STATUS_LINE
+        jr      z, DC_DRAW
+        cp      22
+        ld      b, PROMPT_LINE
+        jr      z, DC_DRAW
+        call    DISPLAY_BAND
+DC_DRAW:
+        VID_IN
+        ld      a, (DC_COL)
+        ld      c, a
+        ld      a, b
+        call    LINE_ADDR
+        ld      a, (DC_CHAR)
+        call    PUT_GLYPH
+        VID_OUT
+        ret
+
+DC_CHAR         db      0
+DC_COL          db      0
+
+        ; A = AGI row over the play field: display's band for it open.
+        ; Output: B = the first line of its glyphs. Destroys: A, C, DE, HL
+DISPLAY_BAND:
+        ld      e, a
+        ld      d, 0
+        ld      hl, DISP_BAND
+        add     hl, de
+        push    hl
+        call    TEXT_ROW_BAND
+        pop     hl
+        ld      a, (hl)
+        or      a
+        jr      nz, DBD_OPEN
+        ld      (hl), 1
+        push    bc
+        ld      a, (TEXT_FG)
+        ld      d, a
+        call    BAND_OPEN
+        pop     bc
+DBD_OPEN:
+        ld      a, b
+        inc     a
+        add     a, a
+        add     a, a
+        ld      b, a
+        ret
+
+        ; Closes display's band of AGI row A (if open). Destroys: A, BC, DE, HL
+DISPLAY_UNBAND:
+        ld      e, a
+        ld      d, 0
+        ld      hl, DISP_BAND
+        add     hl, de
+        ld      b, a
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      (hl), 0
+        ld      a, b
+        call    TEXT_ROW_BAND
+        ret     c
+        jp      BAND_CLOSE
+
+        ;---------------------------------------------------------------------
+        ; clear.lines(top, bottom, colour): the status or input row blanked,
+        ; display's bands of the others closed (the picture comes back)
+A_CLEAR_LINES:
+        pop     hl
+        ARG
+        ld      b, a
+        ARG
+        ld      c, a
+        ARG                             ; (colour: SQ1 always clears to black)
+        push    hl
+        ld      a, b
+CLR_ROW:
+        push    af
+        push    bc
+        call    CLEAR_ROW
+        pop     bc
+        pop     af
+        cp      c
+        ret     nc
+        inc     a
+        jr      CLR_ROW
+
+        ; AGI row A. Destroys: A, BC, DE, HL
+CLEAR_ROW:
+        or      a
+        ld      b, STATUS_LINE
+        jr      z, CR_BLANK
+        cp      22
+        ld      b, PROMPT_LINE
+        jr      z, CR_BLANK
+        cp      25
+        ret     nc
+        jr      DISPLAY_UNBAND
+CR_BLANK:
+        VID_IN
+        ld      a, b
+        ld      b, 8
+        ld      c, 0
+        call    FILL_LINES
+        VID_OUT
+        ret
+
+        ; The play field's display bands and the popup go (show.pic, new.room).
+        ; Rows 23 and 24 stay: they are below the play field in AGI.
+WIN_PLAY_CLEAR:
+        call    WIN_CLOSE
+        ld      a, 1
+WPC_ROW:
+        push    af
+        call    DISPLAY_UNBAND
+        pop     af
+        inc     a
+        cp      22
+        jr      c, WPC_ROW
+        ret
+
+        ; set.text.attribute(fg, bg): the ink of display's bands
+A_SET_TEXT_ATTRIBUTE:
+        pop     hl
+        ARG
+        ld      b, a
+        ARG
+        push    hl
+        ld      a, b
+        ld      b, PAL_GREEN
+        cp      2
+        jr      z, STA_SET
+        ld      b, PAL_CYAN
+        cp      3
+        jr      z, STA_SET
+        ld      b, PAL_WHITE
+STA_SET:
+        ld      a, b
+        ld      (TEXT_FG), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Status line: "Score:v3 of v7" and "Sound:on/off" (flag 9), drawn
+        ; again when one of them changes (STATUS_UPDATE, every cycle)
+A_STATUS_LINE_ON:
+        ld      a, 1
+        ld      (STATUS_ON), a
+        ld      a, $ff
+        ld      (STATUS_SHOWN), a
+        jr      STATUS_UPDATE
+A_STATUS_LINE_OFF:
+        xor     a
+        ld      (STATUS_ON), a
+        ld      a, STATUS_LINE
+        jr      CLEAR_ROW
+
+STATUS_UPDATE:
+        ld      a, (STATUS_ON)
+        or      a
+        ret     z
+        ld      a, F_SOUND_ON
+        call    FLAG_TEST
+        ld      c, 0
+        jr      z, STU_SOUND
+        inc     c
+STU_SOUND:
+        ld      hl, STATUS_SHOWN
+        ld      a, (VARS + V_SCORE)
+        cp      (hl)
+        jr      nz, STU_DRAW
+        inc     hl
+        ld      a, (VARS + V_MAX_SCORE)
+        cp      (hl)
+        jr      nz, STU_DRAW
+        inc     hl
+        ld      a, c
+        cp      (hl)
+        ret     z
+STU_DRAW:
+        ld      hl, STATUS_SHOWN
+        ld      a, (VARS + V_SCORE)
+        ld      (hl), a
+        inc     hl
+        ld      a, (VARS + V_MAX_SCORE)
+        ld      (hl), a
+        inc     hl
+        ld      (hl), c
+        ld      de, STAT_BUF
+        ld      hl, ST_SCORE
+        call    COPY_STR
+        ld      a, (VARS + V_SCORE)
+        call    PUT_DECIMAL
+        ld      hl, ST_OF
+        call    COPY_STR
+        ld      a, (VARS + V_MAX_SCORE)
+        call    PUT_DECIMAL
+        xor     a
+        ld      (de), a
+        VID_IN
+        ld      a, STATUS_LINE
+        ld      b, 8
+        ld      c, $ff
+        call    FILL_LINES
+        ld      a, $ff
+        ld      (TEXT_INVERSE), a
+        ld      hl, STAT_BUF
+        ld      a, STATUS_LINE
+        ld      c, TEXT_COL0 + 1
+        call    PRINT_AT
+        ld      hl, ST_SOUND_ON
+        ld      a, (STATUS_SHOWN + 2)
+        or      a
+        jr      nz, STU_ON
+        ld      hl, ST_SOUND_OFF
+STU_ON:
+        ld      a, STATUS_LINE
+        ld      c, TEXT_COL0 + 30
+        call    PRINT_AT
+        xor     a
+        ld      (TEXT_INVERSE), a
+        VID_OUT
+        ret
+
+        ; Copies the 0-terminated HL to DE (without the 0). Destroys: A
+COPY_STR:
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      (de), a
+        inc     hl
+        inc     de
+        jr      COPY_STR
+
+ST_SCORE       db      "Score:", 0
+ST_OF          db      " of ", 0
+ST_SOUND_ON    db      "Sound:on", 0
+ST_SOUND_OFF   db      "Sound:off", 0
+
+        ;---------------------------------------------------------------------
+        ; SPRITE_BLIT's rectangle (D_Y0..D_Y1) in the runs of lines that no
+        ; band hides (BAND_COUNT > 0). Video RAM paged in. Destroys: all
+BLIT_CLIPPED:
+        ld      a, (D_Y1)
+        ld      (BCL_END), a
+        ld      a, (D_Y0)
+BCL_SKIP:
+        ld      b, a                    ; B = line
+        ld      a, (BCL_END)
+        cp      b
+        ret     c
+        ld      a, b
+        call    LINE_HIDDEN
+        jr      z, BCL_RUN
+        ld      a, b
+        or      3
+        inc     a                       ; the next row's first line
+        jr      BCL_SKIP
+BCL_RUN:
+        ld      a, b
+        or      3                       ; the end of this row
+BCL_EXTEND:
+        ld      c, a
+        ld      a, (BCL_END)
+        cp      c
+        jr      c, BCL_CUT
+        jr      z, BCL_CUT
+        ld      a, c
+        inc     a
+        push    bc
+        call    LINE_HIDDEN
+        pop     bc
+        jr      nz, BCL_DO
+        ld      a, c
+        add     a, 4
+        jr      BCL_EXTEND
+BCL_CUT:
+        ld      a, (BCL_END)
+        ld      c, a
+BCL_DO:
+        ld      a, b
+        ld      (D_Y0), a
+        ld      a, c
+        ld      (D_Y1), a
+        push    bc
+        call    SB_RECT
+        pop     bc
+        ld      a, c
+        inc     a
+        jr      BCL_SKIP
+
+BCL_END         db      0
+
+        ; NZ if play line A is hidden by a band. Destroys: A, HL
+LINE_HIDDEN:
+        rrca
+        rrca
+        and     $3f
+        add     a, ROW_PLAY0
+        push    de
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        pop     de
+        ld      a, (hl)
+        or      a
+        ret

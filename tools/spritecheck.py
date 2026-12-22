@@ -4,10 +4,12 @@ the play field from the TVC.
 
     python tools/spritecheck.py play.bin objects.bin PICTURE [tvcagi.sym]
     python tools/spritecheck.py --game play.bin objects.bin PICTURE
+    python tools/spritecheck.py --game --hide rows.bin play.bin objects.bin PICTURE
 
 --game: the game's objects (64 bytes, the AGI view number at offset 32;
 hidden objects, OF_HIDE, and objects without a loop, O_LOOPP = 0, are
-not drawn).
+not drawn). --hide: ROW_HIDEC (48 bytes, one a CRTC row): the play lines
+of rows a text band hides are not compared.
 
 play.bin: 168 * 64 bytes from VRAM line 12; objects.bin: OBJ_TABLE (32 bytes
 an object, the layout of engine/sprite.a80); PICTURE: AGI picture number;
@@ -31,6 +33,11 @@ def priority_of_y(y):
 
 def main():
     global OBJ_SIZE
+    hide = bytes(48)
+    if '--hide' in sys.argv:
+        i = sys.argv.index('--hide')
+        hide = open(sys.argv[i + 1], 'rb').read()
+        del sys.argv[i:i + 2]
     game_mode = '--game' in sys.argv
     if game_mode:
         sys.argv.remove('--game')
@@ -88,7 +95,11 @@ def main():
                 if 0 <= sx < 128:
                     screen[line][sx] = 7 if col == 8 else agiread.ega_to_tvc(col)
     bad = 0
+    hidden = 0
     for line in range(168):
+        if hide[3 + line // 4]:
+            hidden += 1
+            continue
         for b in range(64):
             want = pic2tvc.tvc_byte(screen[line][2 * b], screen[line][2 * b + 1])
             got = play[line * 64 + b]
@@ -96,7 +107,7 @@ def main():
                 if bad < 20:
                     print('line %3d byte %2d: want %02x got %02x' % (line, b, want, got))
                 bad += 1
-    print('%d bytes differ' % bad)
+    print('%d bytes differ' % bad + (' (%d lines under text bands not compared)' % hidden if hidden else ''))
     sys.exit(1 if bad else 0)
 
 

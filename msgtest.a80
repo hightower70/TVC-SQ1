@@ -1,0 +1,52 @@
+        ;*********************************************************************
+        ; Test build (-DMSG_TEST, tests only): every message number 1..255 of
+        ; logic 0 (video RAM table) and logic 104 (static table), formatted,
+        ; one after another from $8000 (U2): the text and a 0, or 1, 0 for a
+        ; message that does not exist. Then it stops (MT_DONE).
+        ;*********************************************************************
+MT_OUT          dw      0
+MT_TABLE        dw      0
+MT_N            db      0
+
+MSG_TEST_RUN:
+        ld      hl, $8000
+        ld      (MT_OUT), hl
+        ld      hl, LOGIC_000_MSGS
+        call    MT_LOGIC
+        ld      hl, LOGIC_104_MSGS
+        call    MT_LOGIC
+MT_DONE:
+        jr      MT_DONE
+
+MT_LOGIC:
+        ld      (MT_TABLE), hl
+        ld      a, 1
+        ld      (MT_N), a
+MT_LOOP:
+        ld      hl, (MT_TABLE)
+        ld      a, (MT_N)
+        call    MSG_TEXT_IN
+        ld      de, (MT_OUT)
+        jr      c, MT_NONE
+        ld      a, b
+        or      c
+        jr      z, MT_ZERO
+        ldir
+MT_ZERO:
+        xor     a
+        ld      (de), a
+        inc     de
+        jr      MT_NEXT
+MT_NONE:
+        ld      a, 1
+        ld      (de), a
+        inc     de
+        xor     a
+        ld      (de), a
+        inc     de
+MT_NEXT:
+        ld      (MT_OUT), de
+        ld      hl, MT_N
+        inc     (hl)
+        jr      nz, MT_LOOP
+        ret

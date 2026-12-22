@@ -1,0 +1,410 @@
+        ;*********************************************************************
+        ; Messages: BPE-packed (tools/msgpack.py), decoded into TEXT_BUF with
+        ; AGI's escapes expanded:
+        ;   %v<n>   variable n in decimal (a "|<width>" after it is skipped)
+        ;   %s<n>   string n
+        ;   %w<n>   word n of the player's last input (1-based)
+        ;   %m<n>   message n of the same logic (nests up to MSG_DEPTH)
+        ;
+        ; A message table: db count, dw per message (0: none), the messages
+        ; (0-terminated). Its address is the running logic's CUR_MSGS. A
+        ; table at an address below $1000 is in the free video RAM (logic
+        ; 0's, put there at start): the address is an offset from VMSG_ADDR,
+        ; and its bytes are read with the video RAM paged in for each byte.
+        ;
+        ; Codes 128..255 stand for two codes (BPE_TABLE, 256-aligned); a pair
+        ; is expanded on the pending stack PSTACK, so characters come one at
+        ; a time (NEXT_CHAR) and a nested %m simply continues on top of it.
+        ;*********************************************************************
+
+VMSG_ADDR       equ     VIDEOMEM + $3000        ; lines 192-255 of the video RAM
+TEXT_BUF        equ     $fc00                   ; U3: the message as text (0-terminated)
+TEXT_BUF_END    equ     $fe00
+PSTACK          equ     $ff80                   ; U3: pending codes (one 256-byte page)
+MSG_DEPTH       equ     4
+STRING_LEN      equ     40
+STRING_COUNT    equ     5                       ; SQ1 uses s0..s4
+
+STRINGS         ds      STRING_COUNT * STRING_LEN
+MSG_VRAM        db      0                       ; the stream is in the video RAM
+PS_PTR          dw      PSTACK                  ; first free byte of PSTACK
+PS_BASE         db      low(PSTACK)             ; where the running message's codes start
+UNGET           db      $ff                     ; a character read back ($ff: none)
+FMT_DEPTH       db      0
+
+        ;---------------------------------------------------------------------
+        ; A = message number of the running logic -> TEXT_BUF.
+        ; Output: HL = TEXT_BUF, BC = length; carry if there is no such message.
+        ; Destroys: A, DE
+MSG_TEXT:
+        ld      hl, (CUR_MSGS)
+        ; HL = a message table
+MSG_TEXT_IN:
+        ld      (FMT_TABLE), hl
+        call    MSG_FIND
+        ret     c
+        ld      de, PSTACK
+        ld      (PS_PTR), de
+        ld      a, e
+        ld      (PS_BASE), a
+        ld      a, $ff
+        ld      (UNGET), a
+        xor     a
+        ld      (FMT_DEPTH), a
+        ld      de, TEXT_BUF
+FMT_LOOP:
+        call    FMT_CHAR
+        or      a
+        jr      z, FMT_END
+        cp      "%"
+        jr      z, FMT_ESC
+FMT_PUT:
+        call    PUT_OUT
+        jp      FMT_LOOP
+FMT_END:
+        ld      a, (FMT_DEPTH)          ; the end of a nested %m: back to the outer one
+        or      a
+        jr      z, FMT_DONE
+        dec     a
+        ld      (FMT_DEPTH), a
+        pop     hl
+        pop     af
+        ld      (MSG_VRAM), a
+        pop     bc
+        ld      a, c
+        ld      (PS_BASE), a
+        ld      a, b
+        ld      (UNGET), a
+        jp      FMT_LOOP
+FMT_DONE:
+        xor     a
+        ld      (de), a
+        ld      hl, -TEXT_BUF
+        add     hl, de
+        ld      b, h
+        ld      c, l
+        ld      hl, TEXT_BUF
+        or      a
+        ret
+
+FMT_ESC:
+        call    FMT_CHAR
+        ld      (FMT_TYPE), a
+        call    FMT_NUMBER              ; B = n
+        ld      a, (FMT_TYPE)
+        cp      "v"
+        jr      z, FMT_VAR
+        cp      "s"
+        jr      z, FMT_STRING
+        cp      "w"
+        jr      z, FMT_WORD
+        cp      "m"
+        jr      z, FMT_MSG
+        ld      a, "%"                  ; not an escape: as it is
+        call    PUT_OUT
+        ld      a, (FMT_TYPE)
+        jr      FMT_PUT
+
+FMT_VAR:
+        ld      a, b
+        ld      (FMT_VARN), a
+        xor     a
+        ld      (FMT_WIDTH), a
+        call    FMT_CHAR                ; "|width": zeros in front up to it
+        cp      "|"
+        jr      nz, FV_NO_WIDTH
+        call    FMT_NUMBER
+        ld      (FMT_WIDTH), a
+        jr      FV_PRINT
+FV_NO_WIDTH:
+        ld      (UNGET), a
+FV_PRINT:
+        push    hl                      ; (HL: the stream)
+        ld      a, (FMT_VARN)
+        ld      l, a
+        ld      h, high(VARS)
+        ld      a, (hl)
+        pop     hl
+        push    af
+        ld      c, 1                    ; its digits
+        cp      10
+        jr      c, FV_PAD
+        inc     c
+        cp      100
+        jr      c, FV_PAD
+        inc     c
+FV_PAD:
+        ld      a, (FMT_WIDTH)
+        sub     c
+        jr      c, FV_NUMBER
+        jr      z, FV_NUMBER
+        ld      b, a
+FV_ZERO:
+        ld      a, "0"
+        call    PUT_OUT
+        djnz    FV_ZERO
+FV_NUMBER:
+        pop     af
+        call    PUT_DECIMAL
+        jp      FMT_LOOP
+
+FMT_STRING:
+        ld      a, b
+        cp      STRING_COUNT
+        jp      nc, FMT_LOOP
+        push    hl
+        call    STRING_ADDR
+        ld      b, STRING_LEN
+        jr      FMT_COPY
+
+FMT_WORD:
+        push    hl
+        ld      a, b
+        call    INPUT_WORD              ; HL = the word as typed, 0-terminated (or carry)
+        ld      b, 0                    ; (up to 256 characters)
+        jr      nc, FMT_COPY
+        pop     hl
+        jp      FMT_LOOP
+FMT_COPY:                               ; HL = text, B = most characters; the stream on the stack
+        ld      a, (hl)
+        or      a
+        jr      z, FC_END
+        call    PUT_OUT
+        inc     hl
+        djnz    FMT_COPY
+FC_END:
+        pop     hl
+        jp      FMT_LOOP
+
+FMT_MSG:
+        ld      a, (FMT_DEPTH)
+        cp      MSG_DEPTH
+        jp      nc, FMT_LOOP
+        inc     a
+        ld      (FMT_DEPTH), a
+        ld      a, (UNGET)              ; the outer message's state (FMT_END takes it back)
+        ld      b, a
+        ld      a, (PS_BASE)
+        ld      c, a
+        push    bc                      ; B = UNGET, C = PS_BASE
+        ld      a, (MSG_VRAM)
+        push    af
+        push    hl
+        ld      a, (PS_PTR)             ; the nested one's codes go on top
+        ld      (PS_BASE), a
+        ld      a, $ff
+        ld      (UNGET), a
+        ld      hl, (FMT_TABLE)
+        ld      a, (FMT_N)
+        call    MSG_FIND
+        jp      nc, FMT_LOOP
+        jp      FMT_END                 ; no such message: back at once
+
+        ;---------------------------------------------------------------------
+        ; HL = table, A = message number -> HL = its stream, MSG_VRAM set.
+        ; Carry: no such message. Destroys: A, BC
+MSG_FIND:
+        ld      c, a
+        xor     a
+        ld      (MSG_VRAM), a
+        ld      a, h
+        cp      $10
+        jr      nc, MF_RAM
+        add     a, high(VMSG_ADDR)
+        ld      h, a
+        ld      a, 1
+        ld      (MSG_VRAM), a
+MF_RAM:
+        ld      a, c
+        or      a
+        scf
+        ret     z
+        call    GET_BYTE                ; count
+        cp      c
+        ret     c
+        ld      b, 0
+        dec     c
+        sla     c
+        rl      b
+        add     hl, bc
+        call    GET_BYTE
+        ld      c, a
+        call    GET_BYTE
+        ld      b, a
+        or      c
+        scf
+        ret     z
+        ld      h, b
+        ld      l, c
+        ld      a, (MSG_VRAM)
+        or      a
+        ret     z
+        ld      a, h
+        add     a, high(VMSG_ADDR)
+        ld      h, a
+        or      a
+        ret
+
+        ; A = (HL), HL += 1: from the video RAM if MSG_VRAM. Keeps BC, DE
+GET_BYTE:
+        ld      a, (MSG_VRAM)
+        or      a
+        jr      nz, GB_VRAM
+        ld      a, (hl)
+        inc     hl
+        ret
+GB_VRAM:
+        push    bc
+        ld      bc, P_U0_U1_VID_U3 << 8 | PORT_PAGE
+        out     (c), b
+        ld      a, (hl)
+        ld      b, P_U0_U1_U2_U3
+        out     (c), b
+        pop     bc
+        inc     hl
+        ret
+
+        ;---------------------------------------------------------------------
+        ; The next character (0: the end of the running message), with UNGET.
+        ; HL = stream. Keeps DE. Destroys: BC
+FMT_CHAR:
+        ld      a, (UNGET)
+        cp      $ff
+        jr      z, NEXT_CHAR
+        ld      c, a
+        ld      a, $ff
+        ld      (UNGET), a
+        ld      a, c
+        ret
+NEXT_CHAR:
+        push    de
+        ld      de, (PS_PTR)
+        ld      a, (PS_BASE)
+        cp      e
+        jr      z, NC_STREAM
+        dec     e
+        ld      a, (de)
+        jr      NC_EXPAND
+NC_STREAM:
+        call    GET_BYTE
+NC_EXPAND:
+        cp      128
+        jr      c, NC_DONE
+        add     a, a                    ; (code - 128) * 2
+        ld      c, a
+        ld      b, high(BPE_TABLE)
+        inc     c
+        ld      a, (bc)                 ; second: later
+        ld      (de), a
+        inc     e
+        dec     c
+        ld      a, (bc)                 ; first: now
+        jr      NC_EXPAND
+NC_DONE:
+        ld      (PS_PTR), de
+        pop     de
+        ret
+
+        ; Decimal digits -> B (and FMT_N); the character after them is read
+        ; back. (FMT_CHAR destroys BC: the number is kept in FMT_N.)
+        ; Destroys: A, C
+FMT_NUMBER:
+        xor     a
+        ld      (FMT_N), a
+FN_LOOP:
+        call    FMT_CHAR
+        sub     "0"
+        cp      10
+        jr      nc, FN_END
+        ld      c, a
+        ld      a, (FMT_N)
+        ld      b, a
+        add     a, a
+        add     a, a
+        add     a, b
+        add     a, a                    ; * 10
+        add     a, c
+        ld      (FMT_N), a
+        jr      FN_LOOP
+FN_END:
+        add     a, "0"
+        ld      (UNGET), a
+        ld      a, (FMT_N)
+        ld      b, a
+        ret
+
+        ; A -> TEXT_BUF at DE (DE += 1), unless the buffer is full
+PUT_OUT:
+        push    hl
+        ld      hl, -(TEXT_BUF_END - 1)
+        add     hl, de
+        pop     hl
+        ret     c
+        ld      (de), a
+        inc     de
+        ret
+
+        ; A -> decimal at DE (no leading zeros). Destroys: A, BC
+PUT_DECIMAL:
+        ld      c, 0                    ; a digit was written
+        ld      b, 100
+        call    PD_DIGIT
+        ld      b, 10
+        call    PD_DIGIT
+        add     a, "0"
+        jr      PUT_OUT
+PD_DIGIT:
+        push    af
+        ld      a, 0
+        ld      (PD_COUNT), a
+        pop     af
+PD_SUB:
+        cp      b
+        jr      c, PD_PUT
+        sub     b
+        push    af
+        ld      a, (PD_COUNT)
+        inc     a
+        ld      (PD_COUNT), a
+        pop     af
+        jr      PD_SUB
+PD_PUT:
+        push    af
+        ld      a, (PD_COUNT)
+        or      c
+        jr      z, PD_SKIP
+        ld      c, 1
+        ld      a, (PD_COUNT)
+        add     a, "0"
+        call    PUT_OUT
+PD_SKIP:
+        pop     af
+        ret
+
+        ; A = string number (< STRING_COUNT) -> HL. Destroys: A, BC
+STRING_ADDR:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 8
+        ld      b, h
+        ld      c, l
+        add     hl, hl
+        add     hl, hl                  ; * 32
+        add     hl, bc                  ; * 40
+        ld      bc, STRINGS
+        add     hl, bc
+        ret
+
+        ; The player's input is not parsed yet (step 4): no words
+INPUT_WORD:
+        scf
+        ret
+
+FMT_TABLE       dw      0               ; the table of the outermost message
+FMT_TYPE        db      0
+FMT_N           db      0
+FMT_VARN        db      0
+FMT_WIDTH       db      0
+PD_COUNT        db      0

@@ -239,18 +239,10 @@ A_CALL_V:
         push    hl
         ; A = logic: run it (resident, or in the room unit), then back
 CALL_LOGIC:
-        ld      l, a
-        ld      h, 0
-        add     hl, hl
-        ld      de, LOGIC_TABLE
-        add     hl, de
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
         ld      b, a
-        ld      a, d
-        or      e
-        jr      nz, CL_RUN
+        ld      hl, LOGIC_TABLE
+        call    LIST_FIND
+        jr      c, CL_RUN
         ld      a, b
         push    af
         ld      e, RH_LOGICS

@@ -604,7 +604,11 @@ LG_NEW:
         ld      (LG_PACK), bc
         ld      c, (hl)
         inc     hl
-        ld      b, (hl)
+        ld      a, (hl)
+        and     $80                     ; bit 15: a mirrored loop
+        ld      (LG_MIRROR), a
+        xor     (hl)
+        ld      b, a
         ld      (LG_SIZE), bc
         call    LG_ROOM
         jr      c, LG_PUT
@@ -650,6 +654,12 @@ LG_FIX:
         inc     hl
         djnz    LG_FIX
         ld      hl, (LG_BASE)
+        ld      a, (LG_MIRROR)
+        or      a
+        ret     z
+        push    hl
+        call    LOOP_FLIP
+        pop     hl
         ret
 LG_ROOM:                                ; carry: the loop fits
         ld      hl, (HEAP_PTR)
@@ -665,10 +675,111 @@ LG_ROOM:                                ; carry: the loop fits
         ret
 
 LG_VIEW         dw      0
+LG_MIRROR       db      0
 LG_LOOP         db      0
 LG_PACK         dw      0
 LG_SIZE         dw      0
 LG_BASE         dw      0
+
+        ; HL = an unpacked loop (db cels, dw cel addresses): every cel
+        ; mirrored (AGI's mirrored loops share the packed data of their
+        ; source loop). Destroys: A, BC, DE, HL
+LOOP_FLIP:
+        ld      b, (hl)
+        inc     hl
+LF_CEL:
+        push    bc
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    hl
+        ex      de, hl
+        call    CEL_FLIP
+        pop     hl
+        pop     bc
+        djnz    LF_CEL
+        ret
+
+        ; HL = a byte cel (db w, h, flags, transparent byte, 0; rows for an
+        ; even x, (w + 1) / 2 bytes each, the left pixel in bits $AA):
+        ; mirrored in place. An odd width keeps its pad pixel on the right.
+CEL_FLIP:
+        ld      c, (hl)                 ; w
+        inc     hl
+        ld      b, (hl)                 ; h
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        ld      (CF_PAD), a             ; (the byte before CF_TMP)
+        inc     hl
+        inc     hl
+        ld      a, c
+        and     1
+        ld      (CF_ODD), a
+        ld      a, c
+        srl     a
+        adc     a, 0                    ; (w + 1) / 2
+        ld      (CF_NB), a
+CF_ROW:
+        push    bc
+        push    hl
+        ld      de, CF_TMP
+        ld      a, (CF_NB)
+        ld      c, a
+        ld      b, 0
+        ldir
+        pop     de                      ; DE = the row (written back)
+        push    hl                      ; the next row
+        ld      hl, CF_TMP - 1          ; HL = its last byte
+        ld      a, (CF_NB)
+        ld      b, a
+        add     a, l
+        ld      l, a
+        jr      nc, CF_LAST
+        inc     h
+CF_LAST:
+        ld      a, (CF_ODD)
+        or      a
+        jr      nz, CF_ODD_ROW
+CF_EVEN_ROW:                            ; byte order reversed, the 2 pixels swapped
+        ld      c, (hl)
+        dec     hl
+        ld      a, c
+        rrca
+        and     $55
+        ld      (de), a
+        ld      a, c
+        add     a, a
+        and     $aa
+        ex      de, hl
+        or      (hl)
+        ld      (hl), a
+        ex      de, hl
+        inc     de
+        djnz    CF_EVEN_ROW
+        jr      CF_NEXT
+CF_ODD_ROW:                             ; left pixel stays left, right from the byte before
+        ld      a, (hl)
+        and     $aa
+        ld      c, a
+        dec     hl
+        ld      a, (hl)
+        and     $55
+        or      c
+        ld      (de), a
+        inc     de
+        djnz    CF_ODD_ROW
+CF_NEXT:
+        pop     hl
+        pop     bc
+        djnz    CF_ROW
+        ret
+
+CF_ODD          db      0
+CF_NB           db      0
+CF_PAD          db      0
+CF_TMP          ds      80              ; one row (cels are up to 160 pixels)
 
         ; Empties the heap: every object loses its loop and odd-x cel and
         ; is drawn again. Keeps IX
@@ -1685,11 +1796,19 @@ DP_FOUND:
 
         ; show.pic: the compose buffer onto the screen
 A_SHOW_PIC:
+        call    WIN_PLAY_CLEAR          ; the popup and display's text go
         VID_IN
+        ld      a, (BAND_COUNT)
+        or      a
+        jr      z, SP_ALL
+        call    SHOW_VISIBLE            ; (rows 23, 24 keep their bands)
+        jr      SP_DONE
+SP_ALL:
         ld      hl, COMPOSE
         ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
         ld      bc, PLAY_HEIGHT * SCREEN_WIDTH
         ldir
+SP_DONE:
         VID_OUT
         xor     a
         ld      (BLIT_COUNT), a

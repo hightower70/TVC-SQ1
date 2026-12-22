@@ -48,6 +48,8 @@ BLIT_STACK      equ     1
         include "engine/cycle.a80"
         include "engine/object.a80"
         include "engine/loader.a80"
+        include "engine/message.a80"
+        include "engine/window.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64
@@ -74,24 +76,48 @@ START:
         ldir
         call    CRTC_INIT
         call    IRQ_INIT
-        call    DRAW_STATUS
+        ; (the status line comes with status.line.on)
         call    DRAW_PROMPT
         VID_OUT
         ei
+        VID_IN                          ; logic 0's messages into the free video RAM
+        ld      hl, VMSG_IMAGE
+        ld      de, VMSG_ADDR
+        ld      bc, VMSG_SIZE
+        ldir
+        VID_OUT
+        ifdef   MSG_TEST
+        jp      MSG_TEST_RUN
+        endif
         jp      AGI_START               ; room 0: logic 0's new.room loads the first unit
 
         include "font.a80"
+        ifdef   MSG_TEST
+        include "msgtest.a80"
+        endif
+        ifdef   WIN_TEST
+        include "wintest.a80"
+        endif
         include "build/viewtables.a80"
         include "logic/logics.a80"
         include "logic/stubs.a80"
 
         align   256
+        include "logic/msgtable.a80"    ; BPE_TABLE: 256 bytes, so VARS stays aligned
 VARS            ds      256
 FLAGS           ds      32
                 ds      64              ; the operating system's calls (ROOM_LOAD):
 LOAD_STACK_TOP:                         ; below U3, which the ROM pages out
 
 PROGRAM_END:
+        ; Logic 0's message table: loaded here, copied to the video RAM at
+        ; start (its labels are offsets there), then this is transient
+VMSG_IMAGE:
+        disp    0
+        include "logic/vmsgs.a80"
+VMSG_SIZE       equ     $
+        ent
+        assert  VMSG_SIZE <= $1000
         assert  PROGRAM_END <= VIDEOMEM
         outend
 

@@ -4,7 +4,8 @@ Status (2026-12-22): **milestones 1 and 2 done** (screen with raster splits,
 SQ1 pictures, 8×8 text; sprites with priority, control lines and the stack
 copy, optimised 1.85×; see §14); milestone 3 steps 1–7 done (logic
 compiler, AGI cycle and objects; packed views, see *Memory map*; room
-units loaded from files, rooms 1 ⇄ 2, see *Room units*). This document is the architecture and the tool
+units loaded from files, rooms 1 ⇄ 2, see *Room units*); milestone 4
+(text and parser) started. This document is the architecture and the tool
 chain for the port; the numbers in it were measured from the SQ1 files in
 `agi/sq1` (see *Sources*).
 
@@ -908,6 +909,95 @@ DOS calls, which is untested); `load.view.v`/`set.view.v` and pictures
 other than the room's own are not found by the call-tree scan; logic 0's
 other ego views (132, 163, 166, 169, 187) are only in a unit if a room
 logic loads them.
+
+### Milestone 4 — text and parser (started 2026-12-22)
+
+**Budget** (measured): all messages 100 KB raw. BPE with one 128-pair
+table over the whole game (256 bytes, resident) packs to 56% and keeps
+every message randomly accessible. Logic 0: 6.1 KB → 3.5 KB; the resident
+logics 0 and 92–104: 11.5 KB → 7.2 KB; room 1: 3.5 → 1.9 KB; room 2:
+0.8 KB; largest rooms (35, 53, 57) ~4 KB; median 1.1 KB. Longest message
+477 characters (13 over 255). Escapes: `%m` 69, `%s` 40, `%v` 44, `%w`
+12; `\n` 10 times. `WORDS.TOK` 4.8 KB: 738 words in 312 groups, 242 groups
+(647 words) used by `said`, so the whole list stays.
+
+**Placement** (decided 2026-12-22: all in RAM):
+- Logic 0's messages go into the 4 KB of free VRAM (lines 192–255). A
+  popup needs no save area: the compose buffer holds the play field, so
+  closing a box copies those lines back. A message table whose address is
+  below `$1000` is an offset into that VRAM area.
+- Room messages are in the room units, the word list (packed) is static.
+- Space is won back where needed: mirrored loops flipped while unpacking
+  instead of stored, and a short list instead of the 512-byte
+  `LOGIC_TABLE`.
+
+Steps:
+1. Messages: BPE packer, decoder into a static text buffer with the
+   escapes expanded, room messages in the units, logic 0's in VRAM — done.
+2. `print`/`print.v` popups: word wrap, the box in a 2-colour band (split
+   pair in the interrupt list), closed by a key or by the next cycle when
+   flag 15 asks for it (`close.window`); `display`, `clear.lines`, `status`
+   line (score, sound) updated — done.
+3. Keyboard: ASCII from the matrix scan, the input line (`accept.input`,
+   `prevent.input`, `cancel.line`, `echo.line`), Enter → the parser.
+4. Parser: packed word list, `parse` / `said` (`anyword` 1, `rol` 9999),
+   v9 unknown word, flags 2 and 4.
+5. Menus (`set.menu`, `set.menu.item`, `submit.menu`, `menu.input`) and
+   `set.key` controllers.
+6. Test in YATE: typing in room 1 and 2 (`look`), the popups, the status
+   line.
+
+**Messages (step 1).** `tools/msgpack.py` trains the pair table once
+(`gen/msgpairs.json`, deepest pair 4 levels). `logic2z80` packs every
+message and writes `BPE_TABLE` (`gen/logic/msgtable.a80`, just before
+`VARS`, so both stay 256-aligned). The tables of the logics in manifest
+`build.vram_messages` (logic 0) go to `gen/logic/vmsgs.a80`: assembled with
+`disp 0` after `PROGRAM_END` inside `agi.bin`, and copied at start to the
+video RAM at `$3000` (3.8 of its 4 KB), where the area is transient again.
+`engine/message.a80`: `MSG_TEXT` (A = message of the running logic) →
+`TEXT_BUF` (U3 `$FC00`, 512 bytes) with `%v` (width skipped), `%s`
+(`STRINGS`: s0–s4), `%w` (the parser, step 4) and `%m` (nested on the same
+pending stack, up to 4 deep). A video RAM byte is read with the page
+switched for that byte only. Test build `-MsgTest`
+(`msgtest.a80`): every message 1–255 of logics 0 and 104 formatted at
+start; all 7 094 bytes match Python's formatting of the original text.
+Cost: static +768 bytes (code, table, strings), room 1's unit +1.9 KB
+(loop heap now 6.4 KB), room 2's +0.8 KB.
+
+**Text on screen (step 2).** `engine/window.a80`. A text band is a run of
+CRTC rows (4 lines) in the 2-colour 512-pixel mode with one ink: its first
+row and the row after it are black guards, so the mode switches happen on
+black lines. Per row a text count, a hide count and an ink; overlapping
+bands merge. Every change rebuilds the whole split list into the free one
+of two buffers; the interrupt takes it at the frame wrap (`SPLIT_NEW`) and
+writes the first cursor from the 2-byte header before the list. Opening a
+band blanks its rows, then switches them, then draws; closing blanks,
+rebuilds, then copies the rows back from the compose buffer. The blit
+(`BLIT_CLIPPED`) and `show.pic` skip hidden rows, so objects go on moving
+under a box that stays.
+- `print`/`print.v`: wrapped to 50 columns (19 lines at most), centred,
+  white box with a frame, inverse text. Without flag 15 it waits v21 × ½ s
+  or for a key (released, pressed, released) and closes; v21 := 0.
+- `display`: AGI row t (1–21) is play row t (line 8t + 4); rows 23 and 24
+  (the game's hints) go onto rows 20 and 21; row 0 is the status band, row
+  22 the input band. `%v` with `|width` now pads with zeros (the clock).
+- `clear.lines`, `set.text.attribute` (2 green, 3 cyan, else white),
+  `status.line.on/off`: score and sound drawn again when they change.
+- Space: room 1's unit no longer fitted (loop heap below 2 × 2 524 bytes).
+  `LOGIC_TABLE` is a list now (`db n, dw address` for the resident
+  logics), and a mirrored loop stores no data of its own: its entry points
+  at the source loop's packed data with bit 15 of the size set, and
+  `LOOP_FLIP` mirrors every cel after unpacking (odd widths keep their pad
+  pixel on the right). Rooms 1 / 2 packed views 5 524 → 4 545 and 6 750 →
+  5 045 bytes; the loop heap is 6.0 KB in room 1, 8.2 KB in room 2.
+- Test build `-WinTest` (`wintest.a80`): at cycle 50 a staying popup
+  (logic 0's message 49) and the clock line at row 1 while ego walks west
+  (a flipped loop); at cycle 70 a popup closed by v21. The play field
+  outside the bands is pixel-exact against `spritecheck` (it skips the
+  hidden rows now, `--hide`) the whole time, and after the boxes close.
+- Not yet: `text.screen`/`graphics` (room 1's console and the help),
+  `display` text lost under a box that closes over it, the prompt redrawn
+  after `clear.lines` of row 22 (step 3).
 
 ## Sources
 

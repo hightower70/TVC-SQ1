@@ -1,0 +1,45 @@
+        ;*********************************************************************
+        ; Test build (-DWIN_TEST, tests only): at cycle 50 a popup with flag
+        ; 15 set (it stays while the game goes on: the blit must go around
+        ; it) and logic 0's clock line displayed at AGI row 1.
+        ;*********************************************************************
+WIN_TEST_STEP:
+        ld      hl, (CYCLE_COUNT)
+        ld      de, 70                  ; cycle 70: a popup that waits, closed by v21
+        or      a
+        sbc     hl, de
+        jr      z, WT_TIMED
+        ld      hl, (CYCLE_COUNT)
+        ld      de, 50
+        or      a
+        sbc     hl, de
+        ret     nz
+        ld      hl, (CUR_MSGS)
+        push    hl
+        ld      hl, LOGIC_000_MSGS
+        ld      (CUR_MSGS), hl
+        ld      a, F_PRINT_STAYS
+        call    FLAG_SET
+        ld      a, 49
+        call    PRINT_MSG
+        ld      b, 1
+        ld      c, 28
+        ld      a, 109
+        call    DISPLAY_MSG
+        pop     hl
+        ld      (CUR_MSGS), hl
+        ret
+WT_TIMED:
+        ld      hl, (CUR_MSGS)
+        push    hl
+        ld      hl, LOGIC_000_MSGS
+        ld      (CUR_MSGS), hl
+        ld      a, F_PRINT_STAYS
+        call    FLAG_RESET
+        ld      a, 2                    ; one second
+        ld      (VARS + V_WINDOW_TIMER), a
+        ld      a, 42
+        call    PRINT_MSG
+        pop     hl
+        ld      (CUR_MSGS), hl
+        ret

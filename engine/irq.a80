@@ -19,7 +19,10 @@
 FRAME_COUNT     db      0
 VOLUME_BITS     db      0               ; port $06 bits 2-5, kept on every mode write
 SPLIT_PTR       dw      SPLIT_LIST
+SPLIT_BASE      dw      SPLIT_LIST      ; the list in use (its first cursor in the 2 bytes before)
+SPLIT_NEW       dw      0               ; a list to take at the next wrap (0: none)
 
+        dw      SPLIT_TO_PLAY
 SPLIT_LIST:
         ; end of the status band: play field in 16 colours
         db      MODE_16, PAL_WHITE
@@ -100,7 +103,25 @@ IR_NOT_FRAME:
         ld      a, (hl)
         inc     a
         jr      nz, IR_STORE
-        ld      hl, SPLIT_LIST
+        ld      hl, (SPLIT_NEW)                 ; the bottom of the frame: a new list?
+        ld      a, h
+        or      l
+        jr      z, IR_SAME
+        ld      (SPLIT_BASE), hl
+        dec     hl                              ; its first cursor
+        ld      a, 14
+        out     (CRTC_ADDRESS), a
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        dec     hl
+        ld      a, 15
+        out     (CRTC_ADDRESS), a
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        ld      hl, 0
+        ld      (SPLIT_NEW), hl
+IR_SAME:
+        ld      hl, (SPLIT_BASE)
 IR_STORE:
         ld      (SPLIT_PTR), hl
         pop     hl

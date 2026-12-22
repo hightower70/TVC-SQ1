@@ -1771,6 +1771,26 @@ SB_LOOP:
         ld      bc, 4
         ldir
         push    hl
+        ifdef   GAME_OBJECTS
+        ld      a, (BAND_COUNT)                 ; text bands: around their rows
+        or      a
+        jr      z, SB_WHOLE
+        call    BLIT_CLIPPED
+        jr      SB_NEXT
+SB_WHOLE:
+        endif
+        call    SB_RECT
+SB_NEXT:
+        pop     hl
+        pop     af
+        dec     a
+        jr      nz, SB_LOOP
+        ld      (BLIT_COUNT), a
+        VID_OUT
+        ret
+
+        ; The rectangle D_Y0..D_Y1, D_BX0..D_BX1 onto the screen
+SB_RECT:
         ld      a, (D_Y0)
         ld      hl, D_BX0
         ld      c, (hl)
@@ -1781,17 +1801,10 @@ SB_LOOP:
         pop     de
         call    DIRTY_SIZE                      ; A = width (even), B = rows
         if      BLIT_STACK
-        call    BLIT_RECT_STACK
+        jp      BLIT_RECT_STACK
         else
-        call    BLIT_RECT_LDI
+        jp      BLIT_RECT_LDI
         endif
-        pop     hl
-        pop     af
-        dec     a
-        jr      nz, SB_LOOP
-        ld      (BLIT_COUNT), a
-        VID_OUT
-        ret
 
         ;---------------------------------------------------------------------
         ; HL - compose, DE - screen, A - width (even, <= 64), B - rows

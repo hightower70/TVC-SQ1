@@ -1,7 +1,7 @@
 # Build: convert the game data, assemble, wrap into a TVC .CAS file.
 # Usage: .\build.ps1                    sprite demo (tvcagi.a80 -> TVCAGI.CAS)
 #        .\build.ps1 -Game              the game (agi.a80 -> AGI.CAS, R<room>.CAS: the room units)
-param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1)
+param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1, [switch]$MsgTest, [switch]$WinTest)
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
 
@@ -20,6 +20,8 @@ if ($Game) {
     if ($LASTEXITCODE -ne 0) { throw "logic2z80 failed" }
     $src = "agi"; $cas = "AGI.CAS"
     if ($RoomFallback -ge 0) { $defs += "-DROOM_FALLBACK=$RoomFallback" }
+    if ($MsgTest) { $defs += "-DMSG_TEST" }
+    if ($WinTest) { $defs += "-DWIN_TEST" }
 } else {
     $src = "tvcagi"; $cas = "TVCAGI.CAS"
     if ($StartPic -ge 0) { $defs += "-DSTART_PIC=$StartPic" }

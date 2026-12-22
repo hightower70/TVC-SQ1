@@ -319,7 +319,7 @@
   ],
   "build": {
     "why": "the game (agi.a80, .\\build.ps1 -Game). Static: engine, resident_logics, variables. One room unit per room (tools/roomunits.py, file R<room>.CAS): the logics of its call tree that are not resident, the views they load or set plus ego's view 0, its picture; loaded after the picture's priority data, the loop heap after it up to $C000",
-    "messages": false,
+    "messages": true,
     "resident_logics": [
       0,
       104
@@ -327,6 +327,9 @@
     "rooms": [
       1,
       2
+    ],
+    "vram_messages": [
+      0
     ]
   },
   "logics": [

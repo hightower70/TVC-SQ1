@@ -136,13 +136,29 @@ def packed_loop(loop, tables, dark_grey=7):
     return bytes(out)
 
 
+def mirrored_loops(data):
+    """AGI view: {mirrored loop: its source loop} (loops that share cel data)."""
+    out, seen = {}, {}
+    for j in range(data[2]):
+        lo = data[5 + 2 * j] | data[6 + 2 * j] << 8
+        cels = tuple(lo + (data[lo + 1 + 2 * k] | data[lo + 2 + 2 * k] << 8) for k in range(data[lo]))
+        if cels in seen:
+            out[j] = seen[cels]
+        else:
+            seen[cels] = j
+    return out
+
+
 def convert_packed(game, num, tables):
     """A view of the game: before the label dw largest odd-x cel, save area,
     priority cache; VIEW_n: db loops; per loop dw packed data, dw unpacked
     size, dw its cel sizes (db cels, then width, height of each: an object
     that is not drawn needs only these); then each loop ZX7-packed
-    (packed_loop)."""
+    (packed_loop). A mirrored loop shares its source loop's packed data:
+    bit 15 of its unpacked size says "flip every cel after unpacking"
+    (LOOP_FLIP)."""
     loops = agiread.decode_view(game.raw('VIEW', num))
+    mirror = mirrored_loops(game.raw('VIEW', num))
     cels = [c for lp in loops for c in lp]
     odd = max((w // 2 + 1) * h for (w, h, tc, rows) in cels)
     save = max(((w + 7) // 4 * 2) * h for (w, h, tc, rows) in cels)
@@ -154,8 +170,13 @@ def convert_packed(game, num, tables):
     biggest = 0
     for j, lp in enumerate(loops):
         raw = packed_loop(lp, tables)
-        z = zx7.compress(raw)
         biggest = max(biggest, len(raw))
+        if j in mirror:
+            k = mirror[j]
+            lines.append('        dw      VIEW_%d_P%d, %d | $8000, VIEW_%d_S%d   ; loop %d flipped'
+                         % (num, k, len(raw), num, k, k))
+            continue
+        z = zx7.compress(raw)
         lines.append('        dw      VIEW_%d_P%d, %d, VIEW_%d_S%d' % (num, j, len(raw), num, j))
         body.append('VIEW_%d_S%d:' % (num, j))
         body.append('        db      %d, ' % len(lp) + ', '.join('%d, %d' % (w, h) for (w, h, tc, rows) in lp))
