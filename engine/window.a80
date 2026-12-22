@@ -32,9 +32,7 @@ F_PRINT_STAYS   equ     15              ; print: the window stays, no waiting
 V_SCORE         equ     3
 V_MAX_SCORE     equ     7
 
-ROW_TEXTC       ds      48
-ROW_HIDEC       ds      48
-ROW_INK         ds      48
+        ; ROW_TEXTC, ROW_HIDEC, ROW_INK (ds 48 each): agi.a80, before the aligned tables
 BAND_COUNT      db      0               ; open bands (0: nothing to clip)
 SPLITS_A        ds      2 + 5 * MAX_SPLITS + 1
 SPLITS_B        ds      2 + 5 * MAX_SPLITS + 1

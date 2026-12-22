@@ -210,6 +210,8 @@ INPUT_KEYS:
 IK_NEXT:
         call    KEY_GET
         ret     z
+        call    CTRL_KEY                ; set.key: its controller, not the line
+        jr      c, IK_NEXT
         ld      a, e
         or      a
         jr      z, IK_NEXT              ; F keys: controllers (set.key, step 5)

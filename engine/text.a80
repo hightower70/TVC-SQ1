@@ -4,6 +4,7 @@
         ;*********************************************************************
 
 TEXT_INVERSE    db      0               ; $ff: black text on a white bar
+TEXT_DIM        db      $ff             ; $aa: every other pixel (a disabled menu item)
 
         ;---------------------------------------------------------------------
         ; Video address of a byte. Input: A - line (0..191), C - byte column
@@ -78,13 +79,20 @@ PG_OK:
         push    bc
         ld      bc, FONT_DATA
         add     hl, bc
+        ld      a, (TEXT_DIM)
+        ld      (PG_MASK + 1), a
         ld      a, (TEXT_INVERSE)
         ld      c, a
         ld      b, 8
 PG_ROW:
         ld      a, (hl)
+PG_MASK:
+        and     $ff                     ; (TEXT_DIM, turned each row: a dither)
         xor     c
         ld      (de), a
+        ld      a, (PG_MASK + 1)
+        rrca
+        ld      (PG_MASK + 1), a
         inc     hl
         ld      a, e
         add     a, SCREEN_WIDTH

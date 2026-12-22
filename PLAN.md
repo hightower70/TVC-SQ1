@@ -944,7 +944,7 @@ Steps:
 4. Parser: packed word list, `parse` / `said` (`anyword` 1, `rol` 9999),
    v9 unknown word, flags 2 and 4 — done.
 5. Menus (`set.menu`, `set.menu.item`, `submit.menu`, `menu.input`) and
-   `set.key` controllers.
+   `set.key` controllers — done.
 6. Test in YATE: typing in room 1 and 2 (`look`), the popups, the status
    line.
 
@@ -1064,6 +1064,47 @@ Tested in room 2: "look" (logic 0: "You'll have to be more specific."),
 "xyzzy"`). Room 1's archive console re-reads the unit through `draw.pic`;
 the room comes back pixel-exact. Rooms 1 and 2 pixel-exact; the heap
 flushed once at the start of each room and not while walking.
+
+**Menus and controllers (step 5).** `engine/menu.a80`. `set.key(ascii,
+scan, c)` maps a key code to controller c (40 mappings; SQ1 makes 26);
+`INPUT_KEYS` gives a mapped key to its controller instead of the line,
+and the controllers are cleared when the logics have run, so
+`controller(c)` is true for one cycle. `set.menu` / `set.menu.item` keep
+message numbers and the logic's message table, `enable.item` /
+`disable.item` mark every item of a controller. `menu.input` (flag 14)
+opens the menu when the cycle ends: the titles over the status line (the
+open one white on black), the items in a popup box under its title at the
+top of the play field; cursor keys move (left and right wrap over the
+menus, up and down over the items), RETURN sets the item's controller
+(seen the next cycle), ESC leaves. A disabled item is drawn dithered
+(`TEXT_DIM` in `PUT_GLYPH`) and cannot be chosen.
+Memory: the static part grew ~1 KB, and room 1 was short again. Got back:
+- the menu's tables and the parser's line buffer live in U3 above the
+  text buffer (`$FE00`, 367 of 384 bytes; `MENU_INIT` clears them at
+  start), the open menu's item texts in the text buffer's second half;
+- the room area (`PRI_BUF`) starts right at `PROGRAM_END`, no longer
+  rounded to a page (nothing needed that);
+- the page-aligned tables (`BPE_TABLE`, `VARS`, then `FLAGS`, which
+  `AGI_START` clears with them) moved to `$1B00`, just after the entry
+  point; the fixed gap before them holds the load stack and `ROW_TEXTC`,
+  `ROW_HIDEC`, `ROW_INK`, so no padding moves with the code;
+- the sprite demo's status drawing is left out of the game.
+Room 1: `PIC_DATA` `$B000`, 36 bytes to spare under the heap rule.
+Found on the way: logic 0's message image (copied into the video RAM at
+start) now reaches over `$8000`, which the copy read with the video RAM
+paged in; it is staged through the compose buffer now (messages 158 on
+were zeros: menu titles missing).
+Tested in room 2 (keys put into the key queue, cursor keys into the menu's
+key read, through the YATE debugger): Esc opens the menu, left wraps to
+Speed, RETURN on "About SQ" prints logic 0's credits, RETURN on the
+disabled separator does nothing, Esc leaves with the play field
+pixel-exact; F2 (`set.key(0, 60, k16)`) switches the status line to
+"Sound:off"; F3 (`echo.line`) brings "look around" back, Ctrl+C
+(`cancel.line`) clears it. Rooms 1 and 2 pixel-exact, room 1's walk west
+too.
+Not done: `get.string`, `get.num`, `text.screen`, the inventory (Tab),
+save/restore/restart (their items set controllers nothing answers yet);
+restart.game will have to clear the menus and key mappings.
 
 ## Sources
 

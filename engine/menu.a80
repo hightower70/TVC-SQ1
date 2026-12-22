@@ -1,0 +1,726 @@
+        ;*********************************************************************
+        ; Controllers (set.key, controller) and the menu
+        ;
+        ; set.key(ascii, scan, c) maps a key code (input.a80) to controller c;
+        ; INPUT_KEYS gives a mapped key to its controller (the first mapping
+        ; that fits) instead of the line. Controllers are set for one cycle:
+        ; cleared when the logics have run (CTRL_CLEAR).
+        ;
+        ; The menu: set.menu / set.menu.item / submit.menu collect titles and
+        ; items (message numbers of the logic that makes them, logic 0).
+        ; menu.input (with flag 14) opens it at the end of the cycle: the
+        ; titles over the status line, the open menu's items in a box over
+        ; the top of the play field (a popup band). Cursor keys move,
+        ; RETURN chooses (an item's controller, seen the next cycle), ESC
+        ; leaves. Disabled items are drawn dimmed and cannot be chosen.
+        ;*********************************************************************
+
+MAX_KEYMAPS     equ     40
+MAX_CTRL        equ     50
+MAX_MENUS       equ     8
+MAX_ITEMS       equ     32
+MENU_SLOT       equ     32              ; bytes of an item's text in MENU_TEXT
+MENU_TEXT       equ     TEXT_BUF + 256  ; the open menu's items (U3), MENU_SLOT each
+F_MENU          equ     14              ; menus may open
+
+        ; The tables (and the parser's buffer): U3 above the text buffer,
+        ; not in the loaded image; MENU_INIT clears them at start
+U3_DATA         equ     TEXT_BUF_END
+KEYMAP_N        equ     U3_DATA
+KEYMAPS         equ     KEYMAP_N + 1            ; db ascii, scan, controller
+CTRL_FLAGS      equ     KEYMAPS + 3 * MAX_KEYMAPS
+MENU_N          equ     CTRL_FLAGS + MAX_CTRL
+MENUS           equ     MENU_N + 1              ; dw messages, db title, first item, items
+MENU_COLS       equ     MENUS + 5 * MAX_MENUS   ; title columns (AGI)
+ITEM_N          equ     MENU_COLS + MAX_MENUS
+ITEMS           equ     ITEM_N + 1              ; db message, controller, enabled
+MENU_PENDING    equ     ITEMS + 3 * MAX_ITEMS
+MENU_CUR        equ     MENU_PENDING + 1        ; the open menu (kept for the next time)
+MENU_ITEM       equ     MENU_CUR + 1            ; its chosen item
+MENU_HELD       equ     MENU_ITEM + 1           ; cursor keys down (edges)
+MR_TABLE        equ     MENU_HELD + 1           ; the open menu: dw messages,
+MR_FIRST        equ     MR_TABLE + 2            ; first item,
+MR_COUNT        equ     MR_FIRST + 1            ; items
+MD_K            equ     MR_COUNT + 1
+PARSE_BUF       equ     MD_K + 1                ; (parser.a80) the cleaned line
+U3_DATA_END     equ     PARSE_BUF + PARSE_MAX + 1
+        assert  U3_DATA_END <= PSTACK
+
+MENU_INIT:
+        ld      hl, U3_DATA
+        ld      de, U3_DATA + 1
+        ld      bc, U3_DATA_END - U3_DATA - 1
+        ld      (hl), 0
+        ldir
+        ret
+
+        ;---------------------------------------------------------------------
+        ; set.key(ascii, scan, controller)
+A_SET_KEY:
+        pop     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      c, (hl)
+        inc     hl
+        push    hl
+        ld      a, (KEYMAP_N)           ; there already: nothing
+        or      a
+        jr      z, SK_ADD
+        ld      b, a
+        ld      hl, KEYMAPS
+SK_FIND:
+        ld      a, (hl)
+        cp      e
+        jr      nz, SK_NEXT
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      d
+        jr      nz, SK_NEXT
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        dec     hl
+        cp      c
+        ret     z
+SK_NEXT:
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    SK_FIND
+SK_ADD:
+        ld      a, (KEYMAP_N)
+        cp      MAX_KEYMAPS
+        ret     nc
+        inc     a
+        ld      (KEYMAP_N), a
+        dec     a
+        ld      l, a
+        ld      h, 0
+        push    de
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, de                  ; * 3
+        ld      de, KEYMAPS
+        add     hl, de
+        pop     de
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      (hl), c
+        ret
+
+        ; DE = a key: carry if it is mapped (its controller is set now).
+        ; Destroys: A, B, HL
+CTRL_KEY:
+        ld      a, (KEYMAP_N)
+        or      a
+        ret     z
+        ld      b, a
+        ld      hl, KEYMAPS
+CK_FIND:
+        ld      a, (hl)
+        inc     hl
+        cp      e
+        jr      nz, CK_NEXT1
+        ld      a, (hl)
+        cp      d
+        jr      z, CK_HIT
+CK_NEXT1:
+        inc     hl
+        inc     hl
+        djnz    CK_FIND
+        or      a
+        ret
+CK_HIT:
+        inc     hl
+        ld      a, (hl)
+        ; controller A := set
+CTRL_SET:
+        cp      MAX_CTRL
+        jr      c, CS_OK
+        scf                             ; (out of range: as consumed)
+        ret
+CS_OK:
+        ld      l, a
+        ld      h, 0
+        push    de
+        ld      de, CTRL_FLAGS
+        add     hl, de
+        pop     de
+        ld      (hl), 1
+        scf
+        ret
+
+        ; After the logics: every controller cleared. Destroys: A, B, HL
+CTRL_CLEAR:
+        ld      hl, CTRL_FLAGS
+        ld      b, MAX_CTRL
+        xor     a
+CC_LOOP:
+        ld      (hl), a
+        inc     hl
+        djnz    CC_LOOP
+        ret
+
+        ; controller(c)
+T_CONTROLLER:
+        pop     hl
+        ARG
+        push    hl
+        cp      MAX_CTRL
+        ret     nc                      ; (no carry: false)
+        ld      l, a
+        ld      h, 0
+        ld      de, CTRL_FLAGS
+        add     hl, de
+        ld      a, (hl)
+        or      a
+        ret     z
+        scf
+        ret
+
+        ;---------------------------------------------------------------------
+        ; set.menu(m): a title
+A_SET_MENU:
+        pop     hl
+        ARG
+        push    hl
+        ld      c, a
+        ld      a, (MENU_N)
+        cp      MAX_MENUS
+        ret     nc
+        inc     a
+        ld      (MENU_N), a
+        dec     a
+        call    MENU_ENTRY              ; HL = its entry
+        ld      de, (CUR_MSGS)
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      (hl), c
+        inc     hl
+        ld      a, (ITEM_N)
+        ld      (hl), a
+        inc     hl
+        ld      (hl), 0
+        ret
+
+        ; set.menu.item(m, c): an item of the last menu
+A_SET_MENU_ITEM:
+        pop     hl
+        ARG
+        ld      c, a
+        ARG
+        ld      b, a
+        push    hl
+        ld      a, (MENU_N)
+        or      a
+        ret     z
+        ld      a, (ITEM_N)
+        cp      MAX_ITEMS
+        ret     nc
+        inc     a
+        ld      (ITEM_N), a
+        dec     a
+        call    ITEM_ENTRY
+        ld      (hl), c
+        inc     hl
+        ld      (hl), b
+        inc     hl
+        ld      (hl), 1
+        ld      a, (MENU_N)             ; one more in the last menu
+        dec     a
+        call    MENU_ENTRY
+        ld      de, 4
+        add     hl, de
+        inc     (hl)
+        ret
+
+A_SUBMIT_MENU:
+        ret
+
+        ; enable.item(c) / disable.item(c): every item of controller c
+A_ENABLE_ITEM:
+        ld      c, 1
+        jr      EI_ALL
+A_DISABLE_ITEM:
+        ld      c, 0
+EI_ALL:
+        pop     hl
+        ARG
+        push    hl
+        ld      e, a
+        ld      a, (ITEM_N)
+        or      a
+        ret     z
+        ld      b, a
+        ld      hl, ITEMS + 1
+EI_LOOP:
+        ld      a, (hl)
+        cp      e
+        jr      nz, EI_NEXT
+        inc     hl
+        ld      (hl), c
+        dec     hl
+EI_NEXT:
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    EI_LOOP
+        ret
+
+        ; menu.input: the menu opens when the cycle ends (flag 14)
+A_MENU_INPUT:
+        ld      a, F_MENU
+        call    FLAG_TEST
+        ret     z
+        ld      a, 1
+        ld      (MENU_PENDING), a
+        ret
+
+        ; A = menu -> HL = its entry. Destroys: DE
+MENU_ENTRY:
+        ld      l, a
+        ld      h, 0
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, hl
+        add     hl, de                  ; * 5
+        ld      de, MENUS
+        add     hl, de
+        ret
+
+        ; A = item -> HL = its entry. Destroys: DE
+ITEM_ENTRY:
+        ld      l, a
+        ld      h, 0
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, de                  ; * 3
+        ld      de, ITEMS
+        add     hl, de
+        ret
+
+        ;---------------------------------------------------------------------
+        ; The menu, until an item is chosen or ESC (cycle.a80, when the cycle
+        ; ends). Destroys: all but IY
+MENU_RUN:
+        xor     a
+        ld      (MENU_PENDING), a
+        ld      a, (MENU_N)
+        or      a
+        ret     z
+        call    WIN_CLOSE
+        call    KEY_FLUSH               ; (the ESC that asked for it)
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)
+        ld      (MENU_HELD), a
+        ld      a, (MENU_N)             ; a menu kept from before that is gone
+        ld      b, a
+        ld      a, (MENU_CUR)
+        cp      b
+        jr      c, MR_OPEN
+        xor     a
+        ld      (MENU_CUR), a
+MR_OPEN:
+        xor     a
+        ld      (MENU_ITEM), a
+        call    MENU_BAR
+        call    MENU_DROP
+MR_KEY:
+        call    WAIT_FRAME
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)   ; cursor keys: the ones that went down
+        and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
+        ld      hl, MENU_HELD
+        ld      b, (hl)
+        ld      (hl), a
+        ld      c, a
+        ld      a, b
+        cpl
+        and     c
+        jr      z, MR_QUEUE
+        ld      c, a
+        bit     KEY_BIT_LEFT, c
+        jr      nz, MR_LEFT
+        bit     KEY_BIT_RIGHT, c
+        jr      nz, MR_RIGHT
+        ld      a, (MR_COUNT)
+        or      a
+        jr      z, MR_KEY
+        ld      a, (MENU_ITEM)
+        ld      b, a
+        bit     KEY_BIT_UP, c
+        jr      nz, MR_UP
+        inc     b                       ; down (wraps)
+        ld      a, (MR_COUNT)
+        cp      b
+        jr      nz, MR_MOVE
+        ld      b, 0
+        jr      MR_MOVE
+MR_UP:
+        ld      a, b
+        or      a
+        jr      nz, MR_UP1
+        ld      a, (MR_COUNT)
+MR_UP1:
+        dec     a
+        ld      b, a
+MR_MOVE:
+        push    bc
+        ld      a, (MENU_ITEM)
+        ld      c, 0
+        call    MENU_LINE               ; the old one plain
+        pop     bc
+        ld      a, b
+        ld      (MENU_ITEM), a
+        ld      c, 1
+        call    MENU_LINE
+        jr      MR_KEY
+MR_LEFT:
+        ld      a, (MENU_CUR)
+        or      a
+        jr      nz, MR_LEFT1
+        ld      a, (MENU_N)
+MR_LEFT1:
+        dec     a
+        jr      MR_OTHER
+MR_RIGHT:
+        ld      a, (MENU_CUR)
+        inc     a
+        ld      hl, MENU_N
+        cp      (hl)
+        jr      c, MR_OTHER
+        xor     a
+MR_OTHER:
+        ld      (MENU_CUR), a
+        call    WIN_CLOSE
+        jr      MR_OPEN
+MR_QUEUE:
+        call    KEY_GET
+        jr      z, MR_KEY
+        ld      a, e
+        cp      27
+        jr      z, MR_LEAVE
+        cp      13
+        jr      nz, MR_KEY
+        ld      a, (MR_COUNT)           ; RETURN: the item (if enabled)
+        or      a
+        jp      z, MR_KEY
+        ld      a, (MR_FIRST)
+        ld      hl, MENU_ITEM
+        add     a, (hl)
+        call    ITEM_ENTRY
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        or      a
+        jp      z, MR_KEY
+        dec     hl
+        ld      a, (hl)
+        call    CTRL_SET
+MR_LEAVE:
+        call    WIN_CLOSE
+        ld      a, $ff                  ; the status line back (or blank)
+        ld      (STATUS_SHOWN), a
+        VID_IN
+        ld      a, STATUS_LINE
+        ld      b, 8
+        ld      c, 0
+        call    FILL_LINES
+        VID_OUT
+        call    STATUS_UPDATE
+        call    KEY_FLUSH
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)   ; the cursor keys do not steer the ego now
+        and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
+        ld      (KEYS_HELD), a
+        ret
+
+        ; The titles over the status line, the open one highlighted
+MENU_BAR:
+        VID_IN
+        ld      a, STATUS_LINE
+        ld      b, 8
+        ld      c, $ff
+        call    FILL_LINES
+        VID_OUT
+        ld      c, 1                    ; AGI column
+        xor     a
+MB_TITLE:
+        push    af
+        ld      hl, MENU_COLS
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      (hl), c
+        push    bc
+        call    MENU_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      a, (hl)
+        ex      de, hl
+        call    MSG_TEXT_IN             ; HL = text, BC = length
+        jr      nc, MB_HAVE
+        ld      bc, 0
+MB_HAVE:
+        pop     de                      ; E = column
+        pop     af
+        push    af
+        push    de
+        push    bc
+        ld      b, a
+        ld      a, (MENU_CUR)
+        cp      b
+        ld      a, $ff                  ; black on white; the open one white on black
+        jr      nz, MB_INK
+        xor     a
+MB_INK:
+        ld      (TEXT_INVERSE), a
+        VID_IN
+        ld      a, e
+        add     a, TEXT_COL0
+        ld      c, a
+        ld      a, STATUS_LINE
+        push    hl
+        call    LINE_ADDR
+        pop     hl
+        pop     bc
+        push    bc
+        ld      b, c                    ; (titles are short)
+        call    PUT_TEXT
+        VID_OUT
+        pop     bc
+        pop     de
+        ld      a, e                    ; next column: after a space
+        add     a, c
+        inc     a
+        ld      c, a
+        pop     af
+        inc     a
+        ld      hl, MENU_N
+        cp      (hl)
+        jr      c, MB_TITLE
+        xor     a
+        ld      (TEXT_INVERSE), a
+        ret
+
+        ; The open menu's items in a box under its title
+MENU_DROP:
+        ld      a, (MENU_CUR)
+        call    MENU_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      (MR_TABLE), de
+        inc     hl
+        ld      a, (hl)
+        ld      (MR_FIRST), a
+        inc     hl
+        ld      a, (hl)
+        ld      (MR_COUNT), a
+        or      a
+        ret     z
+        xor     a                       ; the texts into MENU_TEXT, the widest
+        ld      (LINE_MAX), a
+        ld      (MD_K), a
+MD_TEXT:
+        ld      a, (MR_FIRST)
+        ld      hl, MD_K
+        add     a, (hl)
+        call    ITEM_ENTRY
+        ld      a, (hl)
+        ld      hl, (MR_TABLE)
+        call    MSG_TEXT_IN
+        jr      nc, MD_HAVE
+        ld      bc, 0
+MD_HAVE:
+        ld      a, c                    ; (at most MENU_SLOT - 1 characters)
+        cp      MENU_SLOT - 1
+        jr      c, MD_LEN
+        ld      c, MENU_SLOT - 1
+MD_LEN:
+        ld      a, c
+        ld      b, 0
+        push    hl
+        ld      hl, LINE_MAX
+        cp      (hl)
+        jr      c, MD_SHORTER
+        ld      (hl), a
+MD_SHORTER:
+        ld      a, (MD_K)
+        call    MENU_SLOT_ADDR          ; DE = its slot
+        pop     hl
+        push    de
+        push    bc
+        ld      a, c
+        or      a
+        jr      z, MD_EMPTY
+        ldir
+MD_EMPTY:
+        pop     bc                      ; spaces after it, to the slot's end
+        ld      a, MENU_SLOT
+        sub     c
+        ld      b, a
+        ld      a, " "
+MD_PAD:
+        ld      (de), a
+        inc     de
+        djnz    MD_PAD
+        pop     de
+        ld      a, (MD_K)               ; its LINES entry: dw start, db length (later)
+        ld      l, a
+        ld      h, 0
+        ld      c, l
+        ld      b, h
+        add     hl, hl
+        add     hl, bc
+        ld      bc, LINES
+        add     hl, bc
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        ld      hl, MD_K
+        inc     (hl)
+        ld      a, (MR_COUNT)
+        cp      (hl)
+        jr      nz, MD_TEXT
+        ld      b, a                    ; every line as wide as the widest
+        ld      a, (LINE_MAX)
+        ld      hl, LINES + 2
+MD_WIDTH:
+        ld      (hl), a
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    MD_WIDTH
+        ld      a, (MR_COUNT)
+        ld      (LINE_COUNT), a
+        ld      a, (LINE_MAX)
+        add     a, 2
+        ld      (BOX_W), a
+        ld      b, a                    ; under the title (a frame column to the left),
+        ld      a, (MENU_CUR)           ; inside the 40 columns
+        ld      e, a
+        ld      d, 0
+        ld      hl, MENU_COLS
+        add     hl, de
+        ld      a, (hl)
+        add     a, TEXT_COL0 - 1
+        ld      c, a
+        add     a, b
+        cp      TEXT_COL0 + 40 + 1
+        jr      c, MD_COL
+        ld      a, TEXT_COL0 + 40
+        sub     b
+        ld      c, a
+MD_COL:
+        ld      a, c
+        ld      (BOX_C0), a
+        ld      a, ROW_PLAY0            ; rows: from the top of the play field
+        ld      (WIN_R0), a
+        ld      b, a
+        ld      a, (MR_COUNT)
+        add     a, a
+        add     a, 4 + ROW_PLAY0
+        ld      (WIN_R1), a
+        ld      c, a
+        ld      d, PAL_WHITE
+        call    BAND_OPEN
+        ld      a, 1
+        ld      (WIN_OPEN), a
+        call    DRAW_BOX
+        ld      a, (MR_COUNT)           ; the items again: dimmed if disabled, the
+MD_LINE:                                ; chosen one highlighted
+        dec     a
+        push    af
+        ld      c, 0
+        ld      hl, MENU_ITEM
+        cp      (hl)
+        jr      nz, MD_LINE1
+        inc     c
+MD_LINE1:
+        call    MENU_LINE
+        pop     af
+        jr      nz, MD_LINE
+        ret
+
+        ; A = item k of the open menu -> DE = its slot in MENU_TEXT
+MENU_SLOT_ADDR:
+        ld      e, a
+        ld      d, 0
+        ex      de, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl                  ; * 32
+        ld      de, MENU_TEXT
+        add     hl, de
+        ex      de, hl
+        ret
+
+        ; Item A of the open menu drawn again: C = 1 highlighted (white on
+        ; black), else black on white; dimmed if disabled. Destroys: all but IX
+MENU_LINE:
+        push    af
+        ld      b, a
+        ld      a, (MR_FIRST)
+        add     a, b
+        call    ITEM_ENTRY
+        inc     hl
+        inc     hl
+        ld      a, (hl)                 ; enabled?
+        or      a
+        ld      a, $ff
+        jr      nz, ML_DIM
+        ld      a, $aa
+ML_DIM:
+        ld      (TEXT_DIM), a
+        ld      a, c
+        or      a
+        ld      a, $ff
+        jr      z, ML_INK
+        xor     a
+ML_INK:
+        ld      (TEXT_INVERSE), a
+        pop     af
+        push    af
+        add     a, a
+        add     a, a
+        add     a, a                    ; 8 lines an item
+        ld      b, a
+        ld      a, (WIN_R0)
+        add     a, 2
+        add     a, a
+        add     a, a
+        add     a, b
+        ld      b, a                    ; its line
+        pop     af
+        call    MENU_SLOT_ADDR
+        push    de
+        ld      a, (BOX_C0)
+        inc     a
+        ld      c, a
+        ld      a, b
+        call    LINE_ADDR
+        pop     hl
+        ld      a, (LINE_MAX)
+        ld      b, a
+        VID_IN
+        call    PUT_TEXT
+        VID_OUT
+        xor     a
+        ld      (TEXT_INVERSE), a
+        dec     a
+        ld      (TEXT_DIM), a
+        ret

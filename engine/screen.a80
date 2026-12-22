@@ -26,6 +26,7 @@ CRTC_TABLE:
 CRTC_VSYNC equ  60                      ; 192 lines centred in the frame
         endif
 
+        ifndef  GAME_OBJECTS            ; (the sprite demo's; the game draws its own)
         ;---------------------------------------------------------------------
         ; Status band: white bar, black text (AGI's status line)
 DRAW_STATUS:
@@ -57,3 +58,4 @@ DRAW_PROMPT:
 TXT_SCORE       db      "Score:0 of 202", 0
 TXT_SOUND       db      "Sound:on", 0
 TXT_PROMPT      db      ">", 0
+        endif

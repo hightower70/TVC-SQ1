@@ -32,6 +32,18 @@ ENTRY:
         ld      sp, STACK_TOP
         jp      START
 
+        ; Up to the next page: data that needs no alignment (a fixed gap,
+        ; since everything before it is), then the aligned tables
+                ds      64              ; the operating system's calls (ROOM_LOAD):
+LOAD_STACK_TOP:                         ; below U3, which the ROM pages out
+ROW_TEXTC       ds      48              ; (window.a80)
+ROW_HIDEC       ds      48
+ROW_INK         ds      48
+        align   256
+        include "logic/msgtable.a80"    ; BPE_TABLE: 256 bytes, so VARS stays aligned
+VARS            ds      256
+FLAGS           ds      32              ; (right after VARS: AGI_START clears both)
+
         include "engine/irq.a80"
         include "engine/text.a80"
         include "engine/zx7.a80"
@@ -52,6 +64,7 @@ BLIT_STACK      equ     1
         include "engine/window.a80"
         include "engine/input.a80"
         include "engine/parser.a80"
+        include "engine/menu.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64
@@ -81,12 +94,17 @@ START:
         ; (the status line comes with status.line.on, the prompt with accept.input)
         VID_OUT
         ei
-        VID_IN                          ; logic 0's messages into the free video RAM
-        ld      hl, VMSG_IMAGE
+        ld      hl, VMSG_IMAGE          ; logic 0's messages into the free video RAM,
+        ld      de, COMPOSE             ; through the compose buffer (the image may
+        ld      bc, VMSG_SIZE           ; reach over $8000, where the video RAM pages in)
+        ldir
+        VID_IN
+        ld      hl, COMPOSE
         ld      de, VMSG_ADDR
         ld      bc, VMSG_SIZE
         ldir
         VID_OUT
+        call    MENU_INIT
         ifdef   MSG_TEST
         jp      MSG_TEST_RUN
         endif
@@ -103,13 +121,6 @@ START:
         include "logic/logics.a80"
         include "logic/stubs.a80"
 
-        align   256
-        include "logic/msgtable.a80"    ; BPE_TABLE: 256 bytes, so VARS stays aligned
-VARS            ds      256
-FLAGS           ds      32
-                ds      64              ; the operating system's calls (ROOM_LOAD):
-LOAD_STACK_TOP:                         ; below U3, which the ROM pages out
-
 PROGRAM_END:
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient
@@ -120,11 +131,12 @@ VMSG_SIZE       equ     $
         ent
         assert  VMSG_SIZE <= $1000
         assert  PROGRAM_END <= VIDEOMEM
+        assert  VMSG_IMAGE + VMSG_SIZE <= HEAP_END
         outend
 
         ;---------------------------------------------------------------------
         ; The transient area: the priority data of the room's picture, then
         ; its unit (gen/build/room_NNN.a80, each written to RNNN.CAS)
-PRI_BUF         equ     (PROGRAM_END + 255) & $ff00
+PRI_BUF         equ     PROGRAM_END     ; (nothing needs it aligned)
 HEAP_END        equ     $c000           ; the loop heap: unpacked loops (object.a80)
         include "build/rooms.a80"

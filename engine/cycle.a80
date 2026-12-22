@@ -102,6 +102,10 @@ CYCLE_LOGIC0:
         ifdef   WIN_TEST
         call    WIN_TEST_STEP
         endif
+        call    CTRL_CLEAR              ; controllers last one cycle
+        ld      a, (MENU_PENDING)       ; menu.input: the menu now (its choice: next cycle)
+        or      a
+        call    nz, MENU_RUN
         ld      a, F_ENTERED
         call    FLAG_RESET
         ld      a, F_SAID_OK
