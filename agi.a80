@@ -50,6 +50,7 @@ BLIT_STACK      equ     1
         include "engine/loader.a80"
         include "engine/message.a80"
         include "engine/window.a80"
+        include "engine/input.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64
@@ -76,8 +77,7 @@ START:
         ldir
         call    CRTC_INIT
         call    IRQ_INIT
-        ; (the status line comes with status.line.on)
-        call    DRAW_PROMPT
+        ; (the status line comes with status.line.on, the prompt with accept.input)
         VID_OUT
         ei
         VID_IN                          ; logic 0's messages into the free video RAM

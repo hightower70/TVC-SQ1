@@ -711,6 +711,9 @@ PT_CHAR:
         ; Waits for a key (released first, so the key that led here does not
         ; count), or v21 half seconds; then v21 := 0
 PRINT_WAIT:
+        call    PW_WAIT
+        jp      KEY_FLUSH               ; the keys typed meanwhile do not count
+PW_WAIT:
         ld      a, (VARS + V_WINDOW_TIMER)  ; frames: v21 * 25
         ld      l, a
         ld      h, 0
@@ -958,7 +961,11 @@ CLEAR_ROW:
         jr      z, CR_BLANK
         cp      22
         ld      b, PROMPT_LINE
-        jr      z, CR_BLANK
+        jr      nz, CR_PLAY
+        ld      a, 1                    ; the input line comes back next cycle
+        ld      (INPUT_DIRTY), a
+        jr      CR_BLANK
+CR_PLAY:
         cp      25
         ret     nc
         jr      DISPLAY_UNBAND

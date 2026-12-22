@@ -939,7 +939,8 @@ Steps:
    flag 15 asks for it (`close.window`); `display`, `clear.lines`, `status`
    line (score, sound) updated — done.
 3. Keyboard: ASCII from the matrix scan, the input line (`accept.input`,
-   `prevent.input`, `cancel.line`, `echo.line`), Enter → the parser.
+   `prevent.input`, `cancel.line`, `echo.line`), Enter → the parser —
+   done.
 4. Parser: packed word list, `parse` / `said` (`anyword` 1, `rol` 9999),
    v9 unknown word, flags 2 and 4.
 5. Menus (`set.menu`, `set.menu.item`, `submit.menu`, `menu.input`) and
@@ -998,6 +999,32 @@ under a box that stays.
 - Not yet: `text.screen`/`graphics` (room 1's console and the help),
   `display` text lost under a box that closes over it, the prompt redrawn
   after `clear.lines` of row 22 (step 3).
+
+**Keyboard and input line (step 3).** `engine/input.a80`. `KEY_SCAN` runs
+every frame after the blit: matrix rows 0–7, a key that went down is
+queued (8 keys) as an AGI key code: ASCII from two 64-byte tables (with
+and without SHIFT; the Hungarian accented letters give nothing), CTRL +
+letter 1–26, RETURN 13, DEL 8, ESC 27, ALT + 1…9, 0 the PC's F1…F10 (scan
+codes 59…68) for `set.key` in step 5. The cursor keys stay with the ego.
+Each cycle `INPUT_KEYS` takes the queue before the logics: v19 := the key;
+with `accept.input` a text key goes onto the line at row 22 (the input
+band) after the prompt, string 0 (`set.string` is real now: logic 104 sets
+it to `>`), with the `set.cursor.char` character after it, 36 characters
+at most; DEL takes one back. RETURN keeps the line for `echo.line` and
+calls `PARSE_LINE` (step 4; for now flag 2 only). `prevent.input` blanks
+the row, `clear.lines` over row 22 draws it again next cycle, and a box
+that waited empties the queue (the keys typed under it do not count).
+`have.key` too. Tested in room 2: typing with SHIFT, DEL (put into the
+queue), RETURN ("Look Around" kept, logic 0 answers "I don't understand
+your request."), the closing key of that box not typed, the play field
+pixel-exact after it. Not tested yet: `echo.line` and `cancel.line`,
+reached through `set.key` controllers (step 5). Not done: `get.string`,
+`get.num` (modal input in a box; room 1's archive console uses
+`get.string`).
+
+Cost: static +768 bytes. Room 1's loop heap is 5 327 bytes, 279 over the
+2 × 2 524 it needs: the parser's word list (4.8 KB raw) does not fit in
+the static part as it is; step 4 has to find its room first.
 
 ## Sources
 

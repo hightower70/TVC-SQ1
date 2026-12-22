@@ -52,6 +52,7 @@ AGI_START:
 CYCLE_LOOP:
         call    WAIT_FRAME
         call    FRAME_WORK              ; blit (objects module)
+        call    KEY_SCAN
         ld      a, (VARS + V_DELAY)     ; time for a cycle? (2 per frame, 5 per v10)
         or      a
         jr      nz, CL_DELAY
@@ -70,6 +71,7 @@ CL_DELAY:
         jr      c, CYCLE_LOOP
         ld      (hl), 0
 
+        call    INPUT_KEYS
         call    READ_INPUT
         ld      a, (PLAYER_CONTROL)     ; ego direction <-> v6
         or      a
