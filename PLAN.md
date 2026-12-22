@@ -1,11 +1,12 @@
 # TVCAGI — Space Quest I on the Videoton TV Computer (64k)
 
-Status (2026-12-22): **milestones 1 and 2 done** (screen with raster splits,
+Status (2026-12-23): **milestones 1 and 2 done** (screen with raster splits,
 SQ1 pictures, 8×8 text; sprites with priority, control lines and the stack
 copy, optimised 1.85×; see §14); milestone 3 steps 1–7 done (logic
 compiler, AGI cycle and objects; packed views, see *Memory map*; room
 units loaded from files, rooms 1 ⇄ 2, see *Room units*); milestone 4
-(text and parser) started. This document is the architecture and the tool
+done (messages, popups, status line, input line, parser, menus and
+`set.key`; see *Text and parser*). This document is the architecture and the tool
 chain for the port; the numbers in it were measured from the SQ1 files in
 `agi/sq1` (see *Sources*).
 
@@ -946,7 +947,7 @@ Steps:
 5. Menus (`set.menu`, `set.menu.item`, `submit.menu`, `menu.input`) and
    `set.key` controllers — done.
 6. Test in YATE: typing in room 1 and 2 (`look`), the popups, the status
-   line.
+   line — done.
 
 **Messages (step 1).** `tools/msgpack.py` trains the pair table once
 (`gen/msgpairs.json`, deepest pair 4 levels). `logic2z80` packs every
@@ -1105,6 +1106,25 @@ too.
 Not done: `get.string`, `get.num`, `text.screen`, the inventory (Tab),
 save/restore/restart (their items set controllers nothing answers yet);
 restart.game will have to clear the menus and key mappings.
+
+**Test (step 6).** Room 1 as the player meets it: walked into from room 2
+(the build enters room 1 first through the intro's fallback, and SQ1 turns
+the status line and the input on in room 2, so room 1 straight from the
+start has neither). Typed there: "look" (logic 0: "You'll have to be more
+specific."; room 1 tests only look + a noun), "look room" (a three-line
+popup), "look at the cartridges", "look at the console" ("You can't see it
+well from here."), "take cartridge", "sleep" ("You've already had your
+nap!"), "xyzzy" (`I don't understand "xyzzy"`); "look at elevator" shows
+the per-room catch: a real word, but no logic loaded in room 1 tests it,
+so it is not understood. Room 2: "look around", "open the closet door",
+"look at the ceiling". Status line: the score set to 12 redraws as
+"Score:12 of 202", F2 gives "Sound:off". The menu and the controllers:
+step 5. Nothing failed.
+Left for later (stubs): `get.string`, `text.screen`, `graphics` (room 1's
+archive console, which is also where rooms 1 and 2 give their first
+points), `status` (the inventory), `pause`, `version`, `show.obj`,
+`quit`, `save.game`, `restore.game`, `restart.game`; and the free memory
+for them: room 1 has 36 bytes left under the heap rule.
 
 ## Sources
 
