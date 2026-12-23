@@ -241,9 +241,11 @@ def main():
                  % (r, logics, views, pics),
                  '        module  %s' % name,
                  '        output  "%s.CAS"' % name,
-                 'FILE_LEN        equ     128 + 2 + UNIT_END - UNIT',
+                 'FILE_LEN        equ     128 + 2 + WORDS_LEN + 2 + UNIT_END - UNIT',
                  '        db      1, 0, (FILE_LEN / 128) & 255, FILE_LEN / 32768, FILE_LEN % 128   ; UPM header: buffered file',
                  '        ds      123, 0',
+                 '        dw      WORDS_LEN               ; words and sounds first (loader.a80: into the video RAM)',
+                 '        incbin  "w%03d.bin"' % r,
                  '        dw      UNIT                    ; load address']
         pri_max = 0
         pic_lines = []
@@ -312,7 +314,11 @@ def main():
         wdata = (2 + len(wdata) if sblock else 0).to_bytes(2, 'little') + bytes(wdata) + sblock
         lines += ['PIC_DATA:                       ; the loop heap may start here once the pictures are drawn']
         lines += pic_lines
-        write_cas(os.path.join(ROOT, 'W%03d.CAS' % r), bytes(wdata))   # words, sounds (loader.a80: into the video RAM)
+        with open(os.path.join(out_dir, 'w%03d.bin' % r), 'wb') as f:      # words, sounds: in the R file, before the unit
+            f.write(bytes(wdata))
+        stale = os.path.join(ROOT, 'W%03d.CAS' % r)                         # (their own file until 2026-12)
+        if os.path.exists(stale):
+            os.remove(stale)
         need = max(max(loop_max, disk_loop) + 6 + DISK_SLACK, OVL_NEED)
         if adds or var:     # the loop add.to.pic draws, then AGIPIC
             add_loop = max([bigs.get(a[0], max(loop_max, disk_loop)) for a in adds] +
@@ -322,7 +328,8 @@ def main():
         lines += ['LOOP_NEED       equ     %d' % need,
                   'UNIT_END:',
                   '        assert  UNIT_END <= HEAP_END    ; the file must load below U3',
-                  '        assert  %d <= WORDS_MAX          ; the word list (file W%03d)' % (len(wdata), r),
+                  'WORDS_LEN       equ     %d' % len(wdata),
+                  '        assert  WORDS_LEN <= WORDS_MAX   ; the word list and sounds',
                   '        assert  PIC_DATA + %d + %d <= HEAP_END   ; the largest loop and the others meanwhile'
                   % (loop_max, HEAP_OTHERS),
                   '        outend',

@@ -52,7 +52,6 @@ LOAD_ERROR      db      0               ; last error of the operating system (te
 LD_SP           dw      0
 LD_ADDR         dw      0
 LOAD_NAME       db      4, "R000"
-WORD_NAME       db      4, "W000"
 
         ; A = room: its unit into memory (nothing to do if it is there).
         ; Carry: loaded. Destroys A, BC, DE, HL
@@ -62,7 +61,9 @@ ROOM_LOAD:
         scf
         ret     z
         ld      c, a
-        call    ROOM_WORDS
+        push    bc
+        call    SOUND_STOP              ; (its notes are in the words' old place)
+        pop     bc
         ld      a, c
         ld      hl, LOAD_NAME + 2       ; the name: "R" and three digits
         call    NAME_DIGITS
@@ -74,6 +75,9 @@ ROOM_LOAD:
         db      OS_CAS_OPEN
         or      a
         jp      nz, RL_FAIL
+        call    ROOM_WORDS              ; the file starts with them
+        or      a
+        jp      nz, RL_FAIL_CLOSE
         ld      de, LD_ADDR             ; where the unit goes
         ld      bc, 2
         rst     $30
@@ -133,44 +137,40 @@ RL_READ:
         scf
         ret
 
-        ; A = room: its word list and sounds (file W<nnn>) into the video
-        ; RAM, through PRI_BUF (free: the priority data is unpacked there
-        ; later, by draw.pic). No file: no words, no sounds. Keeps C.
-        ; Destroys: A, B, DE, HL
+        ; The room file is open: its first part, dw length, the word list
+        ; and sounds, into the video RAM through PRI_BUF (free: the
+        ; priority data is unpacked there later, by draw.pic; the unit,
+        ; read next, may cover it). Length 0: no words, no sounds.
+        ; Output: A = 0, or the ROM's error. Destroys: BC, DE, HL
 ROOM_WORDS:
-        push    bc
-        push    af
-        call    SOUND_STOP              ; (its notes are in the file's old place)
-        pop     af
-        ld      hl, WORD_NAME + 2
-        call    NAME_DIGITS
-        ld      hl, PRI_BUF             ; (no file: no sounds, no words)
+        ld      hl, PRI_BUF             ; (none: no sounds, no words)
         xor     a
         ld      (hl), a
         inc     hl
         ld      (hl), a
         inc     hl
         ld      (hl), $ff
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
-        ld      de, WORD_NAME
+        ld      de, LD_ADDR             ; (its length, for now)
+        ld      bc, 2
         rst     $30
-        db      OS_CAS_OPEN
+        db      OS_CAS_BKIN
         or      a
-        jr      nz, RW_COPY
+        ret     nz
+        ld      bc, (LD_ADDR)
+        ld      a, b
+        or      c
+        jr      z, RW_COPY
         ld      de, PRI_BUF
-        ld      bc, WORDS_MAX
         rst     $30
-        db      OS_CAS_BKIN             ; (end of file first: the usual case)
-        rst     $30
-        db      OS_CAS_CLOSE
+        db      OS_CAS_BKIN
+        or      a
+        ret     nz
 RW_COPY:
-        ld      sp, (LD_SP)
         ld      hl, PRI_BUF
         ld      de, SND_VBASE
         ld      bc, WORDS_MAX
         call    COPY_TO_VRAM
-        pop     bc
+        xor     a
         ret
 
         ; A -> three decimal digits at HL. Destroys: A, B, HL

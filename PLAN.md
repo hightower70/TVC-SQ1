@@ -1581,6 +1581,19 @@ inventory, selection, no-file/restart and show.obj start from a calm
 moment. All pass; showtest's two runs differ only in the 2-row light at
 the top, one cycle apart: the show.obj box holds the game.)
 
+**One file per room (2026-12-23).** A room change opened R<nnn> and then
+W<nnn> (the words and sounds). R<nnn> now holds both: after the UPM
+header, dw the length of the words and sounds, those bytes
+(gen/build/w<nnn>.bin, incbin), then dw UNIT and the unit as before.
+ROOM_LOAD opens the file once: ROOM_WORDS reads the first part into
+PRI_BUF and copies it into the video RAM before the unit is read (it may
+cover PRI_BUF). A room change opens one file less; the full build has
+263 files instead of 345 (old W files are removed by roomunits.py).
+Measured from the card, a room change stalled about 2.2 s, two thirds
+of it in the card's routines. Messages (M) and views from files (V)
+stay their own files: the ROM reads sequentially, so inside a bigger
+file every message would read past the unit first.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
