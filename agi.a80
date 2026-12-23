@@ -103,7 +103,7 @@ START:
         VID_OUT
         ld      a, $ff                  ; no editor output: a DOS or card prints
         ld      (OS_EDITOR_OUT), a      ; "Searching", "Found" on our screen and
-        ei                              ; moves the CRTC cursor (irq.a80)
+        ei                              ; moves the CRTC cursor (irq.a80); quit: a cold reset
         ld      hl, VMSG_IMAGE          ; logic 0's message table into the free video RAM
         ld      de, VMSG_ADDR
         ld      bc, VMSG_SIZE

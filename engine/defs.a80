@@ -8,6 +8,7 @@ PROGRAM_START_ADDRESS   equ 6639        ; $19EF, BASIC program area
 P_SAVE          equ     $0003           ; mirror of port $02 (the ROM IRQ restores paging from it)
 IRQ_VECTOR      equ     $0038           ; IM 1 entry, in U0
 OS_EDITOR_OUT   equ     $0b0a           ; the ROM's device for class 2 output (the editor: 2)
+OS_COLD_FLAG    equ     $0b22           ; $ff: the next reset initialises everything (as power on)
 VIDEOMEM        equ     $8000           ; video RAM when paged into LAP2
 
 ; Ports

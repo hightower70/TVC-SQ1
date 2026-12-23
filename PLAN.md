@@ -1506,6 +1506,19 @@ Tested: rooms 1, 2, UI (save/restore give the same state), add.to.pic,
 show.obj; the full build from the NanoSD card (name, rooms 1-3, save,
 restore) with the unused low RAM filled with a pattern: still intact.
 
+**Quit after the move (2026-12-23).** Tested with the rebuilt YATE (Alt
+passes digits now) from the NanoSD card: ALT+5, ALT+7, ALT+2, ALT+Z work.
+Quitting showed two problems from the buffers in system RAM:
+- BASIC 2.2 keeps $0EB8-$0EC3 through a reset (the book counts it as
+  stack); garbage there gives a line number to what is typed ("7197 PRINT
+  12*3"). LOW_B starts at $0F00 now.
+- A warm reset keeps more of what the game used and left a black screen.
+  Quit sets COLD-FLAG ($0B22 = $ff): the reset is as power on (with the
+  card: its boot menu, if it is set to come up), and the editor's output
+  is set up again by it.
+After any cold reset the ROM (or YATE) drops the first key or two typed,
+also without the game.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

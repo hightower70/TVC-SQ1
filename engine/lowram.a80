@@ -4,11 +4,13 @@
         ;   $0100-$0AFF  the editor's screen copy, $0700-$073F (free), the
         ;                user-defined characters: only the screen editor uses
         ;                them, and the game switches its output off (agi.a80)
-        ;   $0EAC-$16AB  the ROM's stack area: its calls run on ours
+        ;   $0F00-$16AB  the ROM's stack area: its calls run on ours. Not from
+        ;                $0EAC as the book says: BASIC 2.2 keeps $0EB8-$0EC3
+        ;                through a reset (garbage there: "7197 PRINT" after quit)
         ;   $1700-$19EE  BASIC's work area: BASIC does not run again (quit
         ;                resets the machine); still unused
-        ; Not $0040-$00FF (the cards' buffers) and not $0B00-$0EAB (system
-        ; variables, the tape's and a card's file buffers).
+        ; Not $0040-$00FF (the cards' buffers) and not $0B00-$0EFF (system
+        ; variables, the tape's and a card's file buffers, BASIC's).
         ;
         ; Included where no output is open, so nothing here is in agi.bin.
         ; START clears LOW_A and LOW_B (the file's ds were zeros) and copies
@@ -37,7 +39,7 @@ LOW_A_END:
         assert  BPE_TABLE == LOW_A
         assert  LOW_A_END <= $0b00
 
-        org     $0eac
+        org     $0f00
 LOW_B:
         ; window.a80
 ROW_TEXTC       ds      48

@@ -230,8 +230,9 @@ TQ_KEY:
         jr      nz, TQ_KEY
 TQ_NOW:
         di
-        ld      a, 2                    ; BASIC's screen output back (agi.a80)
-        ld      (OS_EDITOR_OUT), a
+        ld      a, $ff                  ; a cold reset: the game's buffers are in the
+        ld      (OS_COLD_FLAG), a       ; system RAM a warm one keeps (lowram.a80), and the
+                                        ; editor's output comes back (agi.a80)
         ld      hl, TQ_RESET
         ld      de, $4000
         ld      bc, TQ_RESET_END - TQ_RESET
