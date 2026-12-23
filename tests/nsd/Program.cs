@@ -1,3 +1,4 @@
+using YATE.Core.Emulation.Debugging;
 using YATE.Automation.Capture;
 using YATE.Core.Emulation.Files;
 using YATE.Automation;
@@ -43,19 +44,45 @@ foreach (var b in (Environment.GetEnvironmentVariable("BRK") ?? "").Split(',', S
     var rg = machine.Core.Cpu.Registers;
     Console.WriteLine($"{b}: {st.Reason} PC={rg.PC:X4} AF={rg.AF:X4} BC={rg.BC:X4} DE={rg.DE:X4} HL={rg.HL:X4} SP={rg.SP:X4}");
 }
+// PROBE=name@addr[:memaddr],...: each time addr runs, "H name frame BC=.. mem=4 bytes at memaddr"
+var probes = new Dictionary<ushort, (string Name, ushort Mem)>();
+foreach (var pr in (Environment.GetEnvironmentVariable("PROBE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+{
+    var na = pr.Split('@'); var am = na[1].Split(':');
+    ushort pa = Convert.ToUInt16(am[0], 16);
+    probes[pa] = (na[0], am.Length > 1 ? Convert.ToUInt16(am[1], 16) : (ushort)0);
+    machine.Debugger.AddExecute(machine.ParseAddress(am[0]));
+}
 for (int f = 0; f < frames; f += step)
 {
-    await machine.RunAsync(step);
+    if (probes.Count == 0) await machine.RunAsync(step);
+    else
+    {
+        ulong target = machine.Core.Diagnostics.TotalFrames + (ulong)step;
+        while (machine.Core.Diagnostics.TotalFrames < target)
+        {
+            var st = await machine.RunAsync((int)(target - machine.Core.Diagnostics.TotalFrames));
+            if (st.Reason != DebugStopReason.Breakpoint) break;
+            var rg = machine.Core.Cpu.Registers;
+            if (probes.TryGetValue(rg.PC, out var pb))
+                Console.WriteLine($"H {pb.Name} {machine.Core.Diagnostics.TotalFrames} BC={rg.BC:X4} mem=" + string.Join(" ", Enumerable.Range(0, 4).Select(i => machine.Core.Memory.Read((ushort)(pb.Mem + i)).ToString("X2"))));
+            await machine.StepAsync(StepKind.Into, false, 1);
+        }
+    }
     frameNow = f + step;
-    // JUMP=frame:room:CYCLE_LOGIC0:NEW_ROOM (hex addresses): at the next logic cycle, new.room(room)
-    if (Environment.GetEnvironmentVariable("JUMP") is { } jp && int.Parse(jp.Split(':')[0]) == f + step)
+    // JUMP=frame:room:CYCLE_LOGIC0:NEW_ROOM (hex addresses): at the next logic cycle, new.room(room);
+    // several jumps: JUMPS=frame:room;frame:room... with JUMPAT=CYCLE_LOGIC0:NEW_ROOM
+    string? jp = Environment.GetEnvironmentVariable("JUMP");
+    if (Environment.GetEnvironmentVariable("JUMPS") is { } jl)
+        jp = jl.Split(';').Where(e => int.Parse(e.Split(':')[0]) == f + step).Select(e => e + ":" + Environment.GetEnvironmentVariable("JUMPAT")).FirstOrDefault();
+    if (jp is not null && int.Parse(jp.Split(':')[0]) == f + step)
     {
         var j = jp.Split(':');
-        var st = await machine.RunToAsync(machine.ParseAddress(j[2]), 3000);
+        var st = await machine.RunToAsync(machine.ParseAddress(j[2]), 200);
         var rg = machine.Core.Cpu.Registers;
-        rg.A = byte.Parse(j[1]);
-        rg.PC = Convert.ToUInt16(j[3], 16);
-        Console.WriteLine($"jump to room {j[1]}: {st.Reason}");
+        if (st.Reason == DebugStopReason.AddressReached || st.Reason == DebugStopReason.Breakpoint) { rg.A = byte.Parse(j[1]);
+        rg.PC = Convert.ToUInt16(j[3], 16); }
+        Console.WriteLine($"jump to room {j[1]} at {f + step}: {st.Reason}");
     }
     if (Environment.GetEnvironmentVariable("WATCH") is { } wt && f + step >= int.Parse(Environment.GetEnvironmentVariable("WFROM") ?? "0"))
         Console.WriteLine($"W {f + step}: " + string.Join(" ", wt.Split(',').Select(a => machine.Core.Memory.Read(Convert.ToUInt16(a, 16)).ToString("X2"))));
