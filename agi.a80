@@ -223,5 +223,7 @@ PIC_FILE_LEN    equ     128 + PIC.PIC_TABLE_END - PIC.PIC_START
         ; The transient area: the priority data of the room's picture, then
         ; its unit (gen/build/room_NNN.a80, each written to RNNN.CAS)
 PRI_BUF         equ     PROGRAM_END     ; (nothing needs it aligned)
-HEAP_END        equ     $c000           ; the loop heap: unpacked loops (object.a80)
+HEAP_END        equ     $ba00           ; the loop heap: unpacked loops (object.a80)
+GROUP_BUF       equ     $ba00           ; sprite.a80's group buffer (256-aligned; for now
+GROUP_SIZE      equ     1536            ; below the heap's end, later in U3)
         include "build/rooms.a80"

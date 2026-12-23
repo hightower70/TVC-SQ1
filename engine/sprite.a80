@@ -13,7 +13,15 @@
         ;      under the new rectangle, draw the cel with the priority test
         ;   4. note the rectangle for SPRITE_BLIT, which copies it to the
         ;      screen right after the frame interrupt
-        ; Objects outside every group are not touched. The compose buffer
+        ; Objects outside every group are not touched. A group is composed
+        ; in the group buffer (GROUP_BUF) when it fits there: its rectangle
+        ; is copied in from the compose buffer, composed with a stride of 8,
+        ; 16, 32 or 64 bytes (the smallest that holds its width; no row
+        ; crosses a 256-byte page), and copied back; a larger one is
+        ; composed in the compose buffer itself. The drawing target (GBASE,
+        ; GSTRIDE, GY0, GBX0) is the compose buffer except while a group is
+        ; composed, so DRAW_CEL and the copies work for add.to.pic and
+        ; show.obj (pic.a80) as before. The compose buffer
         ; is a second play field (168 lines of 64 bytes) that always holds
         ; what the screen will show after the next SPRITE_BLIT (a new
         ; picture goes into both: SHOW_PICTURE), so a compose address and
@@ -80,6 +88,12 @@ D_Y1            db      0
 D_BX0           db      0
 D_BX1           db      0
 BLIT_COUNT      db      0               ; rectangles for SPRITE_BLIT
+GBASE           dw      COMPOSE         ; the drawing target: play line GY0, byte GBX0 is at
+GSTRIDE         dw      SCREEN_WIDTH    ; GBASE (256-aligned), GSTRIDE bytes a line (8..64,
+GSHIFT          db      6               ; 1 << GSHIFT)
+GY0             db      0
+GBX0            db      0
+GROUP_IN_BUF    db      0               ; this group is composed in GROUP_BUF
 BEST_OBJ        dw      0
 GROUP_ALONE     db      0               ; the group has one member
 
@@ -350,6 +364,54 @@ SU_EMPTY:
         jp      SU_GROUP
 
 SU_COMPOSE:
+        ; 1. the group buffer, if the group fits: the stride, then the
+        ; rectangle from the compose buffer
+        call    DIRTY_SIZE                      ; A = bytes, B = rows
+        ld      c, a
+        ld      de, 8 * 256 + 3                 ; D = stride, E = shift
+SU_STRIDE:
+        ld      a, d
+        cp      c
+        jr      nc, SU_STRIDE_OK
+        add     a, a
+        ld      d, a
+        inc     e
+        jr      SU_STRIDE
+SU_STRIDE_OK:
+        ld      l, b                            ; rows << shift <= GROUP_SIZE?
+        ld      h, 0
+        ld      a, e
+SU_SIZE:
+        add     hl, hl
+        dec     a
+        jr      nz, SU_SIZE
+        push    de
+        ld      de, GROUP_SIZE + 1
+        or      a
+        sbc     hl, de
+        pop     de
+        ld      a, 0
+        jr      nc, SU_TARGET_SET               ; too big: the compose buffer
+        ld      a, d
+        ld      (GSTRIDE), a
+        ld      a, e
+        ld      (GSHIFT), a
+        ld      hl, GROUP_BUF
+        ld      (GBASE), hl
+        ld      a, (D_Y0)
+        ld      (GY0), a
+        ld      a, (D_BX0)
+        ld      (GBX0), a
+        ld      c, a
+        ld      a, (D_Y0)
+        call    CADDR                           ; HL = compose, DE = group buffer
+        ld      de, GROUP_BUF
+        call    GROUP_STEPS_IN
+        call    DIRTY_SIZE
+        call    RECT_COPY
+        ld      a, 1
+SU_TARGET_SET:
+        ld      (GROUP_IN_BUF), a
         ; 2. saved backgrounds back, last drawn first
         ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
         ld      b, OBJ_MAX
@@ -371,7 +433,7 @@ SU_RESTORE:
         jr      z, SU_RESTORE_NEXT
         ld      a, (ix + O_OY)
         ld      c, (ix + O_OBX)
-        call    CADDR
+        call    GADDR
         ex      de, hl                          ; DE = compose
         ld      l, (ix + O_SAVE)
         ld      h, (ix + O_SAVE + 1)
@@ -411,7 +473,7 @@ SU_PICK_NEXT:
         call    ORDER_TO_END
         ld      a, (ix + O_NBW)
         or      a
-        jr      z, SU_HIDDEN
+        jp      z, SU_HIDDEN
         ; alone in its group and not moved: the restore just put the saved
         ; background back, so the save buffer is right as it is
         ld      a, (GROUP_ALONE)
@@ -434,7 +496,7 @@ SU_PICK_NEXT:
 SU_SAVE:
         ld      a, (ix + O_NY)                  ; save the background
         ld      c, (ix + O_NBX)
-        call    CADDR
+        call    GADDR
         ld      e, (ix + O_SAVE)
         ld      d, (ix + O_SAVE + 1)
         ld      a, (ix + O_NBW)
@@ -450,6 +512,21 @@ SU_HIDDEN:
         jp      SU_DRAW
 
 SU_GROUP_DONE:
+        ; the group buffer back into the compose buffer, the target back to it
+        ld      a, (GROUP_IN_BUF)
+        or      a
+        jr      z, SU_BLIT_ENTRY
+        ld      a, (D_BX0)
+        ld      c, a
+        ld      a, (D_Y0)
+        call    CADDR
+        ex      de, hl                          ; DE = compose
+        ld      hl, GROUP_BUF
+        call    GROUP_STEPS_OUT
+        call    DIRTY_SIZE
+        call    RECT_COPY
+        call    TARGET_COMPOSE
+SU_BLIT_ENTRY:
         ; 4. the rectangle for SPRITE_BLIT
         ld      a, (BLIT_COUNT)
         add     a, a
@@ -679,6 +756,89 @@ VADDR:
         add     a, PLAY_LINE
         jp      LINE_ADDR
 
+        ; The drawing target's address. A - play field line, C - byte (both
+        ; inside the target). Output: HL. Destroys: A
+GADDR:
+        push    de
+        ld      hl, GY0
+        sub     (hl)
+        ld      l, a
+        ld      h, 0
+        ld      a, (GSHIFT)
+GA_SHIFT:
+        add     hl, hl
+        dec     a
+        jr      nz, GA_SHIFT
+        ld      a, (GBX0)
+        neg
+        add     a, c
+        add     a, l                            ; (the line starts at a multiple of the stride)
+        ld      l, a
+        ld      de, (GBASE)
+        add     hl, de
+        pop     de
+        ret
+
+        ; The drawing target back to the compose buffer. Destroys: A, HL
+TARGET_COMPOSE:
+        ld      hl, COMPOSE
+        ld      (GBASE), hl
+        ld      a, SCREEN_WIDTH
+        ld      (GSTRIDE), a
+        ld      a, 6
+        ld      (GSHIFT), a
+        xor     a
+        ld      (GY0), a
+        ld      (GBX0), a
+        ld      (GROUP_IN_BUF), a
+        ret
+
+        ; RECT_COPY's line steps for compose -> group buffer (IN) and back
+        ; (OUT), for the group's width. Destroys: A
+GROUP_STEPS_IN:
+        push    hl
+        ld      hl, RC_DST + 1                  ; the group buffer is the destination
+        jr      GS_SET
+GROUP_STEPS_OUT:
+        push    hl
+        ld      hl, RC_SRC + 1                  ; ... the source
+GS_SET:
+        push    bc
+        call    DIRTY_SIZE                      ; A = bytes
+        ld      b, a
+        ld      a, SCREEN_WIDTH
+        sub     b
+        ld      (RC_SRC + 1), a
+        ld      (RC_DST + 1), a
+        ld      a, (GSTRIDE)
+        sub     b
+        ld      (hl), a                         ; the group buffer's side
+        pop     bc
+        pop     hl
+        ret
+
+        ; A rectangle: HL - source, DE - destination, A - bytes a line, B - lines;
+        ; RC_SRC / RC_DST hold the steps to the next line. Destroys: A, BC, DE, HL
+RECT_COPY:
+        push    bc
+        call    LDI_ENTRY
+        ld      (RC_CALL + 1), bc
+        pop     af                              ; A = lines
+RC_ROW:
+RC_CALL:
+        call    LDI_CHAIN
+RC_SRC:
+        ld      bc, 0
+        add     hl, bc
+        ex      de, hl
+RC_DST:
+        ld      bc, 0
+        add     hl, bc
+        ex      de, hl
+        dec     a
+        jr      nz, RC_ROW
+        ret
+
         ;---------------------------------------------------------------------
         ; A - width (1..64). Output: BC - entry into LDI_CHAIN for that
         ; many LDIs, A - 64 - width
@@ -701,13 +861,17 @@ COPY_TO_LINEAR:
         push    bc
         call    LDI_ENTRY
         ld      (CTL_CALL + 1), bc
-        ld      (CTL_STEP + 1), a
+        ld      b, a                            ; 64 - width
+        ld      a, (GSTRIDE)
+        sub     SCREEN_WIDTH
+        add     a, b
+        ld      (CTL_STEP + 1), a               ; the target's stride - width
         pop     af                              ; A = rows
 CTL_ROW:
 CTL_CALL:
         call    LDI_CHAIN
 CTL_STEP:
-        ld      bc, 0                           ; 64 - width
+        ld      bc, 0                           ; stride - width
         add     hl, bc
         dec     a
         jr      nz, CTL_ROW
@@ -719,13 +883,17 @@ COPY_FROM_LINEAR:
         push    bc
         call    LDI_ENTRY
         ld      (CFL_CALL + 1), bc
-        ld      (CFL_STEP + 1), a
+        ld      b, a                            ; 64 - width
+        ld      a, (GSTRIDE)
+        sub     SCREEN_WIDTH
+        add     a, b
+        ld      (CFL_STEP + 1), a               ; the target's stride - width
         pop     af                              ; A = rows
 CFL_ROW:
 CFL_CALL:
         call    LDI_CHAIN
 CFL_STEP:
-        ld      bc, 0                           ; 64 - width
+        ld      bc, 0                           ; stride - width
         ex      de, hl
         add     hl, bc
         ex      de, hl
@@ -903,10 +1071,11 @@ DC_CLIP:
         ld      de, PRI_BUF
         add     hl, de
         ld      (DC_BLOCKP), hl
-        ld      a, (ix + O_NY)                  ; compose row of the top line
+        ld      a, (GBX0)                       ; the target's row of the top line
+        ld      c, a                            ; (at its first byte)
+        ld      a, (ix + O_NY)
         ld      (DC_LINE), a
-        ld      c, 0
-        call    CADDR
+        call    GADDR
         ld      (DC_ROWP), hl
         ld      l, (ix + O_CELP)
         ld      h, (ix + O_CELP + 1)
@@ -1028,8 +1197,10 @@ DC_MODE_SET:
         cp      high(DC_FAST)
         jp      z, DB_WHOLE_FAST
 DC_ROW:
-        ld      hl, (DC_ROWP)                   ; compose row
-        ld      a, l
+        ld      hl, (DC_ROWP)                   ; the target's row: its low byte
+        ld      a, (GBX0)                       ; as if the row began at screen
+        neg                                     ; byte 0 (wraps inside the page)
+        add     a, l
         ld      (DC_ROWLO + 1), a
 DF_XB:
         add     a, 0
@@ -1037,7 +1208,7 @@ DF_XB:
         ld      a, h
         ld      (DC_ROWHI + 1), a
         ld      (DF_ROWHI + 1), a
-        ld      de, SCREEN_WIDTH
+        ld      de, (GSTRIDE)
         add     hl, de
         ld      (DC_ROWP), hl
 DC_MODE:
@@ -1199,7 +1370,7 @@ DC_XOFF:
         ld      c, $55
 DC_EVEN:
 DC_ROWLO:
-        or      0
+        add     a, 0
         ld      l, a
 DC_ROWHI:
         ld      h, 0
@@ -1500,11 +1671,16 @@ DB_WHOLE:
         ld      (DBW_WB2 + 1), a
         ld      a, (DB_TAB + 1)
         ld      (DBW_TAB + 1), a
+        ld      a, (GSTRIDE)
+        ld      (DBW_STRIDE + 1), a
         ld      hl, (DC_ROWP)
+        ld      a, (GBX0)
+        ld      e, a
         ld      a, (DB_SB + 1)
+        sub     e
         add     a, l
         ld      e, a
-        ld      d, h                            ; DE = compose of the first byte
+        ld      d, h                            ; DE = the target's first byte
         ld      bc, (DB_PTR)
         ld      iy, (DC_CACHEP)
 DBW_ROW:
@@ -1536,7 +1712,8 @@ DBW_END:
         jr      nz, DBW_LOOP
         pop     de
 DBW_NEXT_ROW:
-        ld      a, e                            ; next compose row
+        ld      a, e                            ; the target's next row
+DBW_STRIDE:
         add     a, SCREEN_WIDTH
         ld      e, a
         jr      nc, DBW_NC

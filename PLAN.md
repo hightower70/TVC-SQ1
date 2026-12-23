@@ -1771,6 +1771,48 @@ and 11 were not useful here: 63 was at its ending message in the
 profiled window (the ship's flight comes at a different time after a
 jump), 11's bridge had almost nothing moving.
 
+**Step 2: the group buffer (2026-12-23).** sprite.a80 composes a group
+in GROUP_BUF (1,536 bytes, for now at $BA00 below the heap's end, which
+went down from $C000 to $BA00; every room still fits). The drawing
+target is GBASE / GSTRIDE / GY0 / GBX0: GADDR replaces CADDR for the
+restores, the saves and DRAW_CEL's rows; the stride is the smallest of
+8, 16, 32, 64 that holds the group's width, so a line never crosses a
+256-byte page and DRAW_CEL's "low byte of the row + screen byte" stays
+an 8-bit add (DC_ROWLO keeps the row's low byte minus GBX0, the add
+wraps inside the page; `or` became `add`). COPY_TO/FROM_LINEAR and
+DB_WHOLE take the stride from GSTRIDE. Outside SPRITE_UPDATE the target
+is the compose buffer (TARGET_COMPOSE), so add.to.pic and show.obj are
+unchanged.
+
+Differences from the step as planned: the group buffer is filled from
+the compose buffer and copied back to it after the group (RECT_COPY),
+and SPRITE_BLIT still blits from the compose buffer. Filling from the
+screen must wait: SPRITE_BLIT runs after the frame interrupt, so while a
+group is composed the screen can still be behind the compose buffer.
+A group too large for the buffer is composed in the compose buffer as
+before (no strips yet).
+
+Checked: the 2-room tests unchanged (rooms 1 and 2 0 bytes differ,
+save/restore/inventory/restart, add2 0 differ, show.obj); a sweep of all
+rooms (tests/groupcount.py, probe at SU_TARGET_SET): 11,056 groups in
+the group buffer, 16 too large, in rooms 11 (3), 33 (2), 41 (1),
+46 (7), 63 (3); no crash, the screens looked right.
+
+| Room | Cycles/s (step 1) | Groups | LDI_CHAIN (step 1) | WF_LOOP wait (step 1) | Idle |
+|---|---|---|---|---|---|
+| 2 | 14.8 (16.5) | 247 | 6.1% (3.5%) | 9.8% (15.1%) | 10% |
+| 6 | 9.7 (10.6) | 174 | 4.4% (2.5%) | 19.9% (24.7%) | 23% |
+| 42 | 11.8 (13.4) | 238 | 5.4% (2.2%) | 23.8% (31.9%) | 27% |
+
+This step pays two copies a group (in and back), 2-3 points of CPU in
+LDI_CHAIN plus the setup, and 9-12% fewer cycles a second: a cycle that
+misses its frame waits for the next one, so the loss in cycles is larger
+than in CPU. In the end design the copy back goes (the group buffer is
+blitted to the screen instead of the compose buffer) and the copy in
+reads the screen, so one copy remains. Still to do for step 4: the
+fill from the screen after the pending blits, and strips (or another
+place) for the 16 large groups.
+
 ### 15.6 Risks
 
 - **Room 24 has 22 bytes spare.** The new code grows the engine and moves
