@@ -53,18 +53,28 @@ def write_cas(path, data):
 
 
 def logic_refs(game):
-    """Per logic: the logics it calls, the views it loads or sets (constants)."""
+    """Per logic: the logics it calls, the views it loads or sets (constants),
+    the pictures it loads or draws other than the room's own (v0): through a
+    variable, the number last given to it before (SQ1: assignn(64, 42) then
+    load.pic(64) or draw.pic(64))"""
     refs = {}
     for n in game.ids('LOGIC'):
         d = game.raw('LOGIC', n)
         ln = d[0] | d[1] << 8
         c = L.Compiler(n, d[2:2 + ln], L.messages_of(d, 2 + ln))
-        calls, views = set(), set()
+        calls, views, pics, last = set(), set(), set(), {}
         for it in c.scan():
             if it[1] != 'act':
                 continue
             name, args = it[2], it[3]
-            if name == 'call':
+            if name == 'assignn':
+                last[args[0]] = args[1]
+            elif name in ('load.pic', 'draw.pic', 'overlay.pic') and args[0] != 0:
+                if args[0] in last:
+                    pics.add(last[args[0]])
+                else:
+                    print('roomunits: logic %d: %s(v%d) without a number before' % (n, name, args[0]))
+            elif name == 'call':
                 calls.add(args[0])
             elif name == 'load.view':
                 views.add(args[0])
@@ -72,7 +82,7 @@ def logic_refs(game):
                 views.add(args[1])
                 if args[0] == 0:
                     EGO_VIEWS.add(args[1])
-        refs[n] = (calls, views)
+        refs[n] = (calls, views, pics)
     return refs
 
 
@@ -155,10 +165,12 @@ def contents(game, build, refs=None):
                 continue
             tree.add(n)
             todo += sorted(refs[n][0])
-        views = {EGO_VIEW}
+        views, pics = {EGO_VIEW}, {r}
         for n in tree:
             views |= refs[n][1]
-        rooms[r] = (sorted(tree), sorted(v for v in views if v in have_views), [r] if r in have_pics else [])
+            pics |= refs[n][2]
+        rooms[r] = (sorted(tree), sorted(v for v in views if v in have_views),
+                    sorted(p for p in pics if p in have_pics))
     return rooms
 
 
