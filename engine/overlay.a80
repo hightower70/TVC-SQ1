@@ -1,11 +1,23 @@
         ;*********************************************************************
-        ; The overlay AGIUI (engine/ui.a80, the file AGIUI.CAS): status,
-        ; save.game, restore.game and restart.game. Each time one of them
+        ; The overlays: code read in when it runs and relocated where it
+        ; was read to. AGIUI (engine/ui.a80, the file AGIUI.CAS): status,
+        ; save.game, restore.game and restart.game; each time one of them
         ; runs, the loop heap is emptied (its loops are unpacked again when
-        ; drawn) and the overlay read to its start and relocated there.
-        ; The room units leave room for it (OVL_NEED, roomunits.py); if it
-        ; does not fit or cannot be read, the command does nothing.
+        ; drawn) and the overlay read to its start. AGIPIC (engine/pic.a80):
+        ; add.to.pic, read in after the heap's loops (addpic.a80). The room
+        ; units leave room for them (OVL_NEED, ADD_NEED: roomunits.py); if
+        ; one does not fit or cannot be read, the command does nothing.
+        ;
+        ; A file: dw its size without the table, dw relocations, dw the
+        ; address it was assembled at; jp per entry; the code; the table
+        ; (dw offset from that address of each address to relocate; it may
+        ; hold another overlay's entries too: those outside the file are
+        ; left out). sjasmplus writes a table from the previous pass's
+        ; entries, so its end would move in the last pass after code used
+        ; it: the tables are padded to OVL_RELOCS entries ($ffff: outside).
         ;*********************************************************************
+
+OVL_RELOCS      equ     128
 
 OVL_STATUS      equ     0               ; the overlay's entries
 OVL_SAVE        equ     1
@@ -14,8 +26,10 @@ OVL_RESTART     equ     3
 CURSOR_KEYS     equ     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
 
 OVL_NAME        db      5, "AGIUI"
-OVL_HDR         dw      0, 0            ; its size (without the table), relocations
+OVL_HDR         dw      0, 0, 0         ; its size (without the table), relocations, address
 OVL_ENTRY       db      0
+OVL_AT          dw      0               ; where it is read to
+OVL_DELTA       dw      0               ; that - the address it was assembled at
 
 A_STATUS:
         ld      a, OVL_STATUS
@@ -28,19 +42,27 @@ A_RESTORE_GAME:
         jr      OVL_RUN
 A_RESTART_GAME:
         ld      a, OVL_RESTART
-        ; A = entry: the overlay loaded, then that entry
+        ; A = entry of AGIUI: the heap emptied, AGIUI at its start
 OVL_RUN:
-        ld      (OVL_ENTRY), a
+        push    af
         call    HEAP_FLUSH
+        pop     af
+        ld      hl, (HEAP_BASE)
+        ld      de, OVL_NAME
+        ; A - entry, HL - where to (up to VIEW_LOW), DE - file name:
+        ; that overlay read in, relocated, and its entry run (it returns to
+        ; the caller's caller)
+OVL_LOAD:
+        ld      (OVL_ENTRY), a
+        ld      (OVL_AT), hl
         ld      (LD_SP), sp
         ld      sp, LOAD_STACK_TOP
-        ld      de, OVL_NAME
         rst     $30
         db      OS_CAS_OPEN
         or      a
         jp      nz, OR_FAIL
         ld      de, OVL_HDR
-        ld      bc, 4
+        ld      bc, 6
         rst     $30
         db      OS_CAS_BKIN
         or      a
@@ -49,19 +71,19 @@ OVL_RUN:
         add     hl, hl
         ld      de, (OVL_HDR)
         add     hl, de
-        ld      de, (HEAP_BASE)
+        ld      de, (OVL_AT)
         add     hl, de
         ex      de, hl
         ld      hl, (VIEW_LOW)
         or      a
         sbc     hl, de
         jp      c, OR_FAIL_CLOSE
-        ld      hl, (HEAP_BASE)         ; the rest of it (after the header)
-        ld      de, 4
+        ld      hl, (OVL_AT)            ; the rest of it (after the header)
+        ld      de, 6
         add     hl, de
         ex      de, hl
         ld      hl, (OVL_HDR)
-        ld      bc, -4
+        ld      bc, -6
         add     hl, bc
         ld      b, h
         ld      c, l
@@ -69,7 +91,7 @@ OVL_RUN:
         db      OS_CAS_BKIN
         or      a
         jp      nz, OR_FAIL_CLOSE
-        ld      hl, (HEAP_BASE)         ; the table after it
+        ld      hl, (OVL_AT)            ; the table after it
         ld      de, (OVL_HDR)
         add     hl, de
         ex      de, hl
@@ -87,7 +109,12 @@ OR_READ:
         rst     $30
         db      OS_CAS_CLOSE
         ld      sp, (LD_SP)
-        ld      hl, (HEAP_BASE)         ; relocated
+        ld      hl, (OVL_AT)            ; relocated
+        ld      de, (OVL_HDR + 4)
+        or      a
+        sbc     hl, de
+        ld      (OVL_DELTA), hl
+        ld      hl, (OVL_AT)
         ld      de, (OVL_HDR)
         add     hl, de
         ld      bc, (OVL_HDR + 2)
@@ -100,31 +127,36 @@ OR_REL:
         ld      d, (hl)
         inc     hl
         push    hl
-        ld      hl, (HEAP_BASE)
+        ld      hl, (OVL_HDR)           ; in this file?
+        scf
+        sbc     hl, de
+        jr      c, OR_NEXT
+        ld      hl, (OVL_AT)
         add     hl, de
         ld      e, (hl)                 ; the address there
         inc     hl
         ld      d, (hl)
         push    hl
-        ld      hl, (HEAP_BASE)
+        ld      hl, (OVL_DELTA)
         add     hl, de
         ex      de, hl
         pop     hl
         ld      (hl), d
         dec     hl
         ld      (hl), e
+OR_NEXT:
         pop     hl
         dec     bc
         jr      OR_REL
 OR_GO:
-        ld      a, (OVL_ENTRY)          ; jp entry: at 4 + 3 * entry
+        ld      a, (OVL_ENTRY)          ; jp entry: at 6 + 3 * entry
         ld      e, a
         add     a, a
         add     a, e
-        add     a, 4
+        add     a, 6
         ld      e, a
         ld      d, 0
-        ld      hl, (HEAP_BASE)
+        ld      hl, (OVL_AT)
         add     hl, de
         jp      (hl)                    ; (it returns to the logic)
 OR_FAIL_CLOSE:

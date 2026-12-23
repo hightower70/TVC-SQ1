@@ -59,6 +59,8 @@ BLIT_STACK      equ     1
         include "engine/logic.a80"
         include "engine/cycle.a80"
         include "engine/object.a80"
+        include "engine/addpic.a80"
+PIC_NEED        equ     PIC.PIC_TABLE_END - PIC.PIC_START   ; the overlay AGIPIC with its table
         include "engine/loader.a80"
         include "engine/message.a80"
         include "engine/window.a80"
@@ -152,6 +154,17 @@ UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
         include "engine/ui.a80"
         endmodule
         assert  UI.UI_TABLE_END <= OVL_NEED     ; the room units leave the heap this much
+        outend
+
+        output  "AGIPIC.CAS"
+PIC_FILE_LEN    equ     128 + PIC_NEED
+        db      1, 0, (PIC_FILE_LEN / 128) & 255, PIC_FILE_LEN / 32768, PIC_FILE_LEN % 128
+        ds      123, 0
+        org     $4000                   ; (outside UI's addresses: engine/pic.a80)
+        module  PIC
+        include "engine/pic.a80"
+        endmodule
+        assert  PIC_NEED <= ADD_NEED            ; rooms with add.to.pic leave this after their loop
         outend
 
         ;---------------------------------------------------------------------

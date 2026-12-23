@@ -1,0 +1,159 @@
+        ;*********************************************************************
+        ; add.to.pic: a cel made part of the picture (AGI 2, as ScummVM's
+        ; addToPic; tools/pic2tvc.py add_to_pic does the same on the raw
+        ; priority screen, for the build's room checks).
+        ;
+        ; The visual: the drawn objects' backgrounds go back into the
+        ; compose buffer, the cel is drawn there by DRAW_CEL (a pixel where
+        ; its priority >= the picture's) and, once the picture is on the
+        ; screen, both are blitted; the objects are drawn again at the
+        ; cycle's update.
+        ; The priority data: an opaque cel pixel writes the priority where
+        ; the picture holds 3..p (control lines 0-2 stay); margin 0-3 adds
+        ; the outline of a box of that control line at the cel's base. The
+        ; touched rows are unpacked, changed and packed again, bottom-up so
+        ; each row sees the row below it new: a control pixel's priority is
+        ; the one below it, so a change can climb rows above the cel. The
+        ; rows after the cel first move to the top of the room left for it
+        ; (the room unit starts there: roomunits.py reserves what the
+        ; room's calls need), the new rows are written downwards in front
+        ; of them, then everything moves down behind the rows kept. A row
+        ; that does not fit stays as it was and ends the change.
+        ;
+        ; Recorded in the picture script (savegame.a80) for restore. Here:
+        ; the command, the script and the cel's loop (in the loop heap);
+        ; the drawing and the priority data: the overlay AGIPIC
+        ; (engine/pic.a80), read in just above the loop.
+        ;*********************************************************************
+
+ADD_OBJ         equ     U3_DATA_END     ; a scratch object for SPRITE_PLACE / DRAW_CEL
+PIC_NAME        db      6, "AGIPIC"
+
+ADD_ARGS:                               ; view, loop, cel, x, y, priority, margin
+ADD_VIEW        db      0
+ADD_LOOP        db      0
+ADD_CEL         db      0
+ADD_X           db      0
+ADD_Y           db      0
+ADD_PRI         db      0
+ADD_MARGIN      db      0
+PIC_SHOWN       db      0               ; show.pic since draw.pic: the screen shows the compose buffer
+
+A_ADD_TO_PIC:
+        pop     hl
+        ld      de, ADD_ARGS
+        ld      b, 7
+ATP_ARG:
+        ld      a, (hl)
+        inc     hl
+        ld      (de), a
+        inc     de
+        djnz    ATP_ARG
+        jr      ATP_RECORD
+A_ADD_TO_PIC_V:
+        pop     hl
+        ld      bc, ADD_ARGS
+ATP_VAR:
+        ARG_VAR
+        ld      (bc), a
+        inc     bc
+        ld      a, c
+        cp      low(ADD_ARGS + 7)
+        jr      nz, ATP_VAR
+ATP_RECORD:
+        push    hl
+        ld      hl, PIC_SCRIPT          ; into the picture script, if there is room
+        ld      a, (hl)
+        cp      PIC_SCRIPT_SIZE - 8
+        jr      nc, ADD_TO_PIC
+        ld      e, a
+        add     a, 8
+        ld      (hl), a
+        inc     hl
+        ld      d, 0
+        add     hl, de
+        ld      (hl), SCR_ADD
+        inc     hl
+        ex      de, hl
+        ld      hl, ADD_ARGS
+        ld      bc, 7
+        ldir
+
+        ; ADD_ARGS into the picture (the script's replay comes here too)
+ADD_TO_PIC:
+        ld      a, (PIC_LOADED)
+        or      a
+        ret     z
+        ld      hl, ADD_OBJ
+        ld      de, ADD_OBJ + 1
+        ld      bc, OBJ_SIZE - 1
+        ld      (hl), 0
+        ldir
+        ld      ix, ADD_OBJ
+        ld      a, (ADD_VIEW)
+        call    VIEW_ADDR
+        ld      a, h
+        or      l
+        jr      nz, ATP_VIEW
+        ld      a, (ADD_VIEW)
+        call    VIEW_LOAD               ; not in the unit: from its file
+        ld      a, h
+        or      l
+        ret     z
+ATP_VIEW:
+        ld      (ix + O_VIEW), l
+        ld      (ix + O_VIEW + 1), h
+        ld      hl, ADD_LOOP
+        ld      a, (hl)
+        ld      (ix + O_LOOP), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ix + O_CEL), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ix + O_X), a
+        inc     hl
+        ld      a, (hl)
+        ld      (ix + O_Y), a
+        inc     hl
+        ld      a, (hl)                 ; priority 0: from y
+        or      a
+        jr      nz, ATP_PRI
+        ld      a, (ADD_Y)
+        call    PRIORITY_OF_Y
+ATP_PRI:
+        ld      (ix + O_PRI), a
+        call    ATP_LOOP
+        ret     z
+        ld      hl, (HEAP_PTR)          ; room for the overlay after the loop?
+        ld      de, PIC_NEED
+        add     hl, de
+        ex      de, hl
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jr      nc, ATP_LOAD
+        call    HEAP_FLUSH              ; no: the loop alone in the heap
+        ld      ix, ADD_OBJ
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        call    ATP_LOOP
+        ret     z
+ATP_LOAD:
+        ld      hl, (HEAP_PTR)
+        ld      de, PIC_NAME
+        xor     a
+        jp      OVL_LOAD                ; (OVL_LOAD fails quietly if it does not fit)
+
+        ; ADD_OBJ's loop and cel. NZ: there
+ATP_LOOP:
+        call    LOOP_ADDR
+        ret     z                       ; no room for the loop
+        call    SPRITE_PLACE
+        ld      l, (ix + O_CELP)
+        ld      h, (ix + O_CELP + 1)
+        inc     hl
+        inc     hl
+        bit     7, (hl)                 ; a byte cel (the game's views: all; AGIPIC draws only these)
+        ret

@@ -1283,6 +1283,50 @@ are free too. Tightest rooms now: 67 (unit ends 1023 bytes below
 Tested: Ctrl+A in room 1 shows the About text; inventory, save, restore,
 restart and rooms 1, 2 as before; the full build starts.
 
+**Step 6: add.to.pic (2026-12-23).** Every call at run time (none baked
+in at build time, unlike 5.6's first idea: one path, and draw.pic of
+another picture or a restore needs it anyway). AGI 2's rules (ScummVM's
+addToPic): an opaque pixel writes priority p (0: from y) where the screen
+holds 3..p, control lines 0-2 stay; margin 0-3 adds the outline of a box
+of that control line at the cel's base, as tall as the rows above y in
+y's band (at most the cel); margin 4+ none.
+- Resident (`engine/addpic.a80`, 282 bytes): the commands, the picture
+  script entry (SCR_ADD + the 7 arguments; SCRIPT_REPLAY replays it),
+  the scratch object ADD_OBJ (U3, after the controller tables) and its
+  loop in the heap.
+- Overlay AGIPIC (`engine/pic.a80`, 951 bytes + table), read in just
+  above the heap's last loop (the heap emptied first if it does not fit):
+  the drawn objects' backgrounds back, the cel by DRAW_CEL into the
+  compose buffer (its odd-x rows after the overlay's code), blitted once
+  the picture is shown (`PIC_SHOWN`); then the priority data. The game's
+  cels are byte cels: a pixel is opaque where it is not the transparent
+  byte's.
+- The priority data is changed in place: the rows after the cel move to
+  the top of the room left (up to the room unit), the touched rows are
+  unpacked, changed and packed again bottom-up (a control pixel's
+  priority is the one below it, so changes climb above the cel while
+  they change something) and written downwards, then everything moves
+  down; offsets and block map rows again. A row that does not fit ends
+  the change. roomunits.py simulates every constant call of the room on
+  each of its pictures (`pic2tvc.add_to_pic` on the raw screen) and
+  reserves the growth + 32 (+512 with add.to.pic.v): +32 .. +628 bytes,
+  room 64 +4164 (priority 15 cels with holes). Rooms with add.to.pic
+  also leave add's loop + 6 + ADD_NEED (1280) to the heap.
+- Two overlays: sjasmplus writes one relocation table of all RELOCATE
+  blocks, each from the previous pass. So AGIPIC is assembled at $4000
+  (its header gives the address; the loader takes only entries inside
+  the file and adds load - address), and both tables are padded to
+  OVL_RELOCS (128) $ffff entries so nothing moves in the last pass.
+- Margins (full build): room 67 794 bytes under the heap rule, 70 1155,
+  57 1371, 24 1643.
+Tested: room 2 entered with flag 86 (the dead body) and add.to.pic run
+mid-room twice (over the ego: drawn behind the body's priority, no
+leftovers): the priority data equals pic2tvc's byte for byte; a save
+with the add restored from room 1 and from room 2 replays it (same
+data); inventory, save, restore, restart, rooms 1, 2 as before; the full
+build starts. Not tested: rooms other than 2, add.to.pic.v, a margin box
+seen by the ego's walking.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

@@ -40,6 +40,7 @@ EGO_VIEW = 0
 REGION_ROOMS = 3        # a logic in this many rooms or more: the views only it uses are files
 DISK_SLACK = 256        # loaded views leave the room's largest loop and this much to the heap
 OVL_NEED = 1536         # ... and at least this much: the overlay AGIUI runs there (engine/overlay.a80)
+ADD_NEED = 1280         # with add.to.pic: the overlay AGIPIC after the loop it draws (engine/addpic.a80)
 
 
 def write_cas(path, data):
@@ -69,6 +70,39 @@ def logic_refs(game):
                 views.add(args[1])
         refs[n] = (calls, views)
     return refs
+
+
+ADD_SLACK = 32          # room for the priority data's growth: past what the room's add.to.pic calls need
+ADD_VAR_SLACK = 512     # ... and this much when one takes its arguments from variables
+
+
+def logic_adds(game):
+    """Per logic: its add.to.pic calls (argument tuples), whether it has an add.to.pic.v."""
+    adds = {}
+    for n in game.ids('LOGIC'):
+        d = game.raw('LOGIC', n)
+        ln = d[0] | d[1] << 8
+        c = L.Compiler(n, d[2:2 + ln], L.messages_of(d, 2 + ln))
+        consts, var = [], False
+        for it in c.scan():
+            if it[1] == 'act' and it[2] == 'add.to.pic':
+                consts.append(tuple(it[3]))
+            elif it[1] == 'act' and it[2] == 'add.to.pic.v':
+                var = True
+        adds[n] = (consts, var)
+    return adds
+
+
+def priority_room(game, pri, adds, cels):
+    """Size of a picture's priority data after every add.to.pic of adds."""
+    pri = [list(r) for r in pri]
+    for view, loop, cel, x, y, p, margin in adds:
+        if view not in cels:
+            cels[view] = agiread.decode_view(game.raw('VIEW', view))
+        loops = cels[view]
+        if loop < len(loops) and cel < len(loops[loop]):
+            P.add_to_pic(pri, loops[loop][cel], x, y, p, margin)
+    return len(P.priority_rle(pri))
 
 
 def contents(game, build, refs=None):
@@ -152,6 +186,9 @@ def main():
     includes = []
     on_disk = disk_views(game, build, rooms, logic_refs(game))
     files_done = {}
+    ladds = logic_adds(game)
+    pri_raw = {}
+    cels = {}
     for r, (logics, views, pics) in rooms.items():
         disk = on_disk[r]
         views = [v for v in views if v not in disk]
@@ -183,11 +220,24 @@ def main():
                 open(os.path.join(out_dir, 'pic_%03d.zx7' % p), 'wb').write(packed)
                 open(os.path.join(out_dir, 'pri_%03d.zx7' % p), 'wb').write(ppacked)
                 pic_done[p] = (len(prle), spec.get('offset', 16), len(packed), len(ppacked))
+                pri_raw[p] = pri
             praw, offset, vsize, psize = pic_done[p]
             pri_max = max(pri_max, praw)
             pic_lines += ['PIC_%03d: incbin "build/pic_%03d.zx7"   ; %d bytes' % (p, p, vsize),
                           'PRI_%03d: incbin "build/pri_%03d.zx7"   ; %d bytes (%d unpacked)' % (p, p, psize, praw)]
-        lines += ['        org     PRI_BUF + %d            ; after the priority data' % pri_max,
+        # add.to.pic grows the priority data in place (engine/addpic.a80):
+        # room for all the room's calls on any of its pictures
+        adds = [a for n in logics for a in ladds[n][0]]
+        var = any(ladds[n][1] for n in logics)
+        pri_cap = pri_max
+        if adds or var:
+            for p in pics:
+                if p not in pri_raw:
+                    pri_raw[p] = agiread.render_picture(game.raw('PIC', p))[1]
+                pri_cap = max(pri_cap, priority_room(game, pri_raw[p], adds, cels))
+            pri_cap += ADD_SLACK + (ADD_VAR_SLACK if var else 0)
+        lines += ['        org     PRI_BUF + %d            ; after the priority data (%d) and room for add.to.pic'
+                  % (pri_cap, pri_max),
                   'UNIT:',
                   '        dw      ROOM_MAGIC',
                   '        db      %d' % r,
@@ -207,11 +257,13 @@ def main():
         lines += ['        include "logic/logic_%03d.a80"' % n for n in logics]
         loop_max = 0
         vsize = 0
+        bigs = {v: files_done[v][1] for v in disk}
         for v in views:
             vl, size, big = V.convert_packed(game, v, tables)
             lines += vl
             vsize += size
             loop_max = max(loop_max, big)
+            bigs[v] = big
         groups = set(resident_said)
         for n in logics:
             groups |= said.get(n, set())
@@ -219,7 +271,13 @@ def main():
         lines += ['PIC_DATA:                       ; the loop heap may start here once the pictures are drawn']
         lines += pic_lines
         write_cas(os.path.join(ROOT, 'W%03d.CAS' % r), bytes(wdata))   # (loader.a80: into the video RAM)
-        lines += ['LOOP_NEED       equ     %d' % max(max(loop_max, disk_loop) + 6 + DISK_SLACK, OVL_NEED),
+        need = max(max(loop_max, disk_loop) + 6 + DISK_SLACK, OVL_NEED)
+        if adds or var:     # the loop add.to.pic draws, then AGIPIC
+            add_loop = max([bigs.get(a[0], max(loop_max, disk_loop)) for a in adds] +
+                           [max(loop_max, disk_loop) if var else 0])
+            need = max(need, add_loop + 6 + ADD_NEED)
+            lines.append('        assert  PIC_DATA + %d <= HEAP_END   ; add.to.pic\'s loop and AGIPIC' % need)
+        lines += ['LOOP_NEED       equ     %d' % need,
                   'UNIT_END:',
                   '        assert  UNIT_END <= HEAP_END    ; the file must load below U3',
                   '        assert  %d <= WORDS_MAX          ; the word list (file W%03d)' % (len(wdata), r),
@@ -231,10 +289,11 @@ def main():
             f.write('\n'.join(lines) + '\n')
         includes.append('        include "build/room_%03d.a80"' % r)
         print('roomunits: room %d: %d logics, %d views (%d bytes packed), %d from files (%d bytes), %d pictures, '
-              'priority %d bytes, %d words (%d bytes)' % (r, len(logics), len(views), vsize, len(disk),
-              sum(files_done[v][0] for v in disk), len(pics), pri_max, wcount, len(wdata)))
+              'priority %d bytes (+%d), %d words (%d bytes)' % (r, len(logics), len(views), vsize, len(disk),
+              sum(files_done[v][0] for v in disk), len(pics), pri_max, pri_cap - pri_max, wcount, len(wdata)))
     with open(os.path.join(out_dir, 'rooms.a80'), 'w') as f:
-        f.write('; generated by tools/roomunits.py - do not edit\nOVL_NEED        equ     %d\n' % OVL_NEED + '\n'.join(includes) + '\n')
+        f.write('; generated by tools/roomunits.py - do not edit\nOVL_NEED        equ     %d\nADD_NEED        equ     %d\n'
+                % (OVL_NEED, ADD_NEED) + '\n'.join(includes) + '\n')
 
 
 if __name__ == '__main__':

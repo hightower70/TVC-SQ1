@@ -116,6 +116,48 @@ def priority_rle(pri):
     return bytes(blocks) + bytes(table) + b''.join(rows)
 
 
+def priority_band(y):
+    """AGI's priority of a line: 4 above line 48, then 5..14 every 12 lines."""
+    return 4 if y < 48 else 5 + (y - 48) // 12
+
+
+def add_to_pic(pri, cel, x, y, p, margin):
+    """add.to.pic on the raw priority screen, as AGI 2 does it (ScummVM's
+    addToPic): an opaque cel pixel writes priority p (0: from y) where
+    the screen holds 3..p (control lines 0-2 stay); then, for margin
+    0-3, the outline of a box of that control value at the cel's base,
+    as tall as the rows above y in y's priority band (at most the cel).
+    engine/addpic.a80 does the same on the row RLE."""
+    w, h, tc, rows = cel
+    if p == 0:
+        p = priority_band(y)
+    top = y - h + 1
+    w = min(w, agiread.WIDTH - x)
+    for i, row in enumerate(rows):
+        yy = top + i
+        if not 0 <= yy < agiread.HEIGHT:
+            continue
+        for j in range(min(len(row), w)):
+            if row[j] != tc and 2 < pri[yy][x + j] <= p:
+                pri[yy][x + j] = p
+    if margin > 3:
+        return
+    band, bh, cy = priority_band(y), 0, y
+    while True:
+        bh += 1
+        if cy <= 0:
+            break
+        cy -= 1
+        if priority_band(cy) != band:
+            break
+    bh = min(bh, h)
+    btop = y - bh + 1
+    for yy in range(btop, y + 1):
+        xs = range(x, x + w) if yy in (y, btop) else (x, x + w - 1)
+        for xx in xs:
+            pri[yy][xx] = margin
+
+
 def tvc_rgb(c):
     """Approximate RGB of a TVC colour for previews."""
     i, g, r, b = (c >> 3) & 1, (c >> 2) & 1, (c >> 1) & 1, c & 1

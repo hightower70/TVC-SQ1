@@ -23,7 +23,7 @@ OS_CAS_CLOSEW   equ     $54
 OS_BUFFERED     equ     $0b6b           ; the ROM's flag: CREATE makes a buffered file (several blocks)
 
 SCR_DRAW        equ     1               ; picture script: draw.pic, db picture
-SCR_ADD         equ     2               ; add.to.pic, 7 bytes (to come)
+SCR_ADD         equ     2               ; add.to.pic, db its 7 arguments (addpic.a80)
 PIC_SCRIPT_SIZE equ     128
 
 PIC_SCRIPT      db      0               ; bytes used after this one
@@ -156,8 +156,12 @@ SR_LOOP:
         ld      hl, (SR_PTR)
         jr      SR_LOOP
 SR_ADD:
-        ld      de, 7                   ; (add.to.pic: to come)
-        add     hl, de
+        ld      de, ADD_ARGS
+        ld      bc, 7
+        ldir
+        ld      (SR_PTR), hl
+        call    ADD_TO_PIC
+        ld      hl, (SR_PTR)
         jr      SR_LOOP
 
         ; restart.game, once RETURN was pressed: the game from the start

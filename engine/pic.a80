@@ -1,0 +1,665 @@
+        ;*********************************************************************
+        ; The overlay AGIPIC (engine/overlay.a80 reads it in after the loop
+        ; heap's last loop and relocates it): add.to.pic's drawing and its
+        ; change of the priority data (engine/addpic.a80 has the command and
+        ; gives ADD_OBJ its cel).
+        ;
+        ; Assembled at $4000 inside module PIC (the relocation table
+        ; sjasmplus writes holds the entries of both overlays: the loader
+        ; takes those inside the file): dw size without the table, dw
+        ; OVL_RELOCS, dw $4000; jp entry; the code; the table.
+        ;*********************************************************************
+
+PIC_START:
+        dw      PIC_END - PIC_START
+        dw      OVL_RELOCS
+        dw      PIC_START
+        RELOCATE_START
+        jp      PIC_ADD
+
+PA_VARS         equ     ADD_OBJ + OBJ_SIZE  ; (U3, after the controller tables)
+PA_ROW          equ     PA_VARS         ; row being changed
+PA_TOP          equ     PA_VARS + 1     ; first row of the cel
+PA_BOXTOP       equ     PA_VARS + 2     ; first row of the box (> y: none)
+PA_X0           equ     PA_VARS + 3     ; first column
+PA_W            equ     PA_VARS + 4     ; columns (clipped at 160)
+PA_HIM          equ     PA_VARS + 5     ; the box's control code + 1, << 4
+PA_LH           equ     PA_VARS + 6     ; page of the row being changed
+PA_BH           equ     PA_VARS + 7     ; page of the row below it (changed already)
+PA_CHANGED      equ     PA_VARS + 8
+PA_WR           equ     PA_VARS + 9     ; 2 bytes: where the next row goes (downwards)
+PA_CAP          equ     PA_VARS + 11    ; 2 bytes: end of the room for the priority data
+PA_CEL          equ     PA_VARS + 13    ; 2 bytes: the cel's rows
+PA_BW           equ     PA_VARS + 15    ; the cel's bytes a row
+PA_VARS_END     equ     PA_VARS + 16
+        assert  PA_VARS_END <= PSTACK
+
+PA_LINE_A       equ     PRI_SPAN        ; two rows unpacked (160 bytes, page aligned)
+PA_LINE_B       equ     TEXT_BUF
+PA_ENC          equ     TEXT_BUF + 160  ; a row packed (up to 320 bytes)
+        assert  PA_ENC + 320 <= TEXT_BUF_END
+
+        ; ADD_OBJ: its cel drawn into the picture
+PIC_ADD:
+        ld      ix, ADD_OBJ
+        ld      a, (ix + O_PRI)
+        ld      (PC_P + 1), a
+        inc     a
+        ld      (PC_CMP + 1), a
+        ld      a, (ix + O_NBW)
+        or      a
+        jr      z, ATP_PRIORITY         ; off the screen: only the priority data
+        ld      hl, PIC_FREE            ; DRAW_CEL's odd-x rows (ODD_CEL): after
+        ld      (ix + A_ODDBUF), l      ; the code, where the table was
+        ld      (ix + A_ODDBUF + 1), h
+        ld      a, (ix + O_W)           ; h * (w / 2 + 1) bytes
+        srl     a
+        inc     a
+        ld      e, a
+        ld      a, (ix + O_NH)
+        call    MUL8
+        ld      de, PIC_FREE
+        add     hl, de
+        ex      de, hl
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jr      c, ATP_PRIORITY         ; no room: not drawn (roomunits.py: ADD_NEED)
+        call    ERASE_DRAWN
+        ld      ix, ADD_OBJ
+        call    DRAW_CEL
+        ld      ix, ADD_OBJ
+        ld      a, (PIC_SHOWN)
+        or      a
+        jr      z, ATP_PRIORITY
+        ld      a, (ix + O_NY)
+        ld      b, (ix + O_NH)
+        ld      c, (ix + O_NBX)
+        ld      e, (ix + O_NBW)
+        call    BLIT_ONE
+
+ATP_PRIORITY:
+        ld      ix, ADD_OBJ
+        ld      l, (ix + O_CELP)        ; db w, h, $80 | table, transparent byte, 0, rows
+        ld      h, (ix + O_CELP + 1)
+        ld      a, (ix + O_W)
+        ld      c, a                    ; width
+        inc     a
+        srl     a
+        ld      (PA_BW), a              ; bytes a row
+        inc     hl
+        ld      b, (hl)                 ; height
+        inc     hl
+        inc     hl
+        ld      a, (hl)                 ; transparent byte
+        ld      (PC_TB + 1), a
+        inc     hl
+        inc     hl
+        ld      (PA_CEL), hl
+        ld      a, (ADD_Y)
+        cp      168
+        ret     nc
+        inc     a
+        sub     b
+        ret     c                       ; above the picture
+        ld      (PA_TOP), a
+        ld      a, (ADD_X)
+        ld      (PA_X0), a
+        cp      160
+        ret     nc
+        add     a, c
+        jr      c, ATP_CLIP
+        cp      161
+        jr      c, ATP_WIDTH
+ATP_CLIP:
+        ld      a, (PA_X0)
+        neg
+        add     a, 160
+        ld      c, a
+ATP_WIDTH:
+        ld      a, c
+        ld      (PA_W), a
+        ; the box: as tall as the rows above y in y's band, at most the cel
+        ld      a, 255
+        ld      (PA_BOXTOP), a
+        ld      a, (ADD_MARGIN)
+        cp      4
+        jr      nc, ATP_ROWS
+        inc     a
+        rlca
+        rlca
+        rlca
+        rlca
+        ld      (PA_HIM), a
+        ld      a, (ADD_Y)
+        call    PRIORITY_OF_Y
+        ld      c, a                    ; the band
+        ld      a, (ADD_Y)
+        ld      e, a                    ; the box's top so far
+ATP_BAND:
+        ld      a, (PA_TOP)
+        cp      e
+        jr      z, ATP_BOX              ; the cel's height
+        ld      a, e
+        or      a
+        jr      z, ATP_BOX
+        dec     a
+        push    af
+        call    PRIORITY_OF_Y
+        cp      c
+        pop     de
+        jr      nz, ATP_BOX0
+        ld      e, d
+        jr      ATP_BAND
+ATP_BOX0:
+        ld      a, d
+        inc     a
+        ld      e, a
+ATP_BOX:
+        ld      a, e
+        ld      (PA_BOXTOP), a
+
+ATP_ROWS:
+        ; the rows after the cel to the top of the room
+        ld      hl, (ROOM_HDR)
+        ld      (PA_CAP), hl
+        ld      a, 167
+        call    PA_ROW_START
+        call    PA_ROW_END
+        push    hl                      ; end of the data
+        ld      a, (ADD_Y)
+        inc     a
+        call    PA_ROW_START
+        ex      de, hl
+        pop     hl
+        push    hl
+        or      a
+        sbc     hl, de
+        ld      b, h
+        ld      c, l                    ; bytes after the cel
+        ld      hl, (PA_CAP)
+        or      a
+        sbc     hl, bc
+        ld      (PA_WR), hl
+        pop     hl
+        ld      a, b
+        or      c
+        jr      z, ATP_MOVED
+        dec     hl
+        ld      de, (PA_CAP)
+        dec     de
+        lddr
+ATP_MOVED:
+        ; the row below the cel (new, as it is kept)
+        ld      a, high(PA_LINE_A)
+        ld      (PA_LH), a
+        ld      a, high(PA_LINE_B)
+        ld      (PA_BH), a
+        ld      a, (ADD_Y)
+        cp      167
+        jr      z, ATP_BOTTOM
+        ld      hl, (PA_WR)
+        ld      a, high(PA_LINE_B)
+        call    PA_DECODE
+        jr      ATP_FIRST
+ATP_BOTTOM:
+        ld      hl, PA_LINE_B           ; (a control line at the bottom: priority 15)
+        ld      b, 160
+ATP_15:
+        ld      (hl), 15
+        inc     l
+        djnz    ATP_15
+ATP_FIRST:
+        ld      a, (ADD_Y)
+        ld      (PA_ROW), a
+PA_LOOP:
+        xor     a
+        ld      (PA_CHANGED), a
+        ld      a, (PA_ROW)
+        call    PA_ROW_START
+        ld      a, (PA_LH)
+        call    PA_DECODE
+        ld      a, (PA_TOP)
+        ld      b, a
+        ld      a, (PA_ROW)
+        sub     b
+        jr      c, PA_ABOVE
+        ; the cel's row
+        ld      hl, PA_BW
+        ld      e, (hl)
+        call    MUL8
+        ld      de, (PA_CEL)
+        add     hl, de
+        call    PA_CEL_ROW
+        ; the box
+        ld      a, (PA_BOXTOP)
+        ld      b, a
+        ld      a, (PA_ROW)
+        cp      b
+        jr      c, PA_THROUGH
+        ld      a, (PA_X0)
+        ld      e, a
+        ld      a, (PA_W)
+        ld      b, a
+        ld      a, (PA_ROW)
+        ld      hl, PA_BOXTOP
+        cp      (hl)
+        jr      z, PA_BOXLINE
+        ld      hl, ADD_Y
+        cp      (hl)
+        jr      z, PA_BOXLINE
+        call    PA_BOX_AT               ; the sides
+        ld      a, e
+        add     a, b
+        dec     a
+        ld      e, a
+        call    PA_BOX_AT
+        jr      PA_THROUGH
+PA_BOXLINE:
+        call    PA_BOX_AT
+        inc     e
+        djnz    PA_BOXLINE
+        jr      PA_THROUGH
+PA_ABOVE:
+PA_THROUGH:
+        ; control pixels: the priority below them
+        ld      a, (PA_X0)
+        ld      l, a
+        ld      a, (PA_W)
+        ld      b, a
+PA_TH_PX:
+        ld      a, (PA_LH)
+        ld      h, a
+        ld      a, (hl)
+        ld      c, a
+        and     $f0
+        jr      z, PA_TH_NEXT
+        ld      e, a
+        ld      a, (PA_BH)
+        ld      h, a
+        ld      a, (hl)
+        and     15
+        or      e
+        cp      c
+        jr      z, PA_TH_NEXT
+        ld      e, a
+        ld      a, (PA_LH)
+        ld      h, a
+        ld      (hl), e
+        ld      a, 1
+        ld      (PA_CHANGED), a
+PA_TH_NEXT:
+        inc     l
+        djnz    PA_TH_PX
+        ; above the cel only as long as something changes
+        ld      a, (PA_TOP)
+        ld      b, a
+        ld      a, (PA_ROW)
+        cp      b
+        jr      nc, PA_PACK
+        ld      a, (PA_CHANGED)
+        or      a
+        jr      z, PA_STOP
+PA_PACK:
+        call    PA_ENCODE               ; BC = bytes
+        ld      hl, (PA_WR)
+        or      a
+        sbc     hl, bc
+        push    hl
+        push    bc
+        ld      a, (PA_ROW)
+        call    PA_ROW_START
+        ex      de, hl
+        pop     bc
+        pop     hl
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      c, PA_STOP              ; it would go over rows not read yet
+        ld      (PA_WR), hl
+        ex      de, hl
+        ld      hl, PA_ENC
+        ldir
+        call    PA_BLOCKS
+        ld      a, (PA_LH)              ; this row is the one below the next
+        ld      hl, PA_BH
+        ld      b, (hl)
+        ld      (hl), a
+        ld      a, b
+        ld      (PA_LH), a
+        ld      hl, PA_ROW
+        ld      a, (hl)
+        or      a
+        jr      z, PA_DONE0
+        dec     (hl)
+        jp      PA_LOOP
+PA_STOP:
+        ld      hl, PA_ROW              ; row not changed: the first kept one
+        inc     (hl)
+        jr      PA_DONE
+PA_DONE0:
+        ; (row 0 written)
+PA_DONE:
+        ; the rows from PA_ROW on: down behind the rows kept
+        ld      a, (PA_ROW)
+        call    PA_ROW_START
+        ex      de, hl                  ; DE = where they go
+        ld      hl, (PA_CAP)
+        ld      bc, (PA_WR)
+        or      a
+        sbc     hl, bc
+        ld      b, h
+        ld      c, l
+        ld      hl, (PA_WR)
+        push    de
+        ld      a, b
+        or      c
+        jr      z, PA_TABLE
+        ldir
+PA_TABLE:
+        pop     de                      ; their row offsets again
+        ld      a, (PA_ROW)
+        cp      168
+        ret     nc
+        ld      l, a
+        neg
+        add     a, 168
+        ld      b, a
+        ld      h, 0
+        add     hl, hl
+        push    de
+        ld      de, PRI_BUF + PRI_BLOCKS
+        add     hl, de
+        pop     de
+        push    hl
+        ld      hl, -PRI_BUF
+        add     hl, de
+        ex      de, hl                  ; DE = offset of the row
+        pop     hl
+PT_ROW:
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        push    hl
+        ld      hl, PRI_BUF
+        add     hl, de
+        call    PA_ROW_END
+        ld      de, -PRI_BUF
+        add     hl, de
+        ex      de, hl
+        pop     hl
+        djnz    PT_ROW
+        ret
+
+        ; Start of row A's runs (A = 168: PA_ROW_END of row 167 is not
+        ; asked this way). Output: HL. Destroys: DE
+PA_ROW_START:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      de, PRI_BUF + PRI_BLOCKS
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, PRI_BUF
+        add     hl, de
+        cp      168
+        ret     c
+        ld      a, 167                  ; row 168: the end of row 167
+        call    PA_ROW_START
+        ; HL - a row's runs. Output: HL - after them. Destroys: A
+PA_ROW_END:
+        xor     a
+PRE_RUN:
+        add     a, (hl)
+        inc     hl
+        inc     hl
+        cp      160
+        jr      c, PRE_RUN
+        ret
+
+        ; Row runs at HL -> 160 values on page A. Destroys: A, B, DE, HL
+PA_DECODE:
+        ld      d, a
+        ld      e, 0
+PAD_RUN:
+        ld      b, (hl)
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+PAD_PUT:
+        ld      (de), a
+        inc     e
+        djnz    PAD_PUT
+        ld      a, e
+        cp      160
+        jr      c, PAD_RUN
+        ret
+
+        ; The row on page PA_LH -> runs at PA_ENC. Output: BC - bytes.
+        ; Destroys: A, DE, HL
+PA_ENCODE:
+        ld      a, (PA_LH)
+        ld      h, a
+        ld      l, 0
+        ld      de, PA_ENC
+PE_RUN:
+        ld      c, (hl)
+        ld      b, 0
+PE_LEN:
+        inc     b
+        inc     l
+        ld      a, l
+        cp      160
+        jr      z, PE_OUT
+        ld      a, (hl)
+        cp      c
+        jr      z, PE_LEN
+PE_OUT:
+        ex      de, hl
+        ld      (hl), b
+        inc     hl
+        ld      (hl), c
+        inc     hl
+        ex      de, hl
+        ld      a, l
+        cp      160
+        jr      c, PE_RUN
+        ex      de, hl
+        ld      de, PA_ENC
+        or      a
+        sbc     hl, de
+        ld      b, h
+        ld      c, l
+        ret
+
+        ; The block map row of PA_ROW from the row on page PA_LH
+        ; (lowest priority << 4 | highest per 16 columns). Destroys: A, BC, DE, HL
+PA_BLOCKS:
+        ld      a, (PA_ROW)
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, de
+        ld      de, PRI_BUF
+        add     hl, de
+        ex      de, hl
+        ld      a, (PA_LH)
+        ld      h, a
+        ld      l, 0
+        ld      c, 10
+PB_BLOCK:
+        push    de
+        ld      de, $000f               ; D = highest, E = lowest
+        ld      b, 16
+PB_PX:
+        ld      a, (hl)
+        inc     l
+        and     15
+        cp      e
+        jr      nc, PB_1
+        ld      e, a
+PB_1:
+        cp      d
+        jr      c, PB_2
+        ld      d, a
+PB_2:
+        djnz    PB_PX
+        ld      a, e
+        rlca
+        rlca
+        rlca
+        rlca
+        or      d
+        pop     de
+        ld      (de), a
+        inc     de
+        dec     c
+        jr      nz, PB_BLOCK
+        ret
+
+        ; The cel row at HL (screen bytes, a pixel is opaque where it is
+        ; not the transparent byte's) onto the row on page PA_LH: an opaque
+        ; pixel sets the priority where the row holds 3..p (control lines
+        ; 0-2 stay). Destroys: A, BC, DE, HL
+PA_CEL_ROW:
+        ld      a, (PA_X0)
+        ld      e, a
+        ld      a, (PA_LH)
+        ld      d, a
+        ld      a, (PA_W)
+        ld      b, a
+        ld      c, $aa                  ; the left pixel's bits first
+PC_PX:
+        ld      a, (hl)
+PC_TB:
+        xor     0                       ; (the transparent byte)
+        and     c
+        jr      z, PC_NEXT
+        ld      a, (de)
+        cp      $10
+        jr      c, PC_PRI
+        and     $f0
+        cp      $40                     ; water (3): drawn over
+        jr      z, PC_P
+        jr      PC_NEXT
+PC_PRI:
+PC_CMP:
+        cp      0                       ; (priority + 1)
+        jr      nc, PC_NEXT
+PC_P:
+        ld      a, 0                    ; (priority)
+        ld      (de), a
+PC_NEXT:
+        inc     e
+        rrc     c                       ; after the right pixel: the next byte
+        jr      nc, PC_SAME
+        inc     hl
+PC_SAME:
+        djnz    PC_PX
+        ret
+
+        ; Box pixel E: the box's control line over the priority below it.
+        ; Destroys: A, C, HL
+PA_BOX_AT:
+        ld      a, (PA_BH)
+        ld      h, a
+        ld      l, e
+        ld      a, (hl)
+        and     15
+        ld      hl, PA_HIM
+        or      (hl)
+        ld      c, a
+        ld      a, (PA_LH)
+        ld      h, a
+        ld      l, e
+        ld      (hl), c
+        ret
+
+        ; The drawn objects' backgrounds back into the compose buffer (and
+        ; onto the screen once the picture is there), last drawn first; they
+        ; are drawn again at the next update. Destroys: A, BC, DE, HL, IX
+ERASE_DRAWN:
+        ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
+        ld      b, OBJ_MAX
+ED_LOOP:
+        push    bc
+        push    hl
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        or      h
+        jr      z, ED_NEXT
+        push    hl
+        pop     ix
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, ED_NEXT
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, ED_NEXT
+        ld      a, (ix + O_OY)
+        ld      c, (ix + O_OBX)
+        call    CADDR
+        ex      de, hl
+        ld      l, (ix + O_SAVE)
+        ld      h, (ix + O_SAVE + 1)
+        ld      a, (ix + O_OBW)
+        ld      b, (ix + O_OH)
+        call    COPY_FROM_LINEAR
+        ld      a, (PIC_SHOWN)
+        or      a
+        jr      z, ED_NEXT
+        ld      a, (ix + O_OY)
+        ld      b, (ix + O_OH)
+        ld      c, (ix + O_OBX)
+        ld      e, (ix + O_OBW)
+        call    BLIT_ONE
+ED_NEXT:
+        pop     hl
+        dec     hl
+        dec     hl
+        pop     bc
+        djnz    ED_LOOP
+        jp      SPRITE_FORGET
+
+        ; The compose buffer's rectangle onto the screen now: A - top line,
+        ; B - rows, C - first byte (even), E - bytes (even). Destroys: A, BC, DE, HL
+BLIT_ONE:
+        push    af
+        push    bc
+        push    de
+        call    SPRITE_BLIT             ; (what is pending first)
+        pop     de
+        pop     bc
+        pop     af
+        ld      (D_Y0), a
+        add     a, b
+        dec     a
+        ld      (D_Y1), a
+        ld      a, c
+        ld      (D_BX0), a
+        add     a, e
+        dec     a
+        ld      (D_BX1), a
+        ld      hl, D_Y0
+        ld      de, BLIT_LIST
+        ld      bc, 4
+        ldir
+        ld      a, 1
+        ld      (BLIT_COUNT), a
+        jp      SPRITE_BLIT
+PIC_FREE:                               ; (from here on free once relocated)
+        RELOCATE_END
+PIC_END:
+PIC_TABLE:
+        RELOCATE_TABLE  PIC_START
+        ds      PIC_TABLE + 2 * OVL_RELOCS - $, $ff     ; (padded: overlay.a80)
+PIC_TABLE_END:

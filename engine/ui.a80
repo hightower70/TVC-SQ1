@@ -5,7 +5,7 @@
         ; screen), save.game, restore.game and restart.game (their boxes).
         ;
         ; Assembled at 0 inside module UI: dw the file's size without the
-        ; table, dw the number of relocations; the entries (jp each); the
+        ; table, dw the number of relocations, dw 0; the entries (jp each); the
         ; code; then the relocation table (dw offset of each address to
         ; add the load address to). The resident part is reached by its
         ; labels as usual; it reaches this only through OVL_RUN.
@@ -13,7 +13,8 @@
 
 UI_START:
         dw      UI_END - UI_START
-        dw      (UI_TABLE_END - UI_TABLE) / 2
+        dw      OVL_RELOCS
+        dw      UI_START
         RELOCATE_START
         jp      UI_STATUS               ; OVL_STATUS
         jp      UI_SAVE                 ; OVL_SAVE
@@ -473,4 +474,5 @@ SG_OTHER        db      "That game was saved by another version.", 0
 UI_END:
 UI_TABLE:
         RELOCATE_TABLE
+        ds      UI_TABLE + 2 * OVL_RELOCS - $, $ff      ; (padded: overlay.a80)
 UI_TABLE_END:

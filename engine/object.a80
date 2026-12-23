@@ -2385,6 +2385,8 @@ DP_FOUND:
         call    dzx7_turbo
         ld      a, 1
         ld      (PIC_LOADED), a
+        xor     a
+        ld      (PIC_SHOWN), a          ; (addpic.a80)
         ld      hl, (ROOM_HDR)          ; the packed pictures are free now
         ld      de, RH_PIC_DATA
         add     hl, de
@@ -2401,6 +2403,8 @@ DP_NONE:
         ; show.pic: the compose buffer onto the screen
 A_SHOW_PIC:
         call    WIN_PLAY_CLEAR          ; the popup and display's text go
+        ld      a, 1
+        ld      (PIC_SHOWN), a
         VID_IN
         ld      a, (BAND_COUNT)
         or      a
