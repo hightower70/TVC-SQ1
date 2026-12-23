@@ -7,3 +7,4 @@
 *.json
 nsd/bin/
 nsd/obj/
+*.st
