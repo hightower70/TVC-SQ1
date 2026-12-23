@@ -1747,7 +1747,7 @@ play field in rooms 67 and 68 (text screens).
    (PORTLOG / a probe on RST $30) in the sweep: none between room
    changes.
 
-### 15.6 Progress
+### 15.5 Progress
 
 **Step 1: the baseline (2026-12-23).** tests/profroom.sh: the full build
 in fast mode (Ctrl+F, v10 = 1), ego walking, 10 s profiled; probes count
@@ -1771,7 +1771,7 @@ and 11 were not useful here: 63 was at its ending message in the
 profiled window (the ship's flight comes at a different time after a
 jump), 11's bridge had almost nothing moving.
 
-### 15.5 Risks
+### 15.6 Risks
 
 - **Room 24 has 22 bytes spare.** The new code grows the engine and moves
   the heap's start up (removing the COMPOSE code wins some back). If it
