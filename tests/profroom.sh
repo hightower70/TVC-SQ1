@@ -6,7 +6,7 @@ g(){ grep "^$1: " ../../allrooms/agi.sym | sed 's/.*0x0000//'; }
 N=$1; R=$2; W=${3:-!Right}
 J=""; [ "$R" != 0 ] && J="3300:$R"
 P=${P:-3700}; E=$((P+500))
-JUMPS="$J" JUMPAT="$(g CYCLE_LOGIC0):$(g NEW_ROOM)" PROBE="Y@$(g CYCLE_LOGIC0),G@$(g SU_COMPOSE):$(g D_Y0)" \
+JUMPS="$J" JUMPAT="$(g CYCLE_LOGIC0):$(g NEW_ROOM)" PROBE="${XPROBE}Y@$(g CYCLE_LOGIC0),G@$(g SU_COMPOSE):$(g D_Y0)" \
  LATE="1500:Roger\n;3100:\n;3150:\n;3200:!Ctrl+F;3500:\n;3550:$W" PROF=$P PROFOUT=prof_$N.txt \
  ./bin/Release/net10.0/nsd.exe "D:/Projects/Retro/TVC/agi/TVCAGI/allrooms" $E 'yyyy\n' prof_$N.png x.st true > probe_$N.txt 2>&1
 cy=$(awk -v p=$((P+150)) -v e=$((E+150)) '/^H Y/ && $3>p && $3<=e' probe_$N.txt | wc -l); gr=$(awk -v p=$((P+150)) -v e=$((E+150)) '/^H G/ && $3>p && $3<=e' probe_$N.txt | wc -l)

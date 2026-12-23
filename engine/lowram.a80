@@ -26,7 +26,6 @@ VARS            ds      256             ; (256-aligned: logic.a80)
 FLAGS           ds      32              ; (right after VARS: AGI_START clears both, saves keep both)
 
         ; sprite.a80
-BLIT_LIST       ds      4 * OBJ_MAX     ; copies of D_Y0, D_Y1, D_BX0, D_BX1
 DRAW_ORDER      ds      2 * OBJ_MAX     ; objects in the order they were last drawn
 OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
 

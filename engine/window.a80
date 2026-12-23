@@ -322,8 +322,15 @@ BO_TEXT:
 
 BO_INK          db      0
 
-        ; Closes a band: B = r0, C = r1. Destroys: A, BC, DE, HL
+        ; Closes a band: B = r0, C = r1. Destroys: A, BC, DE, HL (IX)
 BAND_CLOSE:
+        ifdef   GAME_OBJECTS            ; the compose buffer holds no objects: the
+        push    bc                      ; objects under it off the screen first
+        push    ix                      ; (drawn again at the next update)
+        call    BAND_ERASE
+        pop     ix
+        pop     bc
+        endif
         push    bc
         ld      a, c
         dec     a
@@ -392,6 +399,39 @@ BC_STILL:
         jr      c, BC_BACK
         VID_OUT
         ret
+
+        ifdef   GAME_OBJECTS
+        ; Before band B .. C - 1 closes: if a drawn object meets its play
+        ; lines, the objects off the screen (sprite.a80). Destroys: A, BC, DE, HL, IX
+BAND_ERASE:
+        ld      a, (PIC_SHOWN)
+        or      a
+        ret     z
+        ld      a, c
+        dec     a                       ; the last row
+        cp      ROW_PLAY0
+        ret     c
+        cp      ROW_PLAY1 + 1
+        jr      c, BE_LAST
+        ld      a, ROW_PLAY1
+BE_LAST:
+        sub     ROW_PLAY0
+        add     a, a
+        add     a, a
+        add     a, 3
+        ld      c, a                    ; C = its last play line
+        ld      a, b
+        cp      ROW_PLAY1 + 1
+        ret     nc
+        sub     ROW_PLAY0
+        jr      nc, BE_FIRST
+        xor     a
+BE_FIRST:
+        add     a, a
+        add     a, a
+        ld      b, a                    ; B = the first
+        jp      ERASE_OBJECTS
+        endif
 
         ; Z if CRTC row A is shown (not hidden by a band). Destroys: HL
 ROW_SHOWN:

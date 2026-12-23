@@ -33,7 +33,6 @@ BLIT_STACK equ  1                               ; 0: LDI copy
 
         ; Buffers that the game keeps below the program (engine/lowram.a80)
 NUM_BUFFER      ds      4
-BLIT_LIST       ds      4 * OBJ_MAX
 DRAW_ORDER      ds      2 * OBJ_MAX
 OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
 
@@ -550,3 +549,6 @@ PRI_BUF         ds      PRI_MAX                 ; priority data of the picture
 
 PROGRAM_END:
         assert  PROGRAM_END <= VIDEOMEM
+GROUP_BUF       equ     (PROGRAM_END + 63) & $ffc0      ; sprite.a80's group buffer
+GROUP_SIZE      equ     1536
+        assert  GROUP_BUF + GROUP_SIZE <= VIDEOMEM

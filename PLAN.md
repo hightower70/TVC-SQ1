@@ -1721,21 +1721,26 @@ play field in rooms 67 and 68 (text screens).
    the screen; strips for large groups; SPRITE_BLIT from it. COMPOSE
    still exists in this step (windows, show.pic use it), so each part
    can be checked against the old screens (spritecheck, states.sh).
-3. **Picture redraw without COMPOSE.** The packed pictures to U3 (room
+3. **Sprites off COMPOSE** (done first: the order changed, see 15.5).
+   The group buffer filled from the screen and blitted from; strips;
+   COMPOSE holds the picture and the add.to.pic cels only; a closing
+   band, add.to.pic and show.pic take the objects off the screen and
+   forget them.
+4. **Picture redraw without COMPOSE.** The packed pictures to U3 (room
    file layout: roomunits.py; ROOM_LOAD copies them up); draw.pic and
    show.pic unpack into the video RAM; the add.to.pic list and its
    redraw; objects re-saved and drawn after it.
-4. **Windows.** Copy the hidden rows into the flushed loop cache when a
+5. **Windows.** Copy the hidden rows into the flushed loop cache when a
    band opens, put them back when it closes; objects under an open band
    compose into the copy; the fallback (unpack again) for large ones;
    show.obj's box from its own small save.
-5. **Remove COMPOSE.** U3 map: GROUP_BUF, logic 0's messages, the
+6. **Remove COMPOSE.** U3 map: GROUP_BUF, logic 0's messages, the
    pictures, the loop cache's second area. Check the tests and every
    room's screens (the probe sweep with screenshots).
-6. **Views at room entry.** roomunits.py: the room's V views go into its
+7. **Views at room entry.** roomunits.py: the room's V views go into its
    room file (or are read right after it); VIEW_LOAD finds them in
    memory; the loop heap spans both areas.
-7. **Messages in memory.** Per logic: the room file carries the messages
+8. **Messages in memory.** Per logic: the room file carries the messages
    of the logics that fit (roomunits.py decides with the budget), MSG_LOAD
    reads from memory when they are there, from the M file otherwise.
    Logic 0's messages loaded once at start into U3.
@@ -1809,9 +1814,65 @@ LDI_CHAIN plus the setup, and 9-12% fewer cycles a second: a cycle that
 misses its frame waits for the next one, so the loss in cycles is larger
 than in CPU. In the end design the copy back goes (the group buffer is
 blitted to the screen instead of the compose buffer) and the copy in
-reads the screen, so one copy remains. Still to do for step 4: the
-fill from the screen after the pending blits, and strips (or another
-place) for the 16 large groups.
+reads the screen, so one copy remains. Still to do: the fill from the
+screen after the pending blits, and strips (or another place) for the
+16 large groups.
+
+**Step 3: sprites off the compose buffer (2026-12-24).** The plan's
+step 3 (pictures in U3) needs U3, which the compose buffer fills until
+it goes; and the windows restore from the compose buffer. So the
+order changed: this step takes the sprites off the compose buffer, the
+picture redraw, the windows and the removal follow (15.4 renumbered).
+
+- **The group buffer** is filled from the screen (VID_IN, RECT_COPY)
+  and blitted from: BLIT_TAB (8 bytes an entry: the rectangle, its
+  source, its stride) replaces lowram's BLIT_LIST; SB_RECT and both
+  blitters take the source's stride (the stack copy's delta grows by
+  64 - stride a line). Groups share the buffer (GB_TAKE, at a multiple
+  of their stride); a group that does not fit waits for a frame and
+  blits what is pending. The update starts by blitting anything still
+  pending (the screen must be current).
+- **Strips.** A group taller than the buffer holds at its stride goes
+  in strips of lines: CLIP_Y0..CLIP_Y1 clip the restores and saves
+  (CLIP_ROWS) and DRAW_CEL (DC_VCLIP: rows outside are skipped as
+  hidden, no fast paths or row cache then); only the last strip keeps
+  the books (DRAW_ORDER, NEW_IS_DRAWN). Its first strip takes what is
+  left of the buffer, the strips after it blit without a frame wait.
+- **The compose buffer** holds the picture and the add.to.pic cels,
+  no objects. show.pic copies it and forgets the objects (drawn at the
+  next update); updates wait for show.pic after draw.pic (PIC_SHOWN). A
+  band that closes over a drawn object first takes all the objects off
+  the screen (ERASE_ALL: their saved backgrounds back, last drawn
+  first, around rows bands hide; no cel drawn, the loops may be gone)
+  and forgets them; add.to.pic does the same (pic.a80's ERASE_DRAWN);
+  show.obj only forgets them (show.pic follows). So the objects vanish
+  for an update when a window closes: step 5 (rows saved) ends that.
+- **Where.** The group buffer sits after the program (64-aligned:
+  strides <= 64 never cross a page), PRI_BUF after it, HEAP_END back to
+  $C000; it has to stay below $8000 (the screen pages in over U2).
+  1,536 bytes cost two add.to.pic cels in the sweep (room 34's sign,
+  one after room 65: "no room", now counted by a probe on ADD_NO_ROOM);
+  1,024 bytes cost none. This is the temporary price of having both
+  buffers: step 6 moves the group buffer into U3.
+
+Checked: the 2-room tests unchanged (add2.sh now reads the priority
+data across $8000 from the U2 bank: it starts at $7540 now); show.obj's
+two screens differ in two animated objects (drawn an update later after
+show.obj, so a cel apart). Sweep of all rooms: no crash, 11,023 groups
+in 11,222 strips, 60 erases, no add.to.pic cel left out; the screens
+looked right. (tvcagi.a80, the sprite demo, has not fitted below $8000
+since step 2: $815A.)
+
+| Room | Cycles/s (step 2, step 1) | Groups | LDI_CHAIN | WF_LOOP wait | Idle |
+|---|---|---|---|---|---|
+| 2 | 14.8 (14.8, 16.5) | 248 | 5.0% | 10.0% | 11% |
+| 6 | 8.7 (9.7, 10.6) | 158 | 4.2% | 17.7% | 20% |
+| 42 | 11.5 (11.8, 13.4) | 232 | 4.3% | 23.9% | 27% |
+
+Room 6 has a group of 53 lines x 30 bytes (1,696 bytes at stride 32),
+larger than the buffer, every cycle: two strips and a frame wait for
+the first (19 waits in 85 cycles; 32 before the first strip used the
+room left). A buffer of at least 1.7 KB in U3 (step 6) avoids it.
 
 ### 15.6 Risks
 

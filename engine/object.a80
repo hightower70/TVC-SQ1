@@ -2462,9 +2462,7 @@ SP_ALL:
         ldir
 SP_DONE:
         VID_OUT
-        xor     a
-        ld      (BLIT_COUNT), a
-        ret
+        jp      SPRITE_FORGET           ; (the objects: drawn again at the next update)
 
         ;---------------------------------------------------------------------
         ; Object commands

@@ -14,14 +14,18 @@
         ;   4. note the rectangle for SPRITE_BLIT, which copies it to the
         ;      screen right after the frame interrupt
         ; Objects outside every group are not touched. A group is composed
-        ; in the group buffer (GROUP_BUF) when it fits there: its rectangle
-        ; is copied in from the compose buffer, composed with a stride of 8,
-        ; 16, 32 or 64 bytes (the smallest that holds its width; no row
-        ; crosses a 256-byte page), and copied back; a larger one is
-        ; composed in the compose buffer itself. The drawing target (GBASE,
-        ; GSTRIDE, GY0, GBX0) is the compose buffer except while a group is
-        ; composed, so DRAW_CEL and the copies work for add.to.pic and
-        ; show.obj (pic.a80) as before. The compose buffer
+        ; in the group buffer (GROUP_BUF): its rectangle is copied in from
+        ; the screen, composed with a stride of 8, 16, 32 or 64 bytes (the
+        ; smallest that holds its width; no line crosses a 256-byte page),
+        ; and blitted from there after the frame interrupt. Several groups
+        ; share the buffer; when it is full the pending ones are blitted
+        ; first (after a frame interrupt). A group taller than the buffer
+        ; holds is done in strips of lines (CLIP_Y0..CLIP_Y1: the restores,
+        ; the saves and DRAW_CEL's rows clipped to it). The drawing target
+        ; (GBASE, GSTRIDE, GY0, GBX0) is the compose buffer outside
+        ; SPRITE_UPDATE, so DRAW_CEL and the copies work for add.to.pic and
+        ; show.obj (pic.a80) as before. The compose buffer holds the
+        ; picture (and the add.to.pic cels), not the objects. The compose buffer
         ; is a second play field (168 lines of 64 bytes) that always holds
         ; what the screen will show after the next SPRITE_BLIT (a new
         ; picture goes into both: SHOW_PICTURE), so a compose address and
@@ -93,7 +97,17 @@ GSTRIDE         dw      SCREEN_WIDTH    ; GBASE (256-aligned), GSTRIDE bytes a l
 GSHIFT          db      6               ; 1 << GSHIFT)
 GY0             db      0
 GBX0            db      0
-GROUP_IN_BUF    db      0               ; this group is composed in GROUP_BUF
+GB_NEXT         dw      GROUP_BUF       ; the group buffer's first free byte (GROUP_BUF 64-aligned)
+CLIP_Y0         db      0               ; drawing clipped to these lines (a strip)
+CLIP_Y1         db      255             ; (right after CLIP_Y0: DRAW_CEL)
+STRIP_Y0        db      0
+STRIP_MAX       db      0               ; lines a strip of this stride holds
+STRIP_FIRST     db      0               ; lines of the first strip (0: STRIP_MAX)
+STRIP_LAST      db      1               ; the group's last strip: keep the books
+SB_SRC          dw      0               ; SPRITE_BLIT: the entry's source, its first line,
+SB_SHIFT        db      0               ; its stride (1 << SB_SHIFT); in this order
+SB_Y0           db      0
+BLIT_TAB        ds      8 * OBJ_MAX     ; db y0, y1, bx0, bx1; dw source; db shift, -
 BEST_OBJ        dw      0
 GROUP_ALONE     db      0               ; the group has one member
 
@@ -281,6 +295,18 @@ POY_DONE:
         ; Draws the changed objects into the compose buffer, group by group,
         ; and lists the rectangles for SPRITE_BLIT
 SPRITE_UPDATE:
+        ifdef   GAME_OBJECTS            ; drawn after show.pic (the screen still
+        ld      a, (PIC_SHOWN)          ; shows the old picture): changes kept
+        or      a
+        ret     z
+        endif
+SPRITE_UPDATE_NOW:
+        ld      a, (BLIT_COUNT)                 ; the screen as the last update left it
+        or      a
+        jr      z, SU_CURRENT
+        call    WAIT_FRAME
+        call    SPRITE_BLIT
+SU_CURRENT:
         call    FOR_OBJECTS_START               ; new places, clear the marks
 SU_PLACE:
         ld      a, (ix + O_FLAGS)
@@ -364,8 +390,9 @@ SU_EMPTY:
         jp      SU_GROUP
 
 SU_COMPOSE:
-        ; 1. the group buffer, if the group fits: the stride, then the
-        ; rectangle from the compose buffer
+        ; 1. the group's stride: the smallest of 8, 16, 32, 64 bytes that
+        ; holds its width (a line never crosses a 256-byte page); the lines
+        ; the buffer holds at that stride; a taller group goes in strips
         call    DIRTY_SIZE                      ; A = bytes, B = rows
         ld      c, a
         ld      de, 8 * 256 + 3                 ; D = stride, E = shift
@@ -378,40 +405,103 @@ SU_STRIDE:
         inc     e
         jr      SU_STRIDE
 SU_STRIDE_OK:
-        ld      l, b                            ; rows << shift <= GROUP_SIZE?
-        ld      h, 0
-        ld      a, e
-SU_SIZE:
-        add     hl, hl
-        dec     a
-        jr      nz, SU_SIZE
-        push    de
-        ld      de, GROUP_SIZE + 1
-        or      a
-        sbc     hl, de
-        pop     de
-        ld      a, 0
-        jr      nc, SU_TARGET_SET               ; too big: the compose buffer
         ld      a, d
         ld      (GSTRIDE), a
         ld      a, e
         ld      (GSHIFT), a
-        ld      hl, GROUP_BUF
-        ld      (GBASE), hl
+        ld      hl, GROUP_SIZE
+SU_LINES:
+        srl     h
+        rr      l
+        dec     e
+        jr      nz, SU_LINES
+        ld      a, l                            ; (16 at stride 64)
+        ld      (STRIP_MAX), a
         ld      a, (D_Y0)
+        ld      (STRIP_Y0), a
+        ld      b, a                            ; a group in strips anyway: its
+        ld      a, (D_Y1)                       ; first strip in the room left
+        sub     b                               ; (no frame wait for that one)
+        inc     a
+        ld      b, a
+        ld      a, (STRIP_MAX)
+        cp      b
+        jr      nc, SU_STRIP
+        call    GB_LINES_LEFT
+        cp      4
+        jr      c, SU_STRIP
+        ld      (STRIP_FIRST), a
+SU_STRIP:
+        ; this strip: STRIP_Y0 .. min(D_Y1, STRIP_Y0 + STRIP_MAX - 1)
+        ld      hl, STRIP_FIRST                 ; (or STRIP_FIRST lines)
+        ld      a, (hl)
+        ld      (hl), 0
+        or      a
+        jr      nz, SU_STRIP_N
+        ld      a, (STRIP_MAX)
+SU_STRIP_N:
+        dec     a
+        ld      b, a
+        ld      a, (STRIP_Y0)
+        ld      (CLIP_Y0), a
+        add     a, b
+        jr      c, SU_STRIP_END
+        ld      b, a
+        ld      a, (D_Y1)
+        cp      b
+        jr      c, SU_STRIP_END
+        jr      z, SU_STRIP_END
+        ld      a, b
+        ld      (CLIP_Y1), a
+        xor     a                               ; more strips follow
+        jr      SU_STRIP_SET
+SU_STRIP_END:
+        ld      a, (D_Y1)
+        ld      (CLIP_Y1), a
+        ld      a, 1
+SU_STRIP_SET:
+        ld      (STRIP_LAST), a
+        ; its place in the group buffer, else the pending rectangles onto
+        ; the screen first and the buffer is empty: after a frame interrupt,
+        ; but not between the strips of one group (they show in different
+        ; frames anyway)
+        call    GB_TAKE                         ; HL = place, carry: no room
+        jr      nc, SU_SPACE
+        ld      a, (D_Y0)
+        ld      b, a
+        ld      a, (STRIP_Y0)
+        cp      b
+        call    z, WAIT_FRAME                   ; (the group's first strip)
+        call    SPRITE_BLIT
+        call    GB_TAKE
+SU_SPACE:
+        ld      (GBASE), hl
+        ld      a, (CLIP_Y0)
         ld      (GY0), a
         ld      a, (D_BX0)
         ld      (GBX0), a
+        ; the screen's rectangle into it
         ld      c, a
-        ld      a, (D_Y0)
-        call    CADDR                           ; HL = compose, DE = group buffer
-        ld      de, GROUP_BUF
+        ld      a, (CLIP_Y0)
+        call    VADDR                           ; DE = screen
+        ex      de, hl
+        ld      de, (GBASE)
         call    GROUP_STEPS_IN
-        call    DIRTY_SIZE
+        ld      a, (CLIP_Y0)
+        ld      b, a
+        ld      a, (CLIP_Y1)
+        sub     b
+        inc     a
+        ld      b, a                            ; B = lines
+        push    bc
+        call    DIRTY_SIZE                      ; A = bytes
+        pop     bc
+        push    af
+        VID_IN
+        pop     af
         call    RECT_COPY
-        ld      a, 1
-SU_TARGET_SET:
-        ld      (GROUP_IN_BUF), a
+        VID_OUT
+
         ; 2. saved backgrounds back, last drawn first
         ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
         ld      b, OBJ_MAX
@@ -431,14 +521,21 @@ SU_RESTORE:
         ld      a, (ix + O_OBW)
         or      a
         jr      z, SU_RESTORE_NEXT
-        ld      a, (ix + O_OY)
-        ld      c, (ix + O_OBX)
-        call    GADDR
-        ex      de, hl                          ; DE = compose
+        ld      e, a
         ld      l, (ix + O_SAVE)
         ld      h, (ix + O_SAVE + 1)
-        ld      a, (ix + O_OBW)
+        ld      a, (ix + O_OY)
         ld      b, (ix + O_OH)
+        call    CLIP_ROWS                       ; (to the strip)
+        jr      c, SU_RESTORE_NEXT
+        push    hl
+        push    bc
+        ld      c, (ix + O_OBX)
+        call    GADDR
+        ex      de, hl                          ; DE = group buffer
+        pop     bc
+        pop     hl                              ; HL = saved background
+        ld      a, (ix + O_OBW)
         call    COPY_FROM_LINEAR
 SU_RESTORE_NEXT:
         pop     hl
@@ -447,7 +544,8 @@ SU_RESTORE_NEXT:
         pop     bc
         djnz    SU_RESTORE
 
-        ; 3. members by y: save and draw
+        ; 3. members by y: save and draw. Only the group's last strip keeps
+        ; the books (the order, the drawn rectangles): the others only draw
 SU_DRAW:
         ld      c, 255                          ; smallest y + 1 so far
         ld      hl, 0
@@ -469,8 +567,10 @@ SU_PICK_NEXT:
         ld      ix, (BEST_OBJ)
         ld      a, ixh
         or      ixl
-        jr      z, SU_GROUP_DONE
-        call    ORDER_TO_END
+        jp      z, SU_GROUP_DONE
+        ld      a, (STRIP_LAST)
+        or      a
+        call    nz, ORDER_TO_END
         ld      a, (ix + O_NBW)
         or      a
         jp      z, SU_HIDDEN
@@ -494,53 +594,74 @@ SU_PICK_NEXT:
         cp      (ix + O_OH)
         jr      z, SU_SAVED
 SU_SAVE:
-        ld      a, (ix + O_NY)                  ; save the background
-        ld      c, (ix + O_NBX)
-        call    GADDR
-        ld      e, (ix + O_SAVE)
-        ld      d, (ix + O_SAVE + 1)
-        ld      a, (ix + O_NBW)
+        ld      e, (ix + O_NBW)                 ; save the background (the strip's rows)
+        ld      l, (ix + O_SAVE)
+        ld      h, (ix + O_SAVE + 1)
+        ld      a, (ix + O_NY)
         ld      b, (ix + O_NH)
+        call    CLIP_ROWS
+        jr      c, SU_SAVED
+        push    hl
+        push    bc
+        ld      c, (ix + O_NBX)
+        call    GADDR                           ; HL = group buffer
+        pop     bc
+        pop     de                              ; DE = save buffer
+        ld      a, (ix + O_NBW)
         call    COPY_TO_LINEAR
 SU_SAVED:
         call    DRAW_CEL
+        ld      a, (STRIP_LAST)
+        or      a
+        jr      z, SU_MARK
         set     OF_DRAWN, (ix + O_FLAGS)
         call    NEW_IS_DRAWN
         jp      SU_DRAW
+SU_MARK:                                        ; (a strip before the last)
+        set     OF_DONE, (ix + O_FLAGS)
+        jp      SU_DRAW
 SU_HIDDEN:
+        ld      a, (STRIP_LAST)
+        or      a
+        jr      z, SU_MARK
         call    SU_UNDRAWN
         jp      SU_DRAW
 
 SU_GROUP_DONE:
-        ; the group buffer back into the compose buffer, the target back to it
-        ld      a, (GROUP_IN_BUF)
-        or      a
-        jr      z, SU_BLIT_ENTRY
-        ld      a, (D_BX0)
+        ; 4. the strip for SPRITE_BLIT: from the group buffer
+        ld      a, (CLIP_Y0)
+        ld      b, a
+        ld      a, (CLIP_Y1)
         ld      c, a
-        ld      a, (D_Y0)
-        call    CADDR
-        ex      de, hl                          ; DE = compose
-        ld      hl, GROUP_BUF
-        call    GROUP_STEPS_OUT
-        call    DIRTY_SIZE
-        call    RECT_COPY
-        call    TARGET_COMPOSE
-SU_BLIT_ENTRY:
-        ; 4. the rectangle for SPRITE_BLIT
-        ld      a, (BLIT_COUNT)
-        add     a, a
-        add     a, a
-        ld      e, a
-        ld      d, 0
-        ld      hl, BLIT_LIST
+        sub     b
+        inc     a
+        ld      l, a                            ; the buffer's next free byte:
+        ld      h, 0                            ; after the strip's lines
+        ld      a, (GSHIFT)
+SU_USED:
+        add     hl, hl
+        dec     a
+        jr      nz, SU_USED
+        ld      de, (GBASE)
         add     hl, de
-        ex      de, hl
-        ld      hl, D_Y0
-        ld      bc, 4
-        ldir
-        ld      hl, BLIT_COUNT
-        inc     (hl)
+        ld      (GB_NEXT), hl
+        ex      de, hl                          ; HL = GBASE
+        ld      a, (GSHIFT)
+        call    BLIT_ADD
+        ld      a, (STRIP_LAST)
+        or      a
+        jr      nz, SU_GROUP_END
+        call    FOR_OBJECTS_START               ; the next strip: the members again
+SU_AGAIN:
+        res     OF_DONE, (ix + O_FLAGS)
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_AGAIN
+        ld      a, (CLIP_Y1)
+        inc     a
+        ld      (STRIP_Y0), a
+        jp      SU_STRIP
+SU_GROUP_END:
+        call    TARGET_COMPOSE
         jp      SU_GROUP
 
         ; Member IX is not on the screen any more
@@ -760,24 +881,295 @@ VADDR:
         ; inside the target). Output: HL. Destroys: A
 GADDR:
         push    de
-        ld      hl, GY0
-        sub     (hl)
         ld      l, a
         ld      h, 0
+        ld      a, (GY0)
+        ld      e, a
+        ld      d, h
+        or      a
+        sbc     hl, de                          ; (above a strip: negative)
         ld      a, (GSHIFT)
 GA_SHIFT:
         add     hl, hl
         dec     a
         jr      nz, GA_SHIFT
+        ld      e, c
+        add     hl, de
         ld      a, (GBX0)
-        neg
-        add     a, c
-        add     a, l                            ; (the line starts at a multiple of the stride)
-        ld      l, a
+        ld      e, a
+        or      a
+        sbc     hl, de
         ld      de, (GBASE)
         add     hl, de
         pop     de
         ret
+
+        ; Clips the lines A .. A + B - 1 of a rectangle E bytes wide to
+        ; CLIP_Y0 .. CLIP_Y1. HL - its packed data. Output: A - first line,
+        ; B - lines, HL past the lines cut at the top; carry: none left.
+        ; Destroys: C, D
+CLIP_ROWS:
+        ld      c, a
+        add     a, b
+        dec     a
+        ld      d, a                            ; D = last line
+        ld      a, (CLIP_Y1)
+        cp      d
+        jr      nc, CR_BOTTOM
+        ld      d, a
+CR_BOTTOM:
+        ld      a, (CLIP_Y0)
+        cp      c
+        jr      c, CR_TOP
+        jr      z, CR_TOP
+        sub     c                               ; lines cut at the top
+        ld      b, a
+        push    de
+        ld      d, 0
+CR_SKIP:
+        add     hl, de
+        djnz    CR_SKIP
+        pop     de
+        ld      a, (CLIP_Y0)
+        ld      c, a
+CR_TOP:
+        ld      a, d
+        sub     c
+        ret     c
+        inc     a
+        ld      b, a
+        ld      a, c
+        or      a
+        ret
+
+        ; A place for CLIP_Y0..CLIP_Y1 at stride GSTRIDE in the group
+        ; buffer. Output: HL; carry: no room (or the blit list full).
+        ; Destroys: A, BC, DE
+GB_TAKE:
+        ld      a, (BLIT_COUNT)
+        or      a
+        jr      nz, GT_PENDING
+        ld      hl, GROUP_BUF                   ; nothing pending: all free
+        ld      (GB_NEXT), hl
+GT_PENDING:
+        cp      OBJ_MAX
+        ccf
+        ret     c
+        ld      a, (GSTRIDE)                    ; rounded up to the stride
+        dec     a
+        ld      c, a
+        ld      b, 0
+        ld      hl, (GB_NEXT)
+        add     hl, bc
+        ld      a, c
+        cpl
+        and     l
+        ld      l, a
+        push    hl
+        ld      a, (CLIP_Y0)
+        ld      b, a
+        ld      a, (CLIP_Y1)
+        sub     b
+        inc     a
+        ld      e, a
+        ld      d, 0
+        ex      de, hl
+        ld      a, (GSHIFT)
+GT_SIZE:
+        add     hl, hl
+        dec     a
+        jr      nz, GT_SIZE
+        add     hl, de                          ; the end
+        ld      de, GROUP_BUF + GROUP_SIZE + 1
+        or      a
+        sbc     hl, de                          ; carry if end <= the buffer's end
+        ccf
+        pop     hl
+        ret
+
+        ; Lines at stride GSTRIDE that fit in the group buffer after
+        ; GB_NEXT (STRIP_MAX when nothing is pending, 0 when the blit list
+        ; is full). Output: A. Destroys: BC, DE, HL
+GB_LINES_LEFT:
+        ld      a, (BLIT_COUNT)
+        or      a
+        ld      a, (STRIP_MAX)
+        ret     z
+        ld      a, (BLIT_COUNT)
+        cp      OBJ_MAX
+        ld      a, 0
+        ret     nc
+        ld      a, (GSTRIDE)                    ; GB_NEXT rounded up to the stride
+        dec     a
+        ld      c, a
+        ld      b, 0
+        ld      hl, (GB_NEXT)
+        add     hl, bc
+        ld      a, c
+        cpl
+        and     l
+        ld      l, a
+        ex      de, hl
+        ld      hl, GROUP_BUF + GROUP_SIZE
+        or      a
+        sbc     hl, de
+        ld      a, 0
+        ret     c
+        ld      a, (GSHIFT)
+GLL_SHIFT:
+        srl     h
+        rr      l
+        dec     a
+        jr      nz, GLL_SHIFT
+        ld      a, l
+        ret
+
+        ; Lists a rectangle for SPRITE_BLIT: lines B .. C, bytes D_BX0 ..
+        ; D_BX1, HL - its first byte, A - the stride's shift. Destroys: A, DE, HL
+BLIT_ADD:
+        push    af
+        push    hl
+        ld      a, (BLIT_COUNT)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, BLIT_TAB
+        add     hl, de
+        ld      (hl), b
+        inc     hl
+        ld      (hl), c
+        inc     hl
+        ld      a, (D_BX0)
+        ld      (hl), a
+        inc     hl
+        ld      a, (D_BX1)
+        ld      (hl), a
+        inc     hl
+        pop     de
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        pop     af
+        ld      (hl), a
+        ld      hl, BLIT_COUNT
+        inc     (hl)
+        ret
+
+        ; Lists the compose buffer's rectangle D_Y0..D_Y1, D_BX0..D_BX1
+        ; for SPRITE_BLIT (add.to.pic, show.obj). Destroys: A, BC, DE, HL
+BLIT_ADD_COMPOSE:
+        ld      a, (D_BX0)
+        ld      c, a
+        ld      a, (D_Y0)
+        call    CADDR
+        ld      a, (D_Y0)
+        ld      b, a
+        ld      a, (D_Y1)
+        ld      c, a
+        ld      a, 6
+        jp      BLIT_ADD
+
+        ifdef   GAME_OBJECTS
+        ; A band over play lines B .. C closes: if a drawn object meets them,
+        ; every drawn object off the screen (ERASE_ALL). Destroys: A, BC, DE, HL, IX
+ERASE_OBJECTS:
+        ld      a, b
+        ld      (EO_Y0 + 1), a
+        ld      a, c
+        ld      (EO_Y1 + 1), a
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+EO_FIND:
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_ACTIVE) | (1 << OF_DRAWN)
+        cp      (1 << OF_ACTIVE) | (1 << OF_DRAWN)
+        jr      nz, EO_NEXT
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, EO_NEXT
+EO_Y1:
+        ld      a, 0                            ; top <= C and bottom >= B?
+        cp      (ix + O_OY)
+        jr      c, EO_NEXT
+        ld      a, (ix + O_OY)
+        add     a, (ix + O_OH)
+        dec     a
+EO_Y0:
+        cp      0
+        jr      nc, ERASE_ALL
+EO_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    EO_FIND
+        ret
+
+        ; The drawn objects' saved backgrounds back onto the screen, last
+        ; drawn first, around the rows bands hide; then they are forgotten
+        ; (drawn again at the next update). Draws no cel: the loops may be
+        ; gone (add.to.pic). Destroys: A, BC, DE, HL, IX
+ERASE_ALL:
+        call    SPRITE_BLIT                     ; (what is pending first)
+        VID_IN
+        ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
+        ld      b, OBJ_MAX
+EA_OBJ:
+        push    bc
+        push    hl
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        or      h
+        jr      z, EA_NEXT
+        push    hl
+        pop     ix
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_ACTIVE) | (1 << OF_DRAWN)
+        cp      (1 << OF_ACTIVE) | (1 << OF_DRAWN)
+        jr      nz, EA_NEXT
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, EA_NEXT
+        ld      l, (ix + O_SAVE)
+        ld      h, (ix + O_SAVE + 1)
+        ld      a, (ix + O_OY)
+        ld      b, (ix + O_OH)
+EA_LINE:
+        push    bc
+        push    af
+        push    hl
+        call    LINE_HIDDEN
+        pop     hl
+        jr      nz, EA_SKIP
+        pop     af
+        push    af
+        ld      c, (ix + O_OBX)
+        call    VADDR                           ; DE = screen
+        ld      c, (ix + O_OBW)
+        ld      b, 0
+        ldir
+        jr      EA_LINE_DONE
+EA_SKIP:
+        ld      c, (ix + O_OBW)
+        ld      b, 0
+        add     hl, bc
+EA_LINE_DONE:
+        pop     af
+        inc     a
+        pop     bc
+        djnz    EA_LINE
+EA_NEXT:
+        pop     hl
+        dec     hl
+        dec     hl
+        pop     bc
+        djnz    EA_OBJ
+        VID_OUT
+        jp      SPRITE_FORGET
+        endif
 
         ; The drawing target back to the compose buffer. Destroys: A, HL
 TARGET_COMPOSE:
@@ -790,19 +1182,18 @@ TARGET_COMPOSE:
         xor     a
         ld      (GY0), a
         ld      (GBX0), a
-        ld      (GROUP_IN_BUF), a
+        ld      (CLIP_Y0), a
+        dec     a
+        ld      (CLIP_Y1), a
+        ld      a, 1
+        ld      (STRIP_LAST), a
         ret
 
-        ; RECT_COPY's line steps for compose -> group buffer (IN) and back
-        ; (OUT), for the group's width. Destroys: A
+        ; RECT_COPY's line steps for screen -> group buffer, for the
+        ; group's width. Destroys: A
 GROUP_STEPS_IN:
         push    hl
         ld      hl, RC_DST + 1                  ; the group buffer is the destination
-        jr      GS_SET
-GROUP_STEPS_OUT:
-        push    hl
-        ld      hl, RC_SRC + 1                  ; ... the source
-GS_SET:
         push    bc
         call    DIRTY_SIZE                      ; A = bytes
         ld      b, a
@@ -1038,6 +1429,23 @@ DC_HAVE_PRI:
 DC_CLIP:
         ld      a, c
         ld      (DC_EDGE), a
+        ld      c, 0                            ; cut by the strip's lines?
+        ld      a, (CLIP_Y0)
+        ld      b, a
+        ld      a, (ix + O_NY)
+        cp      b
+        jr      c, DC_VCUT
+        add     a, (ix + O_NH)
+        dec     a
+        ld      b, a
+        ld      a, (CLIP_Y1)
+        cp      b
+        jr      nc, DC_VSET
+DC_VCUT:
+        inc     c
+DC_VSET:
+        ld      a, c
+        ld      (DC_VCLIP), a
         ; blocks under the cel: x / 16 .. (x + w - 1) / 16
         ld      a, (ix + O_X)
         rrca
@@ -1119,6 +1527,9 @@ DC_KNOWN:
         inc     a
         ld      (DC_ALLFAST), a                 ; so far every row fast
         ld      hl, DC_BLOCKS
+        ld      a, (DC_VCLIP)                   ; a strip: row by row, nothing known
+        or      a
+        jr      nz, DC_NOT_ALL
         if      STILL_ON == 0
         xor     a
         ld      (DC_ALLFAST), a
@@ -1226,9 +1637,13 @@ DC_BLOCKS:
         add     hl, de
         ld      (DC_BLOCKP), hl
         sbc     hl, de                          ; (no carry from the add)
+        ld      a, (DC_VCLIP)
+        or      a
+        jr      nz, DC_VCHECK
+DC_VCHECKED:
         ld      a, (DC_CACHE)
         cp      2
-        jr      z, DC_CACHED
+        jp      z, DC_CACHED
         ld      a, (DC_EDGE)
         or      a
         jr      nz, DC_EDGE_ROW
@@ -1279,6 +1694,22 @@ DC_DECIDE:
         jr      c, DC_ROW_HIDDEN
         call    PRI_SPAN_WRITE
         jr      DC_ROW_MIXED
+DC_VCHECK:                                      ; outside the strip's lines: skipped
+        push    hl
+        ld      hl, CLIP_Y0
+        ld      a, (DC_LINE)
+        cp      (hl)
+        jr      c, DC_VOUT
+        inc     hl
+        cp      (hl)
+        jr      z, DC_VIN
+        jr      nc, DC_VOUT
+DC_VIN:
+        pop     hl
+        jr      DC_VCHECKED
+DC_VOUT:
+        pop     hl
+        jp      DC_HIDDEN
 DC_EDGE_ROW:                                    ; crosses a screen edge: pixel by pixel
         ld      a, (DC_LINE)
         ld      b, (ix + O_X)
@@ -1917,6 +2348,7 @@ DC_LINE         db      0
 DC_ROWS         db      0
 DC_PRI          db      0
 DC_EDGE         db      0
+DC_VCLIP        db      0               ; the cel is cut by CLIP_Y0..CLIP_Y1
 
         ; COLOUR16[c << 4] = colour c in both pixels of a byte
 COLOUR16_INIT:
@@ -1934,21 +2366,32 @@ C16_LOOP:
         ret
 
         ;---------------------------------------------------------------------
-        ; Copies the listed rectangles from the compose buffer to the
-        ; screen. Call right after the frame interrupt: the beam is below
-        ; the play field and the next interrupt is ~140 lines away.
+        ; Copies the listed rectangles (from the group buffer or the
+        ; compose buffer) to the screen. Call right after the frame
+        ; interrupt: the beam is below the play field and the next
+        ; interrupt is ~140 lines away. Keeps the group rectangle D_*.
 SPRITE_BLIT:
         ld      a, (BLIT_COUNT)
         or      a
         ret     z
+        ld      hl, D_Y0
+        ld      de, SB_KEEP
+        ld      bc, 4
+        ldir
         VID_IN
         ld      a, (BLIT_COUNT)
-        ld      hl, BLIT_LIST
+        ld      hl, BLIT_TAB
 SB_LOOP:
         push    af
         ld      de, D_Y0
         ld      bc, 4
         ldir
+        ld      de, SB_SRC
+        ld      bc, 3
+        ldir
+        inc     hl
+        ld      a, (D_Y0)
+        ld      (SB_Y0), a
         push    hl
         ifdef   GAME_OBJECTS
         ld      a, (BAND_COUNT)                 ; text bands: around their rows
@@ -1966,17 +2409,44 @@ SB_NEXT:
         jr      nz, SB_LOOP
         ld      (BLIT_COUNT), a
         VID_OUT
+        ld      hl, GROUP_BUF                   ; the group buffer is free again
+        ld      (GB_NEXT), hl
+        ld      hl, SB_KEEP
+        ld      de, D_Y0
+        ld      bc, 4
+        ldir
         ret
 
-        ; The rectangle D_Y0..D_Y1, D_BX0..D_BX1 onto the screen
+SB_KEEP         ds      4
+
+        ; The rectangle D_Y0..D_Y1, D_BX0..D_BX1 onto the screen, from
+        ; SB_SRC (line SB_Y0, 1 << SB_SHIFT bytes a line)
 SB_RECT:
         ld      a, (D_Y0)
         ld      hl, D_BX0
         ld      c, (hl)
         call    VADDR
         push    de
+        ld      a, (SB_Y0)
+        ld      b, a
         ld      a, (D_Y0)
-        call    CADDR
+        sub     b
+        ld      l, a
+        ld      h, 0
+        ld      a, (SB_SHIFT)
+        ld      b, a
+        ld      a, 1
+SBR_SHIFT:
+        add     hl, hl
+        add     a, a
+        djnz    SBR_SHIFT
+        ld      (BRL_SSTEP + 1), a              ; the source's stride
+        ld      (BRS_SSTEP + 1), a
+        neg
+        add     a, SCREEN_WIDTH
+        ld      (BRS_DSTEP + 1), a              ; 64 - stride: the screen gains on it a line
+        ld      de, (SB_SRC)
+        add     hl, de
         pop     de
         call    DIRTY_SIZE                      ; A = width (even), B = rows
         if      BLIT_STACK
@@ -2012,7 +2482,8 @@ BRL_CALL:
         pop     de
         pop     hl
         ld      a, l
-        add     a, SCREEN_WIDTH
+BRL_SSTEP:
+        add     a, SCREEN_WIDTH                 ; (the source's stride)
         ld      l, a
         jr      nc, BRL_2
         inc     h
@@ -2133,8 +2604,16 @@ BRS_LDI:
         call    LDI_CHAIN                       ; the last "rest" LDIs
 BRS_NEXT:
         pop     hl
-        ld      bc, SCREEN_WIDTH
+BRS_SSTEP:
+        ld      bc, SCREEN_WIDTH                ; the source's stride
         add     hl, bc
+        push    hl
+        ld      hl, (BRS_DELTA + 2)
+BRS_DSTEP:
+        ld      bc, 0                           ; 64 - the source's stride
+        add     hl, bc
+        ld      (BRS_DELTA + 2), hl
+        pop     hl
         pop     bc
         djnz    BRS_ROW
         ret

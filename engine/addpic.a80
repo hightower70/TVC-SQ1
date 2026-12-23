@@ -60,6 +60,11 @@ ADD_PRI         db      0
 ADD_MARGIN      db      0
 PIC_SHOWN       db      0               ; show.pic since draw.pic: the screen shows the compose buffer
 
+        ; AGIPIC calls this when an add.to.pic cel is not drawn for want of
+        ; room (a fixed address for the tests' probes)
+ADD_NO_ROOM:
+        ret
+
 A_ADD_TO_PIC:
         pop     hl
         ld      de, ADD_ARGS

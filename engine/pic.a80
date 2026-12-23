@@ -65,7 +65,10 @@ PIC_ADD:
         ld      hl, (VIEW_LOW)
         or      a
         sbc     hl, de
-        jr      c, ATP_PRIORITY         ; no room: not drawn (roomunits.py: ADD_NEED)
+        jr      nc, ATP_ROOM
+        call    ADD_NO_ROOM             ; no room: not drawn (roomunits.py: ADD_NEED)
+        jr      ATP_PRIORITY
+ATP_ROOM:
         call    ERASE_DRAWN
         ld      ix, ADD_OBJ
         call    DRAW_CEL
@@ -584,51 +587,13 @@ PA_BOX_AT:
         ld      (hl), c
         ret
 
-        ; The drawn objects' backgrounds back into the compose buffer (and
-        ; onto the screen once the picture is there), last drawn first; they
-        ; are drawn again at the next update. Destroys: A, BC, DE, HL, IX
+        ; The drawn objects off the screen once the picture is there (their
+        ; saved backgrounds back, sprite.a80's ERASE_ALL), and forgotten:
+        ; drawn again at the next update. Destroys: A, BC, DE, HL, IX
 ERASE_DRAWN:
-        ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
-        ld      b, OBJ_MAX
-ED_LOOP:
-        push    bc
-        push    hl
-        ld      a, (hl)
-        inc     hl
-        ld      h, (hl)
-        ld      l, a
-        or      h
-        jr      z, ED_NEXT
-        push    hl
-        pop     ix
-        bit     OF_DRAWN, (ix + O_FLAGS)
-        jr      z, ED_NEXT
-        ld      a, (ix + O_OBW)
+        ld      a, (PIC_SHOWN)          ; (the compose buffer holds no objects)
         or      a
-        jr      z, ED_NEXT
-        ld      a, (ix + O_OY)
-        ld      c, (ix + O_OBX)
-        call    CADDR
-        ex      de, hl
-        ld      l, (ix + O_SAVE)
-        ld      h, (ix + O_SAVE + 1)
-        ld      a, (ix + O_OBW)
-        ld      b, (ix + O_OH)
-        call    COPY_FROM_LINEAR
-        ld      a, (PIC_SHOWN)
-        or      a
-        jr      z, ED_NEXT
-        ld      a, (ix + O_OY)
-        ld      b, (ix + O_OH)
-        ld      c, (ix + O_OBX)
-        ld      e, (ix + O_OBW)
-        call    BLIT_ONE
-ED_NEXT:
-        pop     hl
-        dec     hl
-        dec     hl
-        pop     bc
-        djnz    ED_LOOP
+        jp      nz, ERASE_ALL
         jp      SPRITE_FORGET
 
         ; The compose buffer's rectangle onto the screen now: A - top line,
@@ -650,12 +615,7 @@ BLIT_ONE:
         add     a, e
         dec     a
         ld      (D_BX1), a
-        ld      hl, D_Y0
-        ld      de, BLIT_LIST
-        ld      bc, 4
-        ldir
-        ld      a, 1
-        ld      (BLIT_COUNT), a
+        call    BLIT_ADD_COMPOSE
         jp      SPRITE_BLIT
         ;---------------------------------------------------------------------
         ; show.obj (AGI: ScummVM's showObject): loop 0's cel 0 of the view
