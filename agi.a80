@@ -85,6 +85,10 @@ START:
         ld      de, BPE_TABLE
         ld      bc, 256
         ldir
+        ld      hl, FONT_IMAGE                  ; the font
+        ld      de, FONT_DATA
+        ld      bc, FONT_END - FONT_DATA
+        ldir
         xor     a
         out     (PORT_BORDER), a
         out     (PORT_PAL0), a
@@ -129,7 +133,6 @@ CLEAR_LOW:
         ldir
         ret
 
-        include "font.a80"
         ifdef   MSG_TEST
         include "msgtest.a80"
         endif
@@ -148,6 +151,11 @@ PROGRAM_END:
 BPE_IMAGE:
         disp    LOW_A
         include "logic/msgtable.a80"
+        ent
+FONT_IMAGE:                             ; the font too (LOW_C)
+        disp    LOW_C
+        define  FONT_SHORT              ; up to '|' (SQ1 has no { } ~: they print as ?)
+        include "font.a80"
         ent
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient

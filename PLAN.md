@@ -1519,6 +1519,16 @@ Quitting showed two problems from the buffers in system RAM:
 After any cold reset the ROM (or YATE) drops the first key or two typed,
 also without the game.
 
+**The font at $1700 (2026-12-23).** BASIC's work area ($1700-$19EE, 751
+bytes) now holds the font, copied at start from a transient image like
+BPE_TABLE (LOW_C). 95 glyphs (760 bytes) do not fit, so the game's font
+ends at '|' (define FONT_SHORT, 744 bytes): SQ1's messages have no { } ~,
+and typed ones print as '?'. font2tvc.py wraps glyphs 123..126 in
+"if FONT_LAST >= n"; the sprite demo keeps the whole font. PROGRAM_END
+$6B7C (757 bytes less); room 67's margin is 4348 bytes.
+The sprite demo (tvcagi.a80) had not built since the buffers moved: it
+declares the four it uses (NUM_BUFFER, BLIT_LIST, DRAW_ORDER, OBJ_TABLE).
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

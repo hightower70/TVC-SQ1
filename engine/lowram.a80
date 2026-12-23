@@ -8,7 +8,7 @@
         ;                $0EAC as the book says: BASIC 2.2 keeps $0EB8-$0EC3
         ;                through a reset (garbage there: "7197 PRINT" after quit)
         ;   $1700-$19EE  BASIC's work area: BASIC does not run again (quit
-        ;                resets the machine); still unused
+        ;                resets the machine): the font (LOW_C)
         ; Not $0040-$00FF (the cards' buffers) and not $0B00-$0EFF (system
         ; variables, the tape's and a card's file buffers, BASIC's).
         ;
@@ -80,3 +80,7 @@ LOW_B_END:
         ds      64
 LOAD_STACK_TOP:
         assert  LOAD_STACK_TOP <= $16ac
+
+LOW_C           equ     $1700           ; the font (FONT_DATA, copied at start: agi.a80)
+        assert  FONT_DATA == LOW_C
+        assert  FONT_END <= PROGRAM_START_ADDRESS

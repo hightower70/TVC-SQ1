@@ -31,6 +31,12 @@ BLIT_STACK equ  1                               ; 0: LDI copy
         endif
         include "engine/sprite.a80"
 
+        ; Buffers that the game keeps below the program (engine/lowram.a80)
+NUM_BUFFER      ds      4
+BLIT_LIST       ds      4 * OBJ_MAX
+DRAW_ORDER      ds      2 * OBJ_MAX
+OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
+
 
 ; Memory in U3 (RAM at $C000 while the video RAM is at $8000)
 COMPOSE         equ     $c000                   ; 168 lines * 64
