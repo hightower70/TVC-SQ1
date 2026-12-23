@@ -1737,20 +1737,24 @@ play field in rooms 67 and 68 (text screens).
 6. **Remove COMPOSE.** U3 map: GROUP_BUF, logic 0's messages, the
    pictures, the loop cache's second area. Check the tests and every
    room's screens (the probe sweep with screenshots).
-7. **Views at room entry.** roomunits.py: the room's V views go into its
-   room file (or are read right after it); VIEW_LOAD finds them in
-   memory; the loop heap spans both areas.
-8. **Messages in memory.** Per logic: the room file carries the messages
-   of the logics that fit (roomunits.py decides with the budget), MSG_LOAD
-   reads from memory when they are there, from the M file otherwise.
-   Logic 0's messages loaded once at start into U3.
-8. **Streams.** PSG_ROOM places the S block in what is left; the order
-   messages, streams as in the budget.
-9. **Check.** All tests (states, uitest, add2, showtest), the NanoSD
-   runs in slots 0 and 1, the Game Card, the budget against the real
-   build (short_all.py extended), and a count of file reads during play
-   (PORTLOG / a probe on RST $30) in the sweep: none between room
-   changes.
+7. **The room file (15.7).** roomunits.py writes one plain binary file
+   per room: the 16-byte header, then the blocks; ROOM_LOAD reads the
+   header byte by byte, the blocks with BKIN; the priority unpacked first,
+   the pictures and logic 0's messages copied to U3. Picture 80 left out
+   of room 8.
+8. **Views.** The room's views in its file; ego's view moves with ego
+   through new.room; the views that depend on the game state read at
+   room entry from V files; VIEW_LOAD finds everything else in memory;
+   the loop heap spans both areas.
+9. **Messages and streams.** The room file carries the messages of the
+   logics that fit (roomunits.py decides with the budget), MSG_LOAD reads
+   from memory when they are there, from the M file otherwise; the SN
+   block read only with a sound card and when it fits.
+10. **Check.** All tests (states, uitest, add2, showtest), the NanoSD
+   runs in slots 0 and 1, the floppy and the Game Card, the budget
+   against the real build (short_all.py extended), and a count of file
+   reads during play (PORTLOG / a probe on RST $30) in the sweep: none
+   between room changes.
 
 ### 15.5 Progress
 
@@ -1876,7 +1880,8 @@ room left). A buffer of at least 1.7 KB in U3 (step 6) avoids it.
 
 ### 15.6 Risks
 
-- **Room 24 has 22 bytes spare.** The new code grows the engine and moves
+- **Room 24 has 22 bytes spare** (budget.py; roomparts.py, counting the
+  engine as built now, finds it 1,534 short: see 15.7). The new code grows the engine and moves
   the heap's start up (removing the COMPOSE code wins some back). If it
   ends up larger, room 24 leaves out logic 110's messages (266 bytes).
 - **Speed.** The group buffer adds one copy (screen to buffer) per group;
@@ -1887,8 +1892,105 @@ room left). A buffer of at least 1.7 KB in U3 (step 6) avoids it.
 - **A room's file grows** by its views and messages: one longer read at
   the room change instead of several during play.
 - **add.to.pic redraw** needs its views: they are all in memory now
-  (step 6), so step 3's list redraw relies on step 6 for rooms whose
+  (step 8), so step 4's list redraw relies on step 8 for rooms whose
   added cels came from V files.
+
+### 15.7 The room file (decided 2026-12-24)
+
+One file per room, plain binary (no CAS/UPM header; as MegaCartMenu's
+LoadBinaryFile: the first bytes read one by one, the rest with block
+reads). It replaces today's R (unit, words, sounds), V, M and S files for
+the room. Separate files stay for: show.obj's O files, AGIPIC, logic 0's
+messages (read once at start), the state-dependent views (below) and the
+M files of the logics a tight room leaves out.
+
+**Header, 16 bytes**, read with single-byte reads: a magic/version byte,
+the room number, then the length of each block (dw), 0 for a block the
+room does not have; spare bytes up to 16.
+
+**Blocks, in this order:**
+
+1. **Packed priority data.** Read into scratch space at the top of the
+   free heap and unpacked to the fixed PRI_BUF (with its add.to.pic
+   room). Putting it first keeps PRI_BUF and everything after it at fixed
+   addresses per room (the logics are assembled for them), and the packed
+   copy never takes space in the final layout. (The user's idea had it
+   last, expanded to the end of memory; first gives the same memory with
+   fixed addresses.)
+2. **Compiled logics**, read straight after the unpacked priority data.
+3. **Packed views**: the views the room loads during play and the
+   always-loaded ones of the first cycle.
+4. **Packed messages** of the logics that fit.
+5. **Packed picture(s).** Read below $C000, then copied to U3 (the ROM
+   maps U3 out during file reads; the picture is unpacked into the video
+   RAM, which pages over U2, so its source cannot stay at $8000-$BFFF).
+6. **The word list and speaker sounds** (into the video RAM, as now).
+7. **Speaker music.**
+8. **SN music streams**: read only when a sound card is present;
+   otherwise the file is closed after block 7. Speaker before SN means
+   no copy over the SN area and a shorter read without a card. (The
+   order of 5-7 may change to suit where each lands; the rule is that
+   the optional SN block is last.)
+
+After the load the memory holds only what the room uses; U3 holds the
+group buffer, logic 0's messages, the packed picture and the loop cache's
+second area.
+
+**What fills the tightest rooms** (tests/roomparts.py; the model's
+25,839 bytes of heap and U3):
+
+| | Room 24 | Room 53 | Room 57 |
+|---|---|---|---|
+| Views | 9,471 | 8,963 | 8,772 |
+| Logic code | 3,276 | 6,994 | 6,098 |
+| Priority data (unpacked) | 5,566 | 4,726 | 3,700 |
+| Picture (packed) | 3,934 | 1,817 | 1,628 |
+| Loop cache | 3,105 | 2,625 | 3,418 |
+| Messages | 1,637 | 3,930 | 3,911 |
+| SN streams | 326 | 462 | 462 |
+| Short by | 1,534 | 3,763 | 2,234 |
+
+Room 24 is the cave (the most detailed picture, five views of 1.2-2.1
+KB); rooms 53 and 57 share the Sarien ship's logics 119 (guard droid),
+121 (vent, trunk) and 122 (the guards' talk, 1.6 KB of messages).
+
+**Three changes that shrink the rooms** (tests/liveviews.py):
+
+- **Ego's view moves with ego.** Today a room includes every view ego
+  could wear when it walks in (EGO_VIEWS: the Sarien uniforms and the
+  rest); ego brings only one. On new.room ego's current view (packed
+  loops) is carried into the new room's heap, and the room files leave
+  out the views that are there only for that: 2,104 bytes in room 53,
+  1,464 in 57, some in many rooms. The carried view takes the room of
+  the largest of them (about 700 bytes).
+- **State-dependent views read at room entry.** Most views are loaded in
+  the room's first cycle (the f5 block), and which ones depends on the
+  story: room 24 loads the Orat or the spider droid's views (v82, f97;
+  about 1 KB never needed together), rooms 53 and 57 load by the guard
+  picked at random (v160), ego's costume (v81) and has(o14). Those views
+  stay in V files read during the first cycle, which is part of the room
+  change, so play still reads nothing. A view loaded during play (room
+  53: 159, 169, 190, 1,247 bytes) must be in the room file. roomunits.py
+  tells them apart (load.view inside the f5 block or not, with v0 known;
+  liveviews.py has the scan) and the budget counts the largest state
+  combination, not the sum (still to work out per room).
+- **Picture 80 left out of room 8.** Room 8 draws picture 80 and then
+  picture 8 before anything is shown; draw.pic starts the picture
+  again, so 80 is never seen: about 2.6 KB saved in room 8.
+
+With the first two the gaps become roughly 2.4 KB (room 53), 1.5 KB
+(57) and 0.5 KB (24), estimates until the state combinations are
+counted. What is left is covered by logic 122's messages (back to its M
+file), the SN streams (speaker sound instead) and the state-dependent
+views of rooms 53 and 57.
+
+**Rooms with two pictures:** 10 (picture 104, 398 bytes, after a timed
+event), 64 and 67 (picture 42, 678 bytes, after an event) switch during
+play to a small picture, which stays in the room file; room 8's second
+picture is the one left out. No room needs two large pictures, so no
+room is split by picture. Splitting room 24 by state (before and after
+the spider droid) would work, but the state-dependent views do the same
+without a second room file.
 
 ## Sources
 
