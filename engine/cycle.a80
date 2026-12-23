@@ -58,10 +58,13 @@ AGI_RESET:
         ld      (PLAYER_CONTROL), a
         jp      OBJECTS_RESET
 
-CYCLE_LOOP:
+CL_WAIT:
+        ld      a, 1
+        ld      (CL_WAITED), a
         call    WAIT_FRAME
         call    FRAME_WORK              ; blit (objects module)
-        ld      a, (VARS + V_DELAY)     ; time for a cycle? (2 per frame, 5 per v10)
+CYCLE_LOOP:                             ; (a cycle already due does not wait for
+        ld      a, (VARS + V_DELAY)     ; a frame) time for a cycle? (2 per frame, 5 per v10)
         or      a
         jr      nz, CL_DELAY
         inc     a
@@ -86,10 +89,7 @@ CL_FRAMES:
         add     a, (hl)
         ld      (hl), a
         cp      b
-        jr      nc, CL_DUE
-        ld      a, 1
-        ld      (CL_WAITED), a
-        jr      CYCLE_LOOP
+        jr      c, CL_WAIT
 CL_DUE:
         sub     b                       ; the time past it counts for the next
         cp      b
@@ -109,6 +109,7 @@ CL_SKIP:
         ld      (hl), a
         xor     a
         ld      (CL_WAITED), a
+        call    FRAME_WORK              ; the last cycle's sprites onto the screen
 
         call    SOUND_POLL
         call    INPUT_KEYS

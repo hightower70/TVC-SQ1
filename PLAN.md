@@ -1566,6 +1566,16 @@ Walking in room 2: slow 5.0, normal 9.8, fast 14.6 cycles a second.
 SQ1's own words set the speed (fast, fastest, normal, slow); the Speed
 menu's controllers have keys now: Ctrl+F fast, Ctrl+N normal, Ctrl+L
 slow (manifest extra_keys). Fastest is fast here (v10 = 0 counts as 1).
+Then 20 in fast mode: the profile still showed 26% waiting, because
+every pass of the loop waited for a frame first, also when a cycle was
+already due. Now only a pass without a cycle waits (CL_WAIT); a due
+cycle blits the last one's sprites at once and runs. Walking in room 2:
+slow 5.0, normal 10.0, fast 20.0 cycles a second; no memory used.
+(Test note: gcheck.sh stops after the last "call FRAME_WORK" of the
+listing now; the first one's next address is CYCLE_LOOP, which a cycle
+also jumps to before its sprites are blitted. svrs.sh's F5 now falls
+into the scientist's message: the game runs faster than its frame counts
+expect; save/restore was checked from the card instead.)
 
 ## Sources
 
