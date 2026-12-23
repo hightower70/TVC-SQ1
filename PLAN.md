@@ -1480,6 +1480,13 @@ prompt, room 1; save writes AGISAVE1.CAS on the card, restore reads it;
 quit returns to BASIC, which prints again. Rooms 1, 2, UI, add.to.pic tests
 as before.
 
+**ALT + letter (2026-12-23).** KEY_PUSH dropped ALT with anything but a
+digit, so quit (ALT+Z, set.key(0, 44, 1) in logic 104) could not be
+typed. ALT + letter now queues the PC's scan code (ALT_SCANS, a..z, 26
+bytes; +41 bytes resident) with ASCII 0, as the PC's BIOS does; SQ1 also
+maps ALT+D (32). Tested from the NanoSD card: ALT+Z, RETURN quits to BASIC.
+Room 67's margin is now 222 bytes.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

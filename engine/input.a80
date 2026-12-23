@@ -6,7 +6,7 @@
         ; rest of the engine reads instead of the ports, and queues each key
         ; that went down as an AGI key code: E = ASCII (Ctrl + letter 1-26,
         ; RETURN 13, DEL 8, ESC 27), D = PC scan code (Alt + 1..9, 0: F1..F10,
-        ; 59..68, ASCII 0). The cursor keys (row 8) steer the ego (cycle.a80).
+        ; 59..68; Alt + letter: the PC's, as Alt+Z 44; ASCII 0). The cursor keys (row 8) steer the ego (cycle.a80).
         ;
         ; Each cycle INPUT_KEYS takes the queue: v19 := the key; with
         ; accept.input on, text keys edit the line on AGI row 22 (the input
@@ -106,13 +106,28 @@ KP_TABLE:
         cp      9
         jr      c, KP_FKEY
         cp      "0" - "1"
-        ret     nz
+        jr      nz, KP_ALT
         ld      a, 9
 KP_FKEY:
         add     a, 59
+KP_SCAN:
         ld      d, a
         ld      e, 0
         jr      KP_PUT
+KP_ALT:                                 ; Alt + letter: the PC's scan code
+        ld      a, e
+        or      $20
+        sub     "a"
+        cp      26
+        ret     nc
+        ld      c, a
+        ld      hl, ALT_SCANS
+        add     hl, bc                  ; (B = 0)
+        ld      a, (hl)
+        jr      KP_SCAN
+ALT_SCANS:      ; a..z
+        db      30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50
+        db      49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44
 KP_CTRL:
         bit     4, a                    ; CTRL + letter: 1..26
         jr      z, KP_PLAIN
