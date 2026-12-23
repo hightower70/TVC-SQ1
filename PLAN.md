@@ -1529,6 +1529,15 @@ $6B7C (757 bytes less); room 67's margin is 4348 bytes.
 The sprite demo (tvcagi.a80) had not built since the buffers moved: it
 declares the four it uses (NUM_BUFFER, BLIT_LIST, DRAW_ORDER, OBJ_TABLE).
 
+**Ego's view through new.room (2026-12-23).** Ego keeps its view when it
+walks into another room, but the units hold only the views their own
+logics use plus view 0. SQ1 starts in room 2, whose logic gives ego view
+1; walking out to room 4 (whose unit lacks view 1, and no file had it)
+left ego without a view: invisible. roomunits.py now collects every view
+a logic gives ego (set.view(0, n): EGO_VIEWS), writes a V file for each,
+and counts them in the LOOP_NEED of every room whose unit lacks them, so
+SET_VIEW's VIEW_LOAD finds them. The tightest rooms' margins stayed.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

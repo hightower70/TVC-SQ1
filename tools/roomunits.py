@@ -69,8 +69,14 @@ def logic_refs(game):
                 views.add(args[0])
             elif name == 'set.view':
                 views.add(args[1])
+                if args[0] == 0:
+                    EGO_VIEWS.add(args[1])
         refs[n] = (calls, views)
     return refs
+
+
+EGO_VIEWS = {EGO_VIEW}  # views a logic gives ego (logic_refs fills it): ego keeps its
+                        # view through new.room, into rooms whose units lack it
 
 
 ADD_SLACK = 32          # room for the priority data's growth: past what the room's add.to.pic calls need
@@ -221,8 +227,10 @@ def main():
     for r, (logics, views, pics) in rooms.items():
         disk = on_disk[r]
         views = [v for v in views if v not in disk]
+        carried = sorted(v for v in EGO_VIEWS if v not in views and v not in disk
+                         and v in game.ids('VIEW'))     # ego may come in with these: files too
         disk_loop = 0
-        for v in disk:
+        for v in disk + carried:
             if v not in files_done:
                 data, big = V.packed_view_file(game, v, tables)
                 write_cas(os.path.join(ROOT, 'V%03d.CAS' % v), data)
