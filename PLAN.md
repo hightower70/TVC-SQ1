@@ -1747,6 +1747,30 @@ play field in rooms 67 and 68 (text screens).
    (PORTLOG / a probe on RST $30) in the sweep: none between room
    changes.
 
+### 15.6 Progress
+
+**Step 1: the baseline (2026-12-23).** tests/profroom.sh: the full build
+in fast mode (Ctrl+F, v10 = 1), ego walking, 10 s profiled; probes count
+the logic cycles (CYCLE_LOGIC0) and the groups (SU_COMPOSE, with their
+rectangles).
+
+| Room | Cycles/s | Groups in 10 s | Group bytes | sprite.a80 | object.a80 | zx7 | Idle |
+|---|---|---|---|---|---|---|---|
+| 2 (start, walking) | 16.5 | 277 | 40,344 | 46% | 22% | 2% | 15% |
+| 6 (most groups in the sweep) | 10.6 | 190 | 61,286 | 34% | 21% | 3% | 28% |
+| 42 | 13.4 | 265 | 45,346 | 30% | 16% | 5% | 36% |
+
+The group buffer's extra copy (screen to buffer, about 16 T a byte with
+LDI, plus the paging) would cost about 0.65 M T per 10 s in room 2 and
+1 M T in room 6: 2-3% of the CPU, against 15-36% idle. Fast mode stays
+below 20 cycles a second with idle time left: the cycles are paced by the
+due times, and a cycle that runs long (unpacking loops) delays the next;
+not the drawing's limit. (The 20.0 of "Game speed" was the 2-room build;
+the full build's start room makes 16.5. To look at separately.) Rooms 63
+and 11 were not useful here: 63 was at its ending message in the
+profiled window (the ship's flight comes at a different time after a
+jump), 11's bridge had almost nothing moving.
+
 ### 15.5 Risks
 
 - **Room 24 has 22 bytes spare.** The new code grows the engine and moves

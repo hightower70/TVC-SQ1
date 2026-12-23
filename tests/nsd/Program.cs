@@ -74,7 +74,7 @@ for (int f = 0; f < frames; f += step)
     // several jumps: JUMPS=frame:room;frame:room... with JUMPAT=CYCLE_LOGIC0:NEW_ROOM
     string? jp = Environment.GetEnvironmentVariable("JUMP");
     if (Environment.GetEnvironmentVariable("JUMPS") is { } jl)
-        jp = jl.Split(';').Where(e => int.Parse(e.Split(':')[0]) == f + step).Select(e => e + ":" + Environment.GetEnvironmentVariable("JUMPAT")).FirstOrDefault();
+        jp = jl.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(e => int.Parse(e.Split(':')[0]) == f + step).Select(e => e + ":" + Environment.GetEnvironmentVariable("JUMPAT")).FirstOrDefault();
     if (jp is not null && int.Parse(jp.Split(':')[0]) == f + step)
     {
         var j = jp.Split(':');
