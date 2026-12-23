@@ -1619,6 +1619,150 @@ the latch and data byte pair. Checked in YATE: SoundMagic gets the
 intro in three voices; with the player in Game Card mode every one of
 326 tone writes was 7/8 of SoundMagic's; no card: all tests as before.
 
+**Cards in any slot (2026-12-23).** A NanoSD card in slot 1 crashed the
+game at its first file call. Three fixes: ROM_ENTER / ROM_LEAVE
+(defs.a80) wrap every RST $30 call and put the page value from before
+the call back into P_SAVE and port 2; the load stack went from 64 to 256
+bytes (the card's calls go 66 bytes deep and overwrote ITEM_ROOM); and
+the cause of the crash: KEY_SCAN (interrupt, also during a file call)
+wrote the bare row number to port 3, whose bits 6-7 select the card at
+page 3, so slot 0 was mapped in under the card's own code. It now keeps
+the upper bits of the ROM's copy ($0B11) and writes the copy back.
+Tested: NanoSD in slot 0 and 1, a room change from slot 1, the Game Card
+in slot 0 with NanoSD in slot 1 (tones 960, 278, 1008 written as 840,
+243, 882).
+
+**Pictures drawn through a variable (2026-12-23).** A room file held only
+the picture with the room's number, so draw.pic of another picture did
+nothing (rooms 63 and 78 kept the previous room's screen; room 8's
+picture 80, the scene changes of rooms 64 and 67, the black picture 104
+of rooms 10 and 69 were missing). logic_refs collects, for load.pic /
+draw.pic / overlay.pic of a variable, the number last assigned to it.
+Counted over all logics: 79 room logics draw their picture once (new
+room); only room 67 draws the same picture again (flag 231).
+
+## 15. Memory redesign (planned 2026-12-23)
+
+### 15.1 Why
+
+On a floppy every file read stops the game for seconds. Today files are
+read in the middle of play: a view the room's file does not hold
+(VIEW_LOAD, V<nnn>), every message (M<nnn>, read at each print, logic
+0's too) and a redraw after the loop cache overwrote the packed picture
+(the whole R<nnn>). Goal: read files only at a room change, save and
+restore. Room changes are pauses the player expects.
+
+### 15.2 The model
+
+- **No compose buffer.** COMPOSE ($C000-$E9FF, 10,752 bytes) is a second
+  play field that sprites, windows, show.obj and add.to.pic draw into;
+  the clean background under each object is already in its save buffer
+  (SAVE_POOL), so only the flicker-free drawing needs it. Instead each
+  group (sprite.a80) is composed in a **group buffer** of 1.5 KB in U3:
+  the group's rectangle is copied from the screen, the members' saved
+  backgrounds put back (last drawn first), the cels drawn far to near,
+  then the rectangle copied to the screen after the frame interrupt. A
+  group larger than the buffer is done in horizontal strips.
+- **Windows borrow the loop cache.** While a message window is up the
+  game waits: the loop cache is flushed, the hidden play rows (256 bytes
+  each) are copied into its space, and put back when the window closes;
+  the loops are unpacked again when drawn (as for the overlays). A
+  window larger than that space, and the text screens, close by
+  unpacking the picture again. Bands that stay up while the game runs
+  (display) are small: a fixed reserve or the group buffer's spare.
+  While a window is up, objects under its rows compose into its copy,
+  not the screen (the copy stands in for the screen in those rows).
+- **The packed picture stays for the whole visit, in U3.** show.pic,
+  closing large windows and text screens unpack it straight into the
+  video RAM (which pages in over U2, so it may not sit in U2), then
+  draw the add.to.pic cels again from a list (view, loop, cel, x, y,
+  priority, margin), then the objects. Room 67's second draw.pic uses
+  it too: no re-read of the room file.
+- **All views of the room packed in memory from room entry**, those read
+  from V files today too, below $C000 after the priority data and the
+  logics. VIEW_LOAD reads nothing in the middle of play.
+- **Messages in memory where they fit**, per logic (its M file is one
+  piece; a logic left out reads its messages from the file as now).
+  Logic 0's messages (3,488 bytes, used in every room) are resident in
+  U3.
+- **The card streams (S file)** where they still fit after the messages.
+- **The loop cache** in what is left below $C000 and in U3 (the largest
+  loop in one piece). Files cannot be read into U3 (the ROM call maps it
+  out), so U3 holds what is copied or unpacked there: pictures, logic
+  0's messages, loops, possibly streams.
+
+### 15.3 The figures (tests/budget.py, full build of 2026-12-23)
+
+U3: 10,752 - group buffer 1,536 - logic 0's messages 3,488 = 5,728 bytes
+for the room. Heap $6CA3-$C000: 21,341 bytes. Messages before streams
+(`SOUND_FIRST=1` the other way).
+
+| | Rooms |
+|---|---|
+| fit with all their views in memory | 82 of 82 |
+| keep all their messages | 80 (53 and 57 leave out the aliens' logics) |
+| keep their card streams | 62 of 65 (not 24, 53, 57) |
+| largest measured window fits the borrowed loop space | 65 of 66 measured (room 67's text screen: unpack again) |
+
+The tightest: room 24 (22 bytes spare), 57 (153), 53 (183), 50 (1,354).
+Measured with the probe sweep (tests/sweepsum.py, 66 of 82 rooms):
+groups up to 1,428 bytes except room 63's ship (2,820: strips);
+windows up to 8 rows in 48 rooms, 9-12 in 11, 18-20 in 5, the whole
+play field in rooms 67 and 68 (text screens).
+
+### 15.4 Steps
+
+1. **Measure the baseline.** Profile (harness PROF) walking in room 2
+   and a busy room (63, 11): cycles per frame, so the group buffer's
+   extra copy can be compared.
+2. **Group buffer.** sprite.a80: compose groups in GROUP_BUF with the
+   group's own stride instead of the COMPOSE offset (CADDR and every
+   address computation that assumes a full play field); fill it from
+   the screen; strips for large groups; SPRITE_BLIT from it. COMPOSE
+   still exists in this step (windows, show.pic use it), so each part
+   can be checked against the old screens (spritecheck, states.sh).
+3. **Picture redraw without COMPOSE.** The packed pictures to U3 (room
+   file layout: roomunits.py; ROOM_LOAD copies them up); draw.pic and
+   show.pic unpack into the video RAM; the add.to.pic list and its
+   redraw; objects re-saved and drawn after it.
+4. **Windows.** Copy the hidden rows into the flushed loop cache when a
+   band opens, put them back when it closes; objects under an open band
+   compose into the copy; the fallback (unpack again) for large ones;
+   show.obj's box from its own small save.
+5. **Remove COMPOSE.** U3 map: GROUP_BUF, logic 0's messages, the
+   pictures, the loop cache's second area. Check the tests and every
+   room's screens (the probe sweep with screenshots).
+6. **Views at room entry.** roomunits.py: the room's V views go into its
+   room file (or are read right after it); VIEW_LOAD finds them in
+   memory; the loop heap spans both areas.
+7. **Messages in memory.** Per logic: the room file carries the messages
+   of the logics that fit (roomunits.py decides with the budget), MSG_LOAD
+   reads from memory when they are there, from the M file otherwise.
+   Logic 0's messages loaded once at start into U3.
+8. **Streams.** PSG_ROOM places the S block in what is left; the order
+   messages, streams as in the budget.
+9. **Check.** All tests (states, uitest, add2, showtest), the NanoSD
+   runs in slots 0 and 1, the Game Card, the budget against the real
+   build (short_all.py extended), and a count of file reads during play
+   (PORTLOG / a probe on RST $30) in the sweep: none between room
+   changes.
+
+### 15.5 Risks
+
+- **Room 24 has 22 bytes spare.** The new code grows the engine and moves
+  the heap's start up (removing the COMPOSE code wins some back). If it
+  ends up larger, room 24 leaves out logic 110's messages (266 bytes).
+- **Speed.** The group buffer adds one copy (screen to buffer) per group;
+  fast mode's 20 cycles a second must still hold (step 1's baseline).
+- **The video RAM over U2.** Copying from the screen and unpacking into
+  it need U2 out: the source must be in U0, U1 or U3, never in the heap
+  above $8000.
+- **A room's file grows** by its views and messages: one longer read at
+  the room change instead of several during play.
+- **add.to.pic redraw** needs its views: they are all in memory now
+  (step 6), so step 3's list redraw relies on step 6 for rooms whose
+  added cels came from V files.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
