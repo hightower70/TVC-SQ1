@@ -60,7 +60,7 @@ BLIT_STACK      equ     1
         include "engine/cycle.a80"
         include "engine/object.a80"
         include "engine/addpic.a80"
-PIC_NEED        equ     PIC.PIC_TABLE_END - PIC.PIC_START   ; the overlay AGIPIC with its table
+PIC_NEED        equ     PIC.PIC_FREE + PIC.PS_PIECE_SIZE - PIC.PIC_START   ; AGIPIC's code and show.obj's buffer
         include "engine/loader.a80"
         include "engine/message.a80"
         include "engine/window.a80"
@@ -153,11 +153,11 @@ UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
         module  UI
         include "engine/ui.a80"
         endmodule
-        assert  UI.UI_TABLE_END <= OVL_NEED     ; the room units leave the heap this much
+        assert  UI.UI_END <= OVL_NEED           ; the room units leave the heap this much (the table is not kept)
         outend
 
         output  "AGIPIC.CAS"
-PIC_FILE_LEN    equ     128 + PIC_NEED
+PIC_FILE_LEN    equ     128 + PIC.PIC_TABLE_END - PIC.PIC_START
         db      1, 0, (PIC_FILE_LEN / 128) & 255, PIC_FILE_LEN / 32768, PIC_FILE_LEN % 128
         ds      123, 0
         org     $4000                   ; (outside UI's addresses: engine/pic.a80)
@@ -165,6 +165,7 @@ PIC_FILE_LEN    equ     128 + PIC_NEED
         include "engine/pic.a80"
         endmodule
         assert  PIC_NEED <= ADD_NEED            ; rooms with add.to.pic leave this after their loop
+        assert  PIC_NEED <= OVL_NEED            ; show.obj: AGIPIC at the emptied heap's start
         outend
 
         ;---------------------------------------------------------------------

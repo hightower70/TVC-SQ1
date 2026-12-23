@@ -12,12 +12,13 @@
         ; address it was assembled at; jp per entry; the code; the table
         ; (dw offset from that address of each address to relocate; it may
         ; hold another overlay's entries too: those outside the file are
-        ; left out). sjasmplus writes a table from the previous pass's
-        ; entries, so its end would move in the last pass after code used
-        ; it: the tables are padded to OVL_RELOCS entries ($ffff: outside).
+        ; left out); read an entry at a time, so only the code takes room.
+        ; sjasmplus writes a table from the previous pass's entries, so its
+        ; end would move in the last pass after code used it: the tables are
+        ; padded to OVL_RELOCS entries with $ffff (the reading stops there).
         ;*********************************************************************
 
-OVL_RELOCS      equ     128
+OVL_RELOCS      equ     160
 
 OVL_STATUS      equ     0               ; the overlay's entries
 OVL_SAVE        equ     1
@@ -30,6 +31,7 @@ OVL_HDR         dw      0, 0, 0         ; its size (without the table), relocati
 OVL_ENTRY       db      0
 OVL_AT          dw      0               ; where it is read to
 OVL_DELTA       dw      0               ; that - the address it was assembled at
+OVL_REL         dw      0               ; a table entry
 
 A_STATUS:
         ld      a, OVL_STATUS
@@ -67,10 +69,7 @@ OVL_LOAD:
         db      OS_CAS_BKIN
         or      a
         jp      nz, OR_FAIL_CLOSE
-        ld      hl, (OVL_HDR + 2)       ; room for it and its table?
-        add     hl, hl
-        ld      de, (OVL_HDR)
-        add     hl, de
+        ld      hl, (OVL_HDR)           ; room for it?
         ld      de, (OVL_AT)
         add     hl, de
         ex      de, hl
@@ -91,46 +90,27 @@ OVL_LOAD:
         db      OS_CAS_BKIN
         or      a
         jp      nz, OR_FAIL_CLOSE
-        ld      hl, (OVL_AT)            ; the table after it
-        ld      de, (OVL_HDR)
-        add     hl, de
-        ex      de, hl
-        ld      hl, (OVL_HDR + 2)
-        add     hl, hl
-        ld      b, h
-        ld      c, l
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
-        jr      z, OR_READ
-        cp      OS_ERR_EOF
-        jp      nz, OR_FAIL_CLOSE
-OR_READ:
-        rst     $30
-        db      OS_CAS_CLOSE
-        ld      sp, (LD_SP)
-        ld      hl, (OVL_AT)            ; relocated
+        ld      hl, (OVL_AT)            ; relocated: the table read an entry at a time
         ld      de, (OVL_HDR + 4)
         or      a
         sbc     hl, de
         ld      (OVL_DELTA), hl
-        ld      hl, (OVL_AT)
-        ld      de, (OVL_HDR)
-        add     hl, de
-        ld      bc, (OVL_HDR + 2)
 OR_REL:
-        ld      a, b
-        or      c
-        jr      z, OR_GO
-        ld      e, (hl)                 ; offset
-        inc     hl
-        ld      d, (hl)
-        inc     hl
-        push    hl
+        ld      de, OVL_REL
+        ld      bc, 2
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, OR_READ             ; (the end of the file)
+        ld      de, (OVL_REL)           ; offset
+        ld      a, d
+        and     e
+        inc     a
+        jr      z, OR_READ              ; $ffff: the padding
         ld      hl, (OVL_HDR)           ; in this file?
         scf
         sbc     hl, de
-        jr      c, OR_NEXT
+        jr      c, OR_REL
         ld      hl, (OVL_AT)
         add     hl, de
         ld      e, (hl)                 ; the address there
@@ -144,10 +124,11 @@ OR_REL:
         ld      (hl), d
         dec     hl
         ld      (hl), e
-OR_NEXT:
-        pop     hl
-        dec     bc
         jr      OR_REL
+OR_READ:
+        rst     $30
+        db      OS_CAS_CLOSE
+        ld      sp, (LD_SP)
 OR_GO:
         ld      a, (OVL_ENTRY)          ; jp entry: at 6 + 3 * entry
         ld      e, a

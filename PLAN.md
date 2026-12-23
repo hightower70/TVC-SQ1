@@ -1327,6 +1327,43 @@ data); inventory, save, restore, restart, rooms 1, 2 as before; the full
 build starts. Not tested: rooms other than 2, add.to.pic.v, a margin box
 seen by the ego's walking.
 
+**Step 7: shake.screen, show.obj (2026-12-23).**
+- shake.screen(n) (`engine/screen.a80`, resident): AGI's 8 * n moves
+  every 66 ms, here every 3 frames, by the 6845: R2 (horizontal sync)
+  75 -> 73 moves the picture 2 characters (4 pixels) right, R7 (vertical
+  sync) 60 -> 59 one row (4 lines) down; nothing in the video RAM
+  changes and the splits (cursor addresses) move with the picture. Each
+  register pair is written with interrupts off (the split interrupt
+  uses the address register too). R2 = 75 is what ROMs 1.2, 2.1 and 2.2
+  all write at start (their 16-byte CRTC table; YATE's power-on default
+  82 is overwritten), R7 is ours.
+- show.obj(view) (AGIPIC entry 1): the heap emptied, AGIPIC at its start
+  (room units leave OVL_NEED). File O<nnn> (roomunits.py, the 20 views
+  with a description, 193 characters at most): dw length, the
+  description, loop 0's cel 0 as a one-cel loop. The drawn objects'
+  backgrounds go back into the compose buffer only (the screen keeps
+  them), which frees the 3 KB save pool for the file (read 128 bytes at a
+  time through a buffer after the code: the ROM writes below U3 only),
+  DRAW_CEL's odd-x rows and the compose buffer under the cel (the build
+  asserts all three fit). The cel at x = (159 - w) / 2, y = 167, priority
+  15; the description by BOX_OPEN / PRINT_WAIT; then the compose buffer
+  under the cel back and the whole play field copied to the screen
+  (A_SHOW_PIC: the objects' old places too; they are drawn again at the
+  update).
+- Overlay loader: the relocation table is read from the file an entry at
+  a time (it stops at the $ffff padding), so an overlay takes only its
+  code: AGIUI 1104 bytes (was 1360 with its table), AGIPIC 1441 with
+  show.obj's buffer. OVL_RELOCS 160 (107 entries now). ADD_NEED 1536.
+- Margins (full build): room 67 755, 70 1116, 57 1332, 24 1604.
+Tested: shake.screen(1) in room 1: the picture 16 screen pixels right and
+4 lines down on alternate 3-frame steps, home at the end. show.obj(215)
+in room 1 (cartridge taken): the close-up at the bottom and the
+description box; after a key the play field equals that of the same
+game without show.obj 100 frames later; inventory, save, restore,
+restart, add.to.pic, rooms 1, 2 as before; the full build starts. Not
+tested: shake on a real TV (vertical sync moved by 4 lines at ~8 Hz),
+show.obj.v from the inventory screen.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

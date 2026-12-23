@@ -16,6 +16,7 @@ PIC_START:
         dw      PIC_START
         RELOCATE_START
         jp      PIC_ADD
+        jp      PIC_SHOW
 
 PA_VARS         equ     ADD_OBJ + OBJ_SIZE  ; (U3, after the controller tables)
 PA_ROW          equ     PA_VARS         ; row being changed
@@ -656,6 +657,184 @@ BLIT_ONE:
         ld      a, 1
         ld      (BLIT_COUNT), a
         jp      SPRITE_BLIT
+        ;---------------------------------------------------------------------
+        ; show.obj (AGI: ScummVM's showObject): loop 0's cel 0 of the view
+        ; at the bottom, in the middle, priority 15; its description in a
+        ; box until a key; then the picture as it was. The file O<nnn>
+        ; (SHOW_NAME) goes to the save pool, free while this runs: the drawn
+        ; objects' backgrounds are put back into the compose buffer first
+        ; (only there: the screen keeps them until the next update draws
+        ; them again). The ROM reads below U3 only: PS_PIECE_SIZE bytes at
+        ; a time through a buffer after the code. Then in the pool: the file,
+        ; DRAW_CEL's odd-x rows, the compose buffer under the cel.
+PS_PIECE_SIZE   equ     128
+PS_LEN          dw      0
+PS_LEFT         dw      0
+PS_AT           dw      0
+PS_OK           db      0
+
+PIC_SHOW:
+        call    WIN_CLOSE
+        ld      hl, PIC_SHOWN
+        ld      a, (hl)
+        push    af
+        ld      (hl), 0
+        call    ERASE_DRAWN             ; (compose only)
+        pop     af
+        ld      (PIC_SHOWN), a
+        xor     a
+        ld      (PS_OK), a
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        ld      de, SHOW_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, PS_BACK
+        ld      de, PS_LEN
+        ld      bc, 2
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, PS_CLOSE
+        ld      hl, (PS_LEN)
+        ld      (PS_LEFT), hl
+        ld      hl, SAVE_POOL
+        ld      (PS_AT), hl
+PS_PIECE:
+        ld      hl, (PS_LEFT)
+        ld      a, h
+        or      l
+        jr      z, PS_READ
+        ld      bc, PS_PIECE_SIZE
+        or      a
+        sbc     hl, bc
+        jr      nc, PS_FULL
+        add     hl, bc
+        ld      b, h
+        ld      c, l
+        ld      hl, 0
+PS_FULL:
+        ld      (PS_LEFT), hl
+        push    bc
+        ld      de, PIC_FREE
+        rst     $30
+        db      OS_CAS_BKIN
+        pop     bc
+        or      a
+        jr      nz, PS_CLOSE
+        ld      hl, PIC_FREE
+        ld      de, (PS_AT)
+        ldir
+        ld      (PS_AT), de
+        jr      PS_PIECE
+PS_READ:
+        ld      a, 1
+        ld      (PS_OK), a
+PS_CLOSE:
+        rst     $30
+        db      OS_CAS_CLOSE
+PS_BACK:
+        ld      sp, (LD_SP)
+        ld      a, (PS_OK)
+        or      a
+        ret     z
+        ; the description into TEXT_BUF
+        ld      hl, SAVE_POOL
+        ld      de, TEXT_BUF
+PS_TEXT:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        inc     de
+        or      a
+        jr      nz, PS_TEXT
+        ; the loop after it: its cel's offset -> address
+        ld      ix, ADD_OBJ
+        push    hl
+        push    hl
+        ld      hl, ADD_OBJ
+        ld      de, ADD_OBJ + 1
+        ld      bc, OBJ_SIZE - 1
+        ld      (hl), 0
+        ldir
+        pop     hl
+        ld      (ix + O_LOOPP), l
+        ld      (ix + O_LOOPP + 1), h
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ex      (sp), hl
+        add     hl, de
+        ex      de, hl
+        pop     hl
+        ld      (hl), d
+        dec     hl
+        ld      (hl), e
+        ld      a, (de)                 ; x = (159 - w) / 2, y = 167
+        cpl
+        add     a, 160
+        srl     a
+        ld      (ix + O_X), a
+        ld      (ix + O_Y), 167
+        ld      (ix + O_PRI), 15
+        call    SPRITE_PLACE
+        ld      a, (ix + O_NBW)
+        or      a
+        jr      z, PS_BOX
+        ld      hl, (PS_AT)             ; odd-x rows, then the compose buffer under it
+        ld      (ix + A_ODDBUF), l
+        ld      (ix + A_ODDBUF + 1), h
+        ld      a, (ix + O_W)
+        srl     a
+        inc     a
+        ld      e, a
+        ld      a, (ix + O_NH)
+        call    MUL8
+        ld      de, (PS_AT)
+        add     hl, de
+        ld      (PS_AT), hl
+        ex      de, hl
+        ld      a, (ix + O_NY)
+        ld      c, (ix + O_NBX)
+        call    CADDR
+        ld      a, (ix + O_NBW)
+        ld      b, (ix + O_NH)
+        call    COPY_TO_LINEAR
+        ld      ix, ADD_OBJ
+        call    DRAW_CEL
+        call    PS_BLIT
+PS_BOX:
+        ld      a, (TEXT_BUF)
+        or      a
+        jr      z, PS_BACKGROUND
+        call    BOX_OPEN
+        jr      z, PS_BACKGROUND
+        call    PRINT_WAIT
+        call    WIN_CLOSE
+PS_BACKGROUND:
+        ld      ix, ADD_OBJ             ; the compose buffer as it was, all of
+        ld      a, (ix + O_NBW)         ; it onto the screen (the objects' old
+        or      a                       ; places too: drawn again at the update)
+        jp      z, A_SHOW_PIC
+        ld      a, (ix + O_NY)
+        ld      c, (ix + O_NBX)
+        call    CADDR
+        ex      de, hl
+        ld      hl, (PS_AT)
+        ld      a, (ix + O_NBW)
+        ld      b, (ix + O_NH)
+        call    COPY_FROM_LINEAR
+        jp      A_SHOW_PIC
+PS_BLIT:
+        ld      ix, ADD_OBJ
+        ld      a, (ix + O_NY)
+        ld      b, (ix + O_NH)
+        ld      c, (ix + O_NBX)
+        ld      e, (ix + O_NBW)
+        jp      BLIT_ONE
+
 PIC_FREE:                               ; (from here on free once relocated)
         RELOCATE_END
 PIC_END:

@@ -25,6 +25,58 @@ CRTC_TABLE:
         ifndef  CRTC_VSYNC
 CRTC_VSYNC equ  60                      ; 192 lines centred in the frame
         endif
+CRTC_HSYNC      equ     75              ; R2 as the ROM sets it (1.2, 2.1 and 2.2 alike)
+
+        ifdef   GAME_OBJECTS
+        ;---------------------------------------------------------------------
+        ; shake.screen(n): AGI moves the picture 8 * n times, every 66 ms,
+        ; away and back. Here the 6845 does it: horizontal sync 2 characters
+        ; earlier (the picture 4 pixels right) and vertical sync one row
+        ; earlier (4 lines down); nothing in the video RAM changes, and the
+        ; splits (cursor addresses) move with the picture. The CRTC's
+        ; address register is the interrupt's too: each pair with
+        ; interrupts off.
+SHAKE_FRAMES    equ     3
+
+A_SHAKE_SCREEN:
+        pop     hl
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        add     a, a
+        add     a, a
+        add     a, a
+        ret     z
+        ld      b, a
+SH_STEP:
+        ld      a, b
+        and     1                       ; 0: away (the first step), 1: back
+        ld      c, a
+        di
+        ld      a, 2
+        out     (CRTC_ADDRESS), a
+        ld      a, c
+        add     a, a
+        add     a, CRTC_HSYNC - 2
+        out     (CRTC_DATA), a
+        ld      a, 7
+        out     (CRTC_ADDRESS), a
+        ld      a, c
+        add     a, CRTC_VSYNC - 1
+        out     (CRTC_DATA), a
+        ei
+        ld      c, SHAKE_FRAMES
+        ld      hl, FRAME_COUNT
+SH_FRAME:
+        ld      a, (hl)
+SH_WAIT:
+        cp      (hl)
+        jr      z, SH_WAIT
+        dec     c
+        jr      nz, SH_FRAME
+        djnz    SH_STEP
+        ret
+        endif
 
         ifndef  GAME_OBJECTS            ; (the sprite demo's; the game draws its own)
         ;---------------------------------------------------------------------

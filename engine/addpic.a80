@@ -28,6 +28,27 @@
 
 ADD_OBJ         equ     U3_DATA_END     ; a scratch object for SPRITE_PLACE / DRAW_CEL
 PIC_NAME        db      6, "AGIPIC"
+SHOW_NAME       db      4, "O000"       ; show.obj's file (roomunits.py)
+
+        ; show.obj(view): the heap emptied, AGIPIC at its start (the room
+        ; units leave OVL_NEED there), its entry 1 (engine/pic.a80)
+A_SHOW_OBJ:
+        pop     hl
+        ARG
+        push    hl
+        jr      SHOW_OBJ
+A_SHOW_OBJ_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+SHOW_OBJ:
+        ld      hl, SHOW_NAME + 2
+        call    NAME_DIGITS
+        call    HEAP_FLUSH
+        ld      hl, (HEAP_BASE)
+        ld      de, PIC_NAME
+        ld      a, 1
+        jp      OVL_LOAD
 
 ADD_ARGS:                               ; view, loop, cel, x, y, priority, margin
 ADD_VIEW        db      0
