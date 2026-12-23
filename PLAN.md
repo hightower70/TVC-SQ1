@@ -1175,6 +1175,45 @@ A measuring build leaves unit, message and word files of every room:
 with them beside the game, a room that should fall back is loaded from a
 stale file (seen: R067 crashed the start); delete them after measuring.
 
+**Step 2: every room fits (2026-12-23).**
+- Split loops: a loop larger than 2 KB unpacked (`view2tvc.SPLIT_LOOP`)
+  is packed cel by cel (bit 14 of its size; the packed data is a dw per
+  cel). Its heap entry holds the loop table and one cel; a cel change
+  (`SET_CEL` -> `SC_SPLIT`) unpacks the new cel over it when no other
+  object shows that entry, else into an entry of its own. Heap entries
+  are now dw view, db loop, db cel, dw size. The game's largest loops
+  (5 KB: views 69, 192, 109, ...) need at most ~2 KB of heap now.
+- Save pool: an object the pool has no room for (seen: room 1's alien
+  shot, `draw(o7)` right after `erase(o0)`) waits (`OF_PEND`, hidden);
+  after the update `POOL_RETRY` packs the pool (`POOL_PACK`: buffers of
+  objects neither drawn nor about to be are dropped, the rest moved down)
+  and shows it, drawn one cycle late. If packing is not enough, it packs
+  again without the other objects' priority caches (`PK_NOCACHE`). It
+  packs only after buffers were left (an object came off the screen, or
+  changed to a bigger view) or for a first wait, not every cycle.
+- Views from files: the views only "region" logics use (in 3+ rooms:
+  SQ1's wandering aliens, logic 119, choose among 15 views by room and
+  at random) are files `V<nnn>` (`view2tvc.packed_view_file`: dw length,
+  the view with offsets, relocated at load, `VIEW_RELOC`); manifest
+  `build.disk_views` adds a room's own (rooms 24 and 53: views shown only
+  by events; room 1: views 3, 30, 41, for the tests). A view not in the
+  unit is read when an object is given it (`SET_VIEW` -> `VIEW_LOAD`;
+  `load.view` stays a no-op), below `VIEW_LOW`, which goes down from
+  `$C000` and ends the loop heap, until new.room. A view is loaded only
+  if it leaves the heap `PIC_DATA` + `LOOP_NEED` (unit header +12: the
+  room's largest loop + 262) and stays above the unit; else it is not
+  drawn.
+Result: all 82 rooms build (tightest: room 67, 1.0 KB under the heap
+rule; rooms 24 and 53, 1.8 and 1.9 KB). The full build (no fallback)
+starts with the title screen (room 67). Static code grew 1.0 KB
+(`PROGRAM_END` `$789F`). Files: 82 units, 99 message files, 82 word
+lists, 43 views; 1.3 MB with AGI.CAS.
+Tested: rooms 1 and 2 pixel-exact with views 3, 41 loaded from files;
+the alien shot in room 1 (v36 = 2, f46: view 30's split loop, from its
+file, through a pool retry) cel by cel; typing and the menu as before.
+Not tested in play: rooms 48-62 and their aliens (logic 119), rooms 24
+and 53's event views; disk time of the loads on a real machine.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

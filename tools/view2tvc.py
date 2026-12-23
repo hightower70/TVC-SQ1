@@ -149,6 +149,9 @@ def mirrored_loops(data):
     return out
 
 
+SPLIT_LOOP = 2048      # a loop larger than this unpacked is packed cel by cel
+
+
 def convert_packed(game, num, tables):
     """A view of the game: before the label dw largest odd-x cel, save area,
     priority cache; VIEW_n: db loops; per loop dw packed data, dw unpacked
@@ -156,7 +159,12 @@ def convert_packed(game, num, tables):
     that is not drawn needs only these); then each loop ZX7-packed
     (packed_loop). A mirrored loop shares its source loop's packed data:
     bit 15 of its unpacked size says "flip every cel after unpacking"
-    (LOOP_FLIP)."""
+    (LOOP_FLIP).
+    A loop larger than SPLIT_LOOP is split: bit 14 of the size, which is
+    then that of the loop table and its largest cel; the packed data is a
+    dw per cel, each cel packed alone (the engine unpacks only the cel
+    shown: object.a80, LOOP_GET).
+    Returns (lines, bytes, the largest unpacked loop)."""
     loops = agiread.decode_view(game.raw('VIEW', num))
     mirror = mirrored_loops(game.raw('VIEW', num))
     cels = [c for lp in loops for c in lp]
@@ -170,22 +178,87 @@ def convert_packed(game, num, tables):
     biggest = 0
     for j, lp in enumerate(loops):
         raw = packed_loop(lp, tables)
-        biggest = max(biggest, len(raw))
+        split = len(raw) > SPLIT_LOOP
+        cels = [packed_loop([c], tables)[3:] for c in lp]
+        need = 1 + 2 * len(lp) + max(len(c) for c in cels) if split else len(raw)
+        flags = ' | $4000' if split else ''
+        biggest = max(biggest, need)
         if j in mirror:
             k = mirror[j]
-            lines.append('        dw      VIEW_%d_P%d, %d | $8000, VIEW_%d_S%d   ; loop %d flipped'
-                         % (num, k, len(raw), num, k, k))
+            lines.append('        dw      VIEW_%d_P%d, %d%s | $8000, VIEW_%d_S%d   ; loop %d flipped'
+                         % (num, k, need, flags, num, k, k))
             continue
-        z = zx7.compress(raw)
-        lines.append('        dw      VIEW_%d_P%d, %d, VIEW_%d_S%d' % (num, j, len(raw), num, j))
+        lines.append('        dw      VIEW_%d_P%d, %d%s, VIEW_%d_S%d' % (num, j, need, flags, num, j))
         body.append('VIEW_%d_S%d:' % (num, j))
         body.append('        db      %d, ' % len(lp) + ', '.join('%d, %d' % (w, h) for (w, h, tc, rows) in lp))
         size += 1 + 2 * len(lp)
-        body.append('VIEW_%d_P%d:                     ; %d -> %d bytes' % (num, j, len(raw), len(z)))
-        for k in range(0, len(z), 16):
-            body.append('        db      ' + ', '.join('$%02x' % b for b in z[k:k + 16]))
-        size += len(z)
+        if split:
+            body.append('VIEW_%d_P%d:                     ; %d bytes, packed cel by cel' % (num, j, len(raw)))
+            body.append('        dw      ' + ', '.join('VIEW_%d_P%d_%d' % (num, j, c) for c in range(len(lp))))
+            size += 2 * len(lp)
+            parts = [('VIEW_%d_P%d_%d:' % (num, j, c), cels[c]) for c in range(len(lp))]
+        else:
+            parts = [('VIEW_%d_P%d:' % (num, j), raw)]
+        for label, data in parts:
+            z = zx7.compress(data)
+            body.append('%-32s; %d -> %d bytes' % (label, len(data), len(z)))
+            for k in range(0, len(z), 16):
+                body.append('        db      ' + ', '.join('$%02x' % b for b in z[k:k + 16]))
+            size += len(z)
     return lines + body, size, biggest
+
+
+def packed_view_file(game, num, tables):
+    """The view of convert_packed as a file the engine loads at run time
+    (engine/object.a80, VIEW_LOAD): dw length, then the same bytes with the
+    addresses as offsets from the start of the data, which the engine adds
+    its load address to. Returns (bytes, the largest unpacked loop)."""
+    loops = agiread.decode_view(game.raw('VIEW', num))
+    mirror = mirrored_loops(game.raw('VIEW', num))
+    cels = [c for lp in loops for c in lp]
+    odd = max((w // 2 + 1) * h for (w, h, tc, rows) in cels)
+    save = max(((w + 7) // 4 * 2) * h for (w, h, tc, rows) in cels)
+    cache = max((w + 1) * h for (w, h, tc, rows) in cels)
+    entries = []                # per loop: [packed, size word, sizes] (packed, sizes: block keys)
+    blocks = []                 # (key, bytes or a list of keys: a table of their offsets)
+    biggest = 0
+    for j, lp in enumerate(loops):
+        raw = packed_loop(lp, tables)
+        split = len(raw) > SPLIT_LOOP
+        celdata = [packed_loop([c], tables)[3:] for c in lp]
+        need = 1 + 2 * len(lp) + max(len(c) for c in celdata) if split else len(raw)
+        biggest = max(biggest, need)
+        word = need | (0x4000 if split else 0)
+        if j in mirror:
+            k = mirror[j]
+            entries.append([('P', k), word | 0x8000, ('S', k)])
+            continue
+        entries.append([('P', j), word, ('S', j)])
+        blocks.append((('S', j), bytes([len(lp)] + [b for (w, h, tc, rows) in lp for b in (w, h)])))
+        if split:
+            blocks.append((('P', j), [('C', j, c) for c in range(len(lp))]))
+            blocks += [(('C', j, c), zx7.compress(celdata[c])) for c in range(len(lp))]
+        else:
+            blocks.append((('P', j), zx7.compress(raw)))
+    at = {}
+    pos = 6 + 1 + 6 * len(loops)
+    for key, data in blocks:
+        at[key] = pos
+        pos += len(data) if isinstance(data, bytes) else 2 * len(data)
+    out = bytearray()
+    for v in (odd, save, cache):
+        out += v.to_bytes(2, 'little')
+    out.append(len(loops))
+    for p, word, s in entries:
+        out += at[p].to_bytes(2, 'little') + word.to_bytes(2, 'little') + at[s].to_bytes(2, 'little')
+    for key, data in blocks:
+        assert len(out) == at[key]
+        if isinstance(data, bytes):
+            out += data
+        else:
+            for k in data:
+                out += at[k].to_bytes(2, 'little')
+    return len(out).to_bytes(2, 'little') + bytes(out), biggest
 
 
 def game_tables(game):

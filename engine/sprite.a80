@@ -63,6 +63,7 @@ OF_DONE         equ     3               ; this update: drawn already
 OF_IN           equ     4               ; this update: member of the group being built
 OF_CYCLE        equ     5               ; (the test driver's) cycles its cels in place
 OF_HIDE         equ     6               ; active but not shown (AGI erase): empty rectangle
+OF_PEND         equ     7               ; drawn by the logic, waits for save buffers (object.a80)
 
         ifdef   NO_STILL                ; for measuring: no shortcuts for unmoved objects
 STILL_ON        equ     0
@@ -471,6 +472,10 @@ SU_GROUP_DONE:
         ; Member IX is not on the screen any more
 SU_UNDRAWN:
         res     OF_DRAWN, (ix + O_FLAGS)
+        ifdef   GAME_OBJECTS            ; its buffers may be given to another now
+        ld      a, 1
+        ld      (POOL_FREED), a
+        endif
         ; the new rectangle becomes the drawn one, the object is done
 NEW_IS_DRAWN:
         ld      a, (ix + O_NBX)

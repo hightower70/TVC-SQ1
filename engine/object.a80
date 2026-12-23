@@ -80,6 +80,8 @@ BLOCK_Y2        db      0
 PIC_LOADED      db      0               ; the priority data is there
 POOL_PTR        dw      SAVE_POOL
 POOL_FAIL       db      0               ; objects that got no save buffer (tests)
+POOL_PEND       db      0               ; an object waits for buffers (OF_PEND): POOL_RETRY
+POOL_FREED      db      0               ; buffers left unused since the last POOL_PACK
 HEAP_BASE       dw      PRI_BUF         ; loop heap: start (after the room unit, ROOM_LOAD)
 HEAP_LOW        dw      PRI_BUF         ; its start from the next flush on (draw.pic lowers it)
 HEAP_PTR        dw      PRI_BUF         ; first free byte
@@ -186,6 +188,10 @@ ONR_LOOP:
         djnz    ONR_LOOP
         ld      hl, SAVE_POOL
         ld      (POOL_PTR), hl
+        ld      hl, HEAP_END            ; the views loaded were the old room's
+        ld      (VIEW_LOW), hl
+        xor     a
+        ld      (DV_COUNT), a
         ld      hl, (HEAP_LOW)
         ld      (HEAP_BASE), hl
         ld      (HEAP_PTR), hl
@@ -243,14 +249,26 @@ SHOW_SPRITE:
         or      (ix + O_VIEW + 1)
         ret     z
         call    ALLOC_SAVE
-        ret     nc
+        jr      nc, SS_WAIT
         ld      a, (ix + O_FLAGS)
         or      (1 << OF_ACTIVE) | (1 << OF_CHANGED)
         and     ~(1 << OF_HIDE)
         ld      (ix + O_FLAGS), a
         ret
+SS_WAIT:                                ; no room in the pool now: hidden, and
+        call    HIDE_SPRITE             ; tried again once the update has taken
+        set     OF_PEND, (ix + O_FLAGS) ; the erased objects off (POOL_RETRY)
+        ld      a, 1
+        ld      (POOL_PEND), a
+        ld      a, (PR_AGAIN)           ; the first time: the pool is packed for it
+        or      a
+        ret     nz
+        inc     a
+        ld      (POOL_FREED), a
+        ret
 
 HIDE_SPRITE:
+        res     OF_PEND, (ix + O_FLAGS)
         bit     OF_ACTIVE, (ix + O_FLAGS)
         ret     z
         ld      a, (ix + O_FLAGS)
@@ -294,6 +312,12 @@ ALLOC_SAVE:
         ccf
         ret     c
 AS_NEW:
+        ld      a, (ix + O_SAVESZ)      ; old ones are left behind
+        or      (ix + O_SAVESZ + 1)
+        jr      z, AS_FIRST
+        ld      a, 1
+        ld      (POOL_FREED), a
+AS_FIRST:
         ex      de, hl
         add     hl, bc                  ; save + cache
         call    AS_TRY
@@ -347,6 +371,176 @@ AS_NO:
         ret
 AS_ODD          dw      0
 
+        ; After an update: objects that found the pool full get their
+        ; buffers now, from a packed pool (POOL_PACK), and are drawn at the
+        ; next update. The pool is packed only if buffers were left since
+        ; (or an object waits for the first time); if that is not enough,
+        ; packed once more without the priority caches. Keeps IX
+POOL_RETRY:
+        ld      hl, POOL_FREED
+        ld      a, (hl)
+        ld      (hl), 0
+        or      a
+        jr      z, PR_SHOW
+        call    POOL_PACK
+        call    PR_SHOW
+        ld      a, (POOL_PEND)
+        or      a
+        ret     z
+        ld      a, 1
+        ld      (PK_SHRINK), a
+        call    POOL_PACK
+        xor     a
+        ld      (PK_SHRINK), a
+PR_SHOW:                                ; the waiting objects again
+        xor     a
+        ld      (POOL_PEND), a
+        inc     a
+        ld      (PR_AGAIN), a
+        push    ix
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+PR_LOOP:
+        push    bc
+        bit     OF_PEND, (ix + O_FLAGS)
+        jr      z, PR_NEXT
+        res     OF_PEND, (ix + O_FLAGS)
+        call    SHOW_SPRITE
+PR_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    PR_LOOP
+        pop     ix
+        xor     a
+        ld      (PR_AGAIN), a
+        ret
+PR_AGAIN        db      0               ; (SS_WAIT: not a first wait)
+PK_SHRINK       db      0               ; POOL_PACK: the priority caches given up too
+
+        ; The pool given out again: the buffers of objects neither on the
+        ; screen nor about to be drawn are dropped (they get new ones when
+        ; drawn), the others moved down, lowest first. Keeps IX
+POOL_PACK:
+        push    ix
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+PK_DROP:
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      nz, PK_KEEP
+        ld      a, (ix + O_FLAGS)
+        and     (1 << OF_ACTIVE) | (1 << OF_HIDE)
+        cp      1 << OF_ACTIVE
+        jr      z, PK_KEEP
+        xor     a
+        ld      (ix + O_SAVE), a
+        ld      (ix + O_SAVE + 1), a
+        ld      (ix + O_SAVESZ), a
+        ld      (ix + O_SAVESZ + 1), a
+        ld      (ix + O_FH), a
+        ld      (ix + A_ODDSZ), a
+        ld      (ix + A_ODDSZ + 1), a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+PK_KEEP:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    PK_DROP
+        ld      hl, SAVE_POOL
+        ld      (POOL_PTR), hl
+        ld      hl, 0
+        ld      (PK_FROM), hl
+PK_PICK:                                ; the lowest block not moved yet
+        ld      hl, $ffff
+        ld      (PK_LOW), hl
+        ld      hl, 0
+        ld      (PK_OBJ), hl
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+PK_SCAN:
+        ld      a, (ix + O_SAVESZ)
+        or      (ix + O_SAVESZ + 1)
+        jr      z, PK_SKIP
+        ld      l, (ix + A_ODDBUF)
+        ld      h, (ix + A_ODDBUF + 1)
+        ld      de, (PK_FROM)
+        or      a
+        sbc     hl, de
+        jr      c, PK_SKIP              ; moved already
+        add     hl, de
+        ld      de, (PK_LOW)
+        or      a
+        sbc     hl, de
+        jr      nc, PK_SKIP
+        add     hl, de
+        ld      (PK_LOW), hl
+        ld      (PK_OBJ), ix
+PK_SKIP:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        djnz    PK_SCAN
+        ld      hl, (PK_OBJ)
+        ld      a, h
+        or      l
+        jr      z, PK_DONE
+        ld      ix, (PK_OBJ)
+        ld      a, (PK_SHRINK)
+        or      a
+        call    nz, PK_NOCACHE
+        ld      l, (ix + A_ODDSZ)       ; its length: odd-x rows, save area
+        ld      h, (ix + A_ODDSZ + 1)
+        ld      e, (ix + O_SAVESZ)
+        ld      d, (ix + O_SAVESZ + 1)
+        add     hl, de
+        ld      c, l
+        ld      b, h
+        ld      l, (ix + A_ODDBUF)
+        ld      h, (ix + A_ODDBUF + 1)
+        push    hl
+        add     hl, bc
+        ld      (PK_FROM), hl           ; the next one is above its old end
+        pop     hl
+        ld      de, (POOL_PTR)
+        ld      (ix + A_ODDBUF), e
+        ld      (ix + A_ODDBUF + 1), d
+        push    de
+        ldir
+        ld      (POOL_PTR), de
+        pop     hl
+        ld      e, (ix + A_ODDSZ)
+        ld      d, (ix + A_ODDSZ + 1)
+        add     hl, de
+        ld      (ix + O_SAVE), l
+        ld      (ix + O_SAVE + 1), h
+        jp      PK_PICK
+PK_DONE:
+        pop     ix
+        ret
+
+        ; IX's save buffer cut to its view's save size (no priority cache)
+PK_NOCACHE:
+        ld      l, (ix + O_VIEW)
+        ld      h, (ix + O_VIEW + 1)
+        ld      de, -4                  ; (view2tvc: dw odd-x, save, cache before it)
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      l, (ix + O_SAVESZ)
+        ld      h, (ix + O_SAVESZ + 1)
+        or      a
+        sbc     hl, de
+        ret     c
+        ret     z
+        ld      (ix + O_SAVESZ), e
+        ld      (ix + O_SAVESZ + 1), d
+        ld      (ix + O_FH), 0          ; nothing cached
+        ret
+
+PK_FROM         dw      0
+PK_LOW          dw      0
+PK_OBJ          dw      0
+
         ;---------------------------------------------------------------------
         ; Views, loops, cels. A view is packed (view2tvc --build): db loops,
         ; per loop dw packed data, dw unpacked size, dw cel sizes (all an
@@ -361,20 +555,249 @@ AS_ODD          dw      0
 VIEW_ADDR:
         push    bc
         push    de
+        ld      (VL_NUM), a
         ld      e, RH_VIEWS
         call    ROOM_FIND
         ex      de, hl
         jr      c, VA_DONE
+        ld      a, (VL_NUM)             ; loaded from its file?
+        ld      c, a
+        ld      a, (DV_COUNT)
+        ld      b, a
+        inc     b
+        ld      hl, DV_TABLE
+        jr      VA_TEST
+VA_LOOP:
+        ld      a, (hl)
+        inc     hl
+        cp      c
+        jr      z, VA_HIT
+        inc     hl
+        inc     hl
+VA_TEST:
+        djnz    VA_LOOP
         ld      hl, 0
+        jr      VA_DONE
+VA_HIT:
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
 VA_DONE:
         pop     de
         pop     bc
         ret
 
+        ;---------------------------------------------------------------------
+        ; Views from files (tools/roomunits.py: those only the logics of a
+        ; region use): file V<nnn> holds dw length, then the view with its
+        ; addresses as offsets from the start (view2tvc: packed_view_file).
+        ; Loaded below VIEW_LOW, which goes down from HEAP_END and ends the
+        ; loop heap; kept until new.room. A view loaded must leave the heap
+        ; the room's largest loop (unit header +12: LOOP_NEED).
+
+DV_MAX          equ     16
+VIEW_LOW        dw      HEAP_END        ; the lowest view loaded: the loop heap ends here
+DV_COUNT        db      0
+DV_TABLE        ds      3 * DV_MAX      ; db view, dw its data
+VIEW_NAME       db      4, "V000"
+VL_NUM          db      0
+VL_LEN          dw      0
+VL_AT           dw      0
+VL_OK           db      0
+
+        ; (load.view does nothing: a view from a file is loaded when an
+        ; object is given it, SET_VIEW, so only the views shown take room)
+        ; A = view: from its file. HL = its data, 0 if there is no file
+        ; or no room for it. Destroys A, BC, DE. Keeps IX
+VIEW_LOAD:
+        ld      (VL_NUM), a
+        xor     a
+        ld      (VL_OK), a
+        ld      hl, (ROOM_HDR)
+        ld      a, h
+        or      l
+        jp      z, VL_NONE
+        ld      a, (DV_COUNT)
+        cp      DV_MAX
+        jp      nc, VL_NONE
+        ld      a, (VL_NUM)
+        ld      hl, VIEW_NAME + 2
+        call    NAME_DIGITS
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        ld      de, VIEW_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, VL_BACK
+        ld      de, VL_LEN
+        ld      bc, 2
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, VL_CLOSE
+        call    VL_ROOM
+        jr      nc, VL_CLOSE
+        ld      (VL_AT), hl
+        ld      de, (HEAP_PTR)          ; loops up there: the heap is emptied
+        or      a
+        sbc     hl, de
+        call    c, HEAP_FLUSH
+        ld      de, (VL_AT)
+        ld      bc, (VL_LEN)
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, VL_CLOSE
+        ld      a, 1
+        ld      (VL_OK), a
+VL_CLOSE:
+        rst     $30
+        db      OS_CAS_CLOSE
+VL_BACK:
+        ld      sp, (LD_SP)
+        ld      a, (VL_OK)
+        or      a
+        jr      z, VL_NONE
+        ld      hl, (VL_AT)
+        ld      (VIEW_LOW), hl
+        call    VIEW_RELOC
+        ld      a, (DV_COUNT)           ; into the table
+        ld      l, a
+        add     a, a
+        add     a, l
+        ld      e, a
+        ld      d, 0
+        ld      hl, DV_TABLE
+        add     hl, de
+        ld      a, (VL_NUM)
+        ld      (hl), a
+        inc     hl
+        ld      de, (VL_AT)
+        ex      de, hl
+        ld      bc, 6                   ; (after dw odd-x, save, cache sizes)
+        add     hl, bc
+        ex      de, hl
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        ld      hl, DV_COUNT
+        inc     (hl)
+        ex      de, hl
+        ret
+VL_NONE:
+        ld      hl, 0
+        ret
+
+        ; Carry: VL_LEN bytes fit below VIEW_LOW, above the unit and above
+        ; PIC_DATA + LOOP_NEED. HL = where they go
+VL_ROOM:
+        ld      hl, (ROOM_HDR)
+        ld      de, RH_PIC_DATA
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, (ROOM_HDR)
+        ld      bc, RH_LOOP_NEED
+        add     hl, bc
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        add     hl, de
+        push    hl
+        ld      hl, (ROOM_HDR)
+        ld      bc, RH_END
+        add     hl, bc
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        pop     de
+        or      a                       ; the higher of the two
+        sbc     hl, de
+        add     hl, de
+        jr      nc, VR_FLOOR
+        ex      de, hl
+VR_FLOOR:
+        ex      de, hl                  ; DE = the floor
+        ld      hl, (VIEW_LOW)
+        ld      bc, (VL_LEN)
+        or      a
+        sbc     hl, bc
+        jr      c, VR_NO
+        push    hl
+        or      a
+        sbc     hl, de
+        pop     hl
+        ccf
+        ret
+VR_NO:
+        or      a
+        ret
+
+        ; HL = a view file's data just loaded: its offsets -> addresses
+VIEW_RELOC:
+        ld      (VR_BASE), hl
+        ld      de, 6
+        add     hl, de
+        ld      b, (hl)                 ; loops
+        inc     hl
+VR_LOOP:
+        push    bc
+        call    VR_WORD                 ; packed data
+        push    de
+        inc     hl
+        ld      a, (hl)                 ; size, high byte: bit 7 mirrored, 6 split
+        inc     hl
+        push    af
+        call    VR_WORD                 ; cel sizes
+        pop     af
+        pop     bc
+        and     $c0
+        cp      $40                     ; split (and not a mirror): its cel table
+        jr      nz, VR_NEXT
+        push    hl
+        ld      a, (de)                 ; cels
+        ld      l, c
+        ld      h, b
+VR_CEL:
+        push    af
+        call    VR_WORD
+        pop     af
+        dec     a
+        jr      nz, VR_CEL
+        pop     hl
+VR_NEXT:
+        pop     bc
+        djnz    VR_LOOP
+        ret
+VR_WORD:                                ; (HL) += VR_BASE, HL += 2, DE = it
+        ld      a, (VR_BASE)
+        add     a, (hl)
+        ld      (hl), a
+        ld      e, a
+        inc     hl
+        ld      a, (VR_BASE + 1)
+        adc     a, (hl)
+        ld      (hl), a
+        ld      d, a
+        inc     hl
+        ret
+VR_BASE         dw      0
+
         ; IX's view := A
 SET_VIEW:
         ld      (ix + A_VIEWN), a
+        push    af
         call    VIEW_ADDR
+        pop     bc
+        ld      a, h
+        or      l
+        ld      a, b
+        call    z, VIEW_LOAD            ; not in the unit: from its file
         ld      (ix + O_VIEW), l
         ld      (ix + O_VIEW + 1), h
         xor     a
@@ -427,8 +850,10 @@ SET_CEL:
         jr      c, SC_CLIP
         ld      a, b
 SC_CLIP:
+        cp      (ix + O_CEL)
         ld      (ix + O_CEL), a
         push    af
+        call    nz, SC_SPLIT
         call    LOOP_SIZES
         pop     bc
         inc     hl                      ; width, height of the cel
@@ -467,6 +892,20 @@ SC_Y:
         inc     a
         ld      (ix + O_Y), a
         set     AF2_UPDPOS, (ix + A_FL2)
+        ret
+
+        ; IX's cel changed: a split loop is unpacked again (LOOP_GET).
+        ; Destroys A, DE, HL
+SC_SPLIT:
+        call    LOOP_INFO
+        inc     hl
+        inc     hl
+        inc     hl
+        bit     6, (hl)
+        ret     z
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
         ret
 
         ; HL = the cel sizes of IX's loop: db cels, then width, height of
@@ -544,60 +983,17 @@ EL_LOOP:
         ret
 
         ;---------------------------------------------------------------------
-        ; The loop heap: from HEAP_START (after the room unit and its
-        ; priority data) to HEAP_END. Entry: dw view, db loop, dw size, then
-        ; the unpacked loop. Emptied at new.room, or when it is full.
+        ; The loop heap: from HEAP_BASE (after the room unit) to HEAP_END.
+        ; Entry: dw view, db loop, db cel, dw size, then the unpacked loop
+        ; (db cels, dw cel addresses, the cels). A split loop (bit 14 of its
+        ; size, view2tvc: packed cel by cel) holds one cel, the entry's: all
+        ; its addresses point to it; another cel of the loop is unpacked over
+        ; it when no object shows it, else into an entry of its own.
+        ; Emptied at new.room, or when it is full.
 
-        ; IX's loop (O_VIEW, O_LOOP) -> HL = the unpacked loop, 0 if there
-        ; is no room. Destroys A, BC, DE
+        ; IX's loop (O_VIEW, O_LOOP; O_CEL for a split loop) -> HL = the
+        ; unpacked loop, 0 if there is no room. Destroys A, BC, DE
 LOOP_GET:
-        ld      e, (ix + O_VIEW)
-        ld      d, (ix + O_VIEW + 1)
-        ld      c, (ix + O_LOOP)
-        ld      hl, (HEAP_BASE)
-LG_FIND:
-        push    de                      ; at the end?
-        ex      de, hl
-        ld      hl, (HEAP_PTR)
-        or      a
-        sbc     hl, de
-        ex      de, hl
-        pop     de
-        jr      z, LG_NEW
-        ld      a, (hl)
-        cp      e
-        jr      nz, LG_SKIP
-        inc     hl
-        ld      a, (hl)
-        dec     hl
-        cp      d
-        jr      nz, LG_SKIP
-        inc     hl
-        inc     hl
-        ld      a, (hl)
-        dec     hl
-        dec     hl
-        cp      c
-        jr      nz, LG_SKIP
-        ld      bc, 5                   ; there already
-        add     hl, bc
-        ret
-LG_SKIP:
-        push    de
-        inc     hl
-        inc     hl
-        inc     hl
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        inc     hl
-        add     hl, de
-        pop     de
-        jr      LG_FIND
-LG_NEW:
-        ld      (LG_VIEW), de
-        ld      a, c
-        ld      (LG_LOOP), a
         call    LOOP_INFO               ; packed data, unpacked size
         ld      c, (hl)
         inc     hl
@@ -607,11 +1003,69 @@ LG_NEW:
         ld      c, (hl)
         inc     hl
         ld      a, (hl)
-        and     $80                     ; bit 15: a mirrored loop
-        ld      (LG_MIRROR), a
+        and     $c0                     ; bit 7: mirrored, bit 6: split
+        ld      (LG_KIND), a
         xor     (hl)
         ld      b, a
         ld      (LG_SIZE), bc
+        ld      e, (ix + O_VIEW)
+        ld      d, (ix + O_VIEW + 1)
+        ld      (LG_VIEW), de
+        ld      a, (ix + O_LOOP)
+        ld      (LG_LOOP), a
+        ld      a, (ix + O_CEL)
+        ld      (LG_CEL), a
+        ld      hl, 0
+        ld      (LG_SPARE), hl
+        ld      hl, (HEAP_BASE)
+LG_FIND:
+        push    hl                      ; at the end?
+        ld      de, (HEAP_PTR)
+        or      a
+        sbc     hl, de
+        pop     hl
+        jr      z, LG_END
+        push    hl
+        ld      de, LG_VIEW
+        ld      b, 3
+LG_CMP:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, LG_NEXT
+        inc     hl
+        inc     de
+        djnz    LG_CMP
+        ld      a, (LG_KIND)
+        and     $40
+        jr      z, LG_HIT               ; a whole loop
+        ld      a, (de)                 ; split: the cel too
+        cp      (hl)
+        jr      z, LG_HIT
+        pop     hl
+        ld      (LG_SPARE), hl          ; another cel of it: may be reused
+        push    hl
+        jr      LG_NEXT
+LG_HIT:
+        pop     hl
+        ld      bc, 6
+        add     hl, bc
+        ret
+LG_NEXT:
+        pop     hl
+        ld      bc, 4
+        add     hl, bc
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        add     hl, de
+        jr      LG_FIND
+LG_END:
+        ld      hl, (LG_SPARE)
+        ld      a, h
+        or      l
+        call    nz, LG_REUSE
+        ret     c
         call    LG_ROOM
         jr      c, LG_PUT
         call    HEAP_FLUSH
@@ -621,25 +1075,27 @@ LG_NEW:
         ret
 LG_PUT:
         ld      hl, (HEAP_PTR)
-        ld      de, (LG_VIEW)
+        push    hl
+        ex      de, hl
+        ld      hl, LG_VIEW             ; view, loop, cel
+        ld      bc, 3
+        ldir
+        ex      de, hl
+        inc     hl
+        ld      de, (LG_SIZE)
         ld      (hl), e
         inc     hl
         ld      (hl), d
         inc     hl
-        ld      a, (LG_LOOP)
-        ld      (hl), a
-        inc     hl
-        ld      bc, (LG_SIZE)
-        ld      (hl), c
-        inc     hl
-        ld      (hl), b
-        inc     hl
         ld      (LG_BASE), hl
-        ex      de, hl
-        ld      hl, (LG_SIZE)
         add     hl, de
         ld      (HEAP_PTR), hl
+        pop     hl
+        ld      a, (LG_KIND)
+        and     $40
+        jr      nz, LG_CELS
         ld      hl, (LG_PACK)
+        ld      de, (LG_BASE)
         call    dzx7_turbo
         ld      hl, (LG_BASE)           ; cel offsets -> addresses
         ld      b, (hl)
@@ -656,32 +1112,136 @@ LG_FIX:
         inc     hl
         djnz    LG_FIX
         ld      hl, (LG_BASE)
-        ld      a, (LG_MIRROR)
+        ld      a, (LG_KIND)
         or      a
-        ret     z
+        ret     p
         push    hl
         call    LOOP_FLIP
         pop     hl
         ret
+
+        ; HL = an entry of IX's split loop with another cel: carry and HL =
+        ; the loop with IX's cel unpacked over it, if no object shows it
+LG_REUSE:
+        push    hl
+        ld      de, 6
+        add     hl, de
+        ex      de, hl                  ; DE = its loop
+        push    ix
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+LR_OBJ:
+        ld      a, (ix + O_LOOPP)
+        cp      e
+        jr      nz, LR_FREE
+        ld      a, (ix + O_LOOPP + 1)
+        cp      d
+        jr      z, LR_BUSY
+LR_FREE:
+        push    de
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     de
+        djnz    LR_OBJ
+        pop     ix
+        pop     hl
+        ; HL = an entry of IX's split loop: IX's cel into it. Carry, HL = loop
+LG_CELS:
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      a, (LG_CEL)
+        ld      (hl), a
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      (LG_BASE), hl
+        call    LOOP_SIZES
+        ld      a, (hl)                 ; cels
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        inc     hl
+        ld      de, (LG_BASE)
+        add     hl, de
+        ex      de, hl                  ; DE = the cel, HL = the loop
+        ld      (hl), a
+        inc     hl
+        ld      b, a
+LC_TABLE:
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        djnz    LC_TABLE
+        push    de                      ; odd-x rows made from that address: old
+        push    ix
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+LC_ODD:
+        ld      a, (ix + A_ODDCEL)
+        cp      e
+        jr      nz, LC_ODDNEXT
+        ld      a, (ix + A_ODDCEL + 1)
+        cp      d
+        jr      nz, LC_ODDNEXT
+        xor     a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+LC_ODDNEXT:
+        push    de
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     de
+        djnz    LC_ODD
+        pop     ix
+        ld      a, (LG_CEL)             ; its packed data
+        add     a, a
+        ld      l, a
+        ld      h, 0
+        ld      bc, (LG_PACK)
+        add     hl, bc
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        pop     de
+        push    de
+        call    dzx7_turbo
+        pop     hl
+        ld      a, (LG_KIND)
+        or      a
+        call    m, CEL_FLIP
+        ld      hl, (LG_BASE)
+        scf
+        ret
+LR_BUSY:
+        pop     ix
+        pop     hl
+        or      a
+        ret
+
 LG_ROOM:                                ; carry: the loop fits
         ld      hl, (HEAP_PTR)
         ld      bc, (LG_SIZE)
         add     hl, bc
-        ld      bc, 5
+        ld      bc, 6
         add     hl, bc
         ex      de, hl
-        ld      hl, HEAP_END
+        ld      hl, (VIEW_LOW)
         or      a
         sbc     hl, de
         ccf
         ret
 
-LG_VIEW         dw      0
-LG_MIRROR       db      0
+LG_VIEW         dw      0               ; (view, loop, cel: in this order)
 LG_LOOP         db      0
+LG_CEL          db      0
+LG_KIND         db      0
 LG_PACK         dw      0
 LG_SIZE         dw      0
 LG_BASE         dw      0
+LG_SPARE        dw      0
 
         ; HL = an unpacked loop (db cels, dw cel addresses): every cel
         ; mirrored (AGI's mirrored loops share the packed data of their
@@ -1486,6 +2046,9 @@ UO_NEXT:
         ld      (hl), a
         call    ENSURE_LOOPS
         call    SPRITE_UPDATE
+        ld      a, (POOL_PEND)
+        or      a
+        call    nz, POOL_RETRY
         ld      ix, OBJ_TABLE           ; the places drawn now (collisions)
         ld      b, OBJ_MAX
 UO_PREV:

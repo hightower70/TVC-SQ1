@@ -12,7 +12,8 @@
         ;   +5  dw  views: db count, then db number, dw address
         ;   +7  dw  pictures (PIC_ENTRY bytes each), +9 db their count
         ;   +10 dw  end of the unit: the loop heap starts there
-        ;   +12 dw  0 (was the word list)
+        ;   +12 dw  views loaded from files (VIEW_LOAD) leave the loop heap
+        ;           at least PIC_DATA + this
         ;   +14 dw  the packed pictures, the last part: once draw.pic has
         ;           unpacked them the loop heap may grow down to there
         ;
@@ -36,6 +37,7 @@ RH_VIEWS        equ     5
 RH_PICS         equ     7
 RH_NPICS        equ     9
 RH_END          equ     10
+RH_LOOP_NEED    equ     12
 RH_PIC_DATA     equ     14
 
 OS_CAS_BKIN     equ     $d2
