@@ -1,0 +1,252 @@
+        ;*********************************************************************
+        ; The overlay AGITXT (engine/overlay.a80 loads it into the emptied
+        ; loop heap, like AGIUI): the commands that wait for the player -
+        ; get.string, get.num, pause, version and quit. Their arguments:
+        ; ADD_ARGS (TXT_RUN copies them there).
+        ;
+        ; Assembled at $6000, outside AGIUI's and AGIPIC's addresses: the
+        ; relocation table sjasmplus writes holds all three's entries, and
+        ; the loader takes only those inside the file it reads.
+        ;*********************************************************************
+
+TXT_START:
+        dw      TXT_END - TXT_START
+        dw      OVL_RELOCS
+        dw      TXT_START
+        RELOCATE_START
+        jp      TX_GET_STRING           ; TXT_GET_STRING
+        jp      TX_GET_NUM              ; TXT_GET_NUM
+        jp      TX_PAUSE                ; TXT_PAUSE
+        jp      TX_VERSION              ; TXT_VERSION
+        jp      TX_QUIT                 ; TXT_QUIT
+
+ED_BUF          equ     TEXT_BUF + 256  ; the line being typed (TEXT_BUF: the prompt)
+GET_NUM_DIGITS  equ     3
+
+        ;---------------------------------------------------------------------
+        ; get.string(s, m, row, col, max): the prompt m at the row and
+        ; column, then a line of max characters after it into string s
+TX_GET_STRING:
+        ld      a, (ADD_ARGS + 2)
+        ld      b, a
+        ld      a, (ADD_ARGS + 3)
+        ld      c, a
+        ld      a, (ADD_ARGS + 1)
+        call    DISPLAY_MSG             ; B, C: after the prompt
+        ld      a, (ADD_ARGS + 4)
+        call    STR_EDIT
+        ld      a, (ADD_ARGS)
+        call    STRING_ADDR
+        ex      de, hl
+        ld      hl, ED_BUF
+        ld      bc, 40
+        ldir
+        ret
+
+        ;---------------------------------------------------------------------
+        ; get.num(m, v): the prompt m on the input row, a number typed after
+        ; it into v; then the input line again
+TX_GET_NUM:
+        ld      a, 22
+        call    CLEAR_ROW
+        ld      a, (ADD_ARGS)
+        ld      bc, 22 << 8 | 0
+        call    DISPLAY_MSG
+        ld      a, GET_NUM_DIGITS
+        call    STR_EDIT
+        ld      c, 0                    ; atoi: the digits up to the first other
+GN_DIGIT:
+        ld      a, (hl)
+        inc     hl
+        sub     "0"
+        cp      10
+        jr      nc, GN_END
+        ld      b, a
+        ld      a, c
+        add     a, a
+        ld      c, a
+        add     a, a
+        add     a, a
+        add     a, c
+        add     a, b
+        ld      c, a
+        jr      GN_DIGIT
+GN_END:
+        ld      a, (ADD_ARGS + 1)
+        ld      l, a
+        ld      h, VARS >> 8
+        ld      (hl), c
+        jp      INPUT_SHOW
+
+        ;---------------------------------------------------------------------
+        ; A line typed at row B, column C: A characters at most (and not past
+        ; column 39), the cursor character after it. RETURN ends it, ESC
+        ; empties it and ends it. Output: HL = ED_BUF, the line 0-terminated
+STR_EDIT:
+        ld      (ED_POS), bc
+        ld      d, a
+        ld      a, 39
+        sub     c
+        jr      nc, SE_ROOM
+        xor     a
+SE_ROOM:
+        cp      d
+        jr      c, SE_MAX
+        ld      a, d
+SE_MAX:
+        ld      (ED_MAX), a
+        xor     a
+        ld      (ED_LEN), a
+        ld      (ED_BUF), a
+        call    KEY_FLUSH
+SE_SHOW:
+        ld      a, (ED_LEN)             ; the cursor after the line
+        ld      e, a
+        ld      a, (CURSOR_CHAR)
+        call    SE_PUT
+SE_KEY:
+        call    KEY_GET
+        jr      z, SE_KEY
+        ld      a, e
+        cp      13
+        jr      z, SE_END
+        cp      27
+        jr      z, SE_ESC
+        cp      8
+        jr      z, SE_DELETE
+        cp      " "
+        jr      c, SE_KEY
+        cp      $7f
+        jr      nc, SE_KEY
+        ld      c, a
+        ld      a, (ED_MAX)
+        ld      hl, ED_LEN
+        cp      (hl)
+        jr      z, SE_KEY               ; full
+        ld      e, (hl)
+        inc     (hl)
+        ld      d, 0
+        ld      hl, ED_BUF
+        add     hl, de
+        ld      (hl), c
+        inc     hl
+        ld      (hl), d
+        ld      a, c
+        call    SE_PUT
+        jr      SE_SHOW
+SE_DELETE:
+        ld      hl, ED_LEN
+        ld      a, (hl)
+        or      a
+        jr      z, SE_KEY
+        dec     (hl)
+        ld      e, a                    ; the old cursor's place blank
+        ld      d, 0
+        ld      hl, ED_BUF - 1
+        add     hl, de
+        ld      (hl), d
+        ld      a, " "
+        call    SE_PUT
+        jr      SE_SHOW
+SE_ESC:
+        xor     a
+        ld      (ED_BUF), a
+SE_END:
+        ld      a, (ED_LEN)             ; the cursor goes
+        ld      e, a
+        ld      a, " "
+        call    SE_PUT
+        ld      hl, ED_BUF
+        ret
+
+        ; A = character at the line's place E. Destroys: A, BC, DE, HL
+SE_PUT:
+        ld      bc, (ED_POS)
+        ld      d, a
+        ld      a, c
+        add     a, e
+        ld      c, a
+        ld      a, d
+        jp      DISPLAY_CHAR
+
+ED_POS          dw      0               ; C = column, B = row
+ED_LEN          db      0
+ED_MAX          db      0
+
+        ;---------------------------------------------------------------------
+        ; pause, version: a box until a key
+TX_PAUSE:
+        ld      hl, PAUSE_TEXT
+        jr      TX_BOX
+TX_VERSION:
+        ld      hl, VERSION_TEXT
+TX_BOX:
+        call    TX_OPEN
+        ret     z
+        ld      hl, VARS + V_WINDOW_TIMER   ; a key (no time limit)
+        ld      a, (hl)
+        push    af
+        ld      (hl), 0
+        call    PRINT_WAIT
+        pop     af
+        ld      (VARS + V_WINDOW_TIMER), a
+        jp      WIN_CLOSE
+
+        ; The box of text HL. NZ: it is open
+TX_OPEN:
+        push    hl
+        call    WIN_CLOSE
+        pop     hl
+        ld      de, TEXT_BUF
+TXO_COPY:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        inc     de
+        or      a
+        jr      nz, TXO_COPY
+        jp      BOX_OPEN
+
+        ;---------------------------------------------------------------------
+        ; quit(0): asks (RETURN quits, ESC goes on); quit(1): at once. Quitting
+        ; is the machine's own start: the system ROM paged in at 0 (port 2 =
+        ; 0, as after reset) and its reset entry, from U1, which the paging
+        ; keeps (this code may be in U2).
+TX_QUIT:
+        ld      a, (ADD_ARGS)
+        or      a
+        jr      nz, TQ_NOW
+        ld      hl, QUIT_TEXT
+        call    TX_OPEN
+        call    KEY_FLUSH
+TQ_KEY:
+        call    KEY_GET
+        jr      z, TQ_KEY
+        ld      a, e
+        cp      27
+        jp      z, WIN_CLOSE
+        cp      13
+        jr      nz, TQ_KEY
+TQ_NOW:
+        di
+        ld      hl, TQ_RESET
+        ld      de, $4000
+        ld      bc, TQ_RESET_END - TQ_RESET
+        ldir
+        xor     a
+        jp      $4000
+TQ_RESET:
+        out     (PORT_PAGE), a
+        rst     0
+TQ_RESET_END:
+
+PAUSE_TEXT      db      "      Game paused.", 10, "Press any key to continue.", 0
+VERSION_TEXT    db      "Adventure Game Interpreter", 10, "     for the TVC (AGI 2.089)", 0
+QUIT_TEXT       db      "Press RETURN to quit.", 10, "Press ESC to keep playing.", 0
+
+TXT_END:
+        RELOCATE_END
+TXT_TABLE:
+        RELOCATE_TABLE TXT_START
+        ds      TXT_TABLE + 2 * OVL_RELOCS - $, $ff
+TXT_TABLE_END:

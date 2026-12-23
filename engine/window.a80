@@ -43,6 +43,7 @@ WIN_R0          db      0
 WIN_R1          db      0
 DISP_BAND       ds      25              ; display opened the band of this AGI row
 TEXT_FG         db      PAL_WHITE       ; set.text.attribute: the ink of display bands
+TEXT_MODE       db      0               ; text.screen: the text band over the play field
 LINES           ds      3 * PRINT_LINES ; wrapped text: dw start, db length
 LINE_COUNT      db      0
 LINE_MAX        db      0               ; the longest line
@@ -574,7 +575,72 @@ WIN_CLOSE:
         ld      b, a
         ld      a, (WIN_R1)
         ld      c, a
-        jp      BAND_CLOSE
+        ld      a, (TEXT_MODE)
+        or      a
+        jp      z, BAND_CLOSE
+        push    bc
+        call    BAND_CLOSE
+        pop     bc
+TS_BLANK:                               ; rows B .. C - 1 blank. Destroys: A, DE, HL
+        VID_IN
+        ld      a, b
+TSB_ROW:
+        push    af
+        call    ROW_BLANK
+        pop     af
+        inc     a
+        cp      c
+        jr      c, TSB_ROW
+        VID_OUT
+        ret
+
+        ;---------------------------------------------------------------------
+        ; text.screen: AGI's 40 x 25 text screen. Here a text band over the
+        ; whole play field (the status and input bands are text already),
+        ; in the ink of set.text.attribute; display, clear.lines, get.string
+        ; and the input line work on it as over the play field. Under it the
+        ; game goes on: the compose buffer keeps the picture and the objects
+        ; (the hidden rows are not blitted), so graphics only closes it.
+TS_R0           equ     ROW_PLAY0 - 1   ; (the guard rows on both sides)
+TS_R1           equ     ROW_PLAY1 + 2
+A_TEXT_SCREEN:
+        ld      hl, TEXT_MODE
+        ld      a, (hl)
+        or      a
+        ret     nz
+        inc     (hl)
+        call    TS_UNBAND
+        ld      bc, TS_R0 << 8 | TS_R1
+        ld      a, (TEXT_FG)
+        ld      d, a
+        call    BAND_OPEN
+        xor     a                       ; the status row blank
+        call    CLEAR_ROW
+        ld      a, 22                   ; the input row: blank, drawn again next cycle
+        jp      CLEAR_ROW
+
+        ; graphics: the play field back (the status line, the input line)
+A_GRAPHICS:
+        ld      hl, TEXT_MODE
+        ld      a, (hl)
+        or      a
+        ret     z
+        ld      (hl), 0
+        call    TS_UNBAND
+        ld      bc, TS_R0 << 8 | TS_R1
+        call    BAND_CLOSE
+        ld      a, $ff
+        ld      (STATUS_SHOWN), a
+        ld      (INPUT_DIRTY), a
+        ret
+
+        ; The popup and display's bands (rows 1..24) closed
+TS_UNBAND:
+        call    WIN_PLAY_CLEAR
+        ld      a, 23
+        call    DISPLAY_UNBAND
+        ld      a, 24
+        jp      DISPLAY_UNBAND
 
         ; The box and its text into the open window's band
 DRAW_BOX:
@@ -973,7 +1039,19 @@ CLEAR_ROW:
 CR_PLAY:
         cp      25
         ret     nc
-        jr      DISPLAY_UNBAND
+        push    af
+        call    DISPLAY_UNBAND
+        pop     af
+        ld      hl, TEXT_MODE           ; on the text screen the band stays: the glyphs go
+        inc     (hl)
+        dec     (hl)
+        ret     z
+        call    TEXT_ROW_BAND
+        ld      a, b
+        inc     a
+        add     a, a
+        add     a, a
+        ld      b, a
 CR_BLANK:
         VID_IN
         ld      a, b

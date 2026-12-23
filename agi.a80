@@ -156,6 +156,17 @@ UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
         assert  UI.UI_END <= OVL_NEED           ; the room units leave the heap this much (the table is not kept)
         outend
 
+        output  "AGITXT.CAS"
+TXT_FILE_LEN    equ     128 + TXT.TXT_TABLE_END - TXT.TXT_START
+        db      1, 0, (TXT_FILE_LEN / 128) & 255, TXT_FILE_LEN / 32768, TXT_FILE_LEN % 128
+        ds      123, 0
+        org     $6000                   ; (outside AGIUI's and AGIPIC's addresses: engine/txt.a80)
+        module  TXT
+        include "engine/txt.a80"
+        endmodule
+        assert  TXT.TXT_END <= TXT.TXT_START + OVL_NEED
+        outend
+
         output  "AGIPIC.CAS"
 PIC_FILE_LEN    equ     128 + PIC.PIC_TABLE_END - PIC.PIC_START
         db      1, 0, (PIC_FILE_LEN / 128) & 255, PIC_FILE_LEN / 32768, PIC_FILE_LEN % 128

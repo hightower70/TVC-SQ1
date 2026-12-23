@@ -1364,6 +1364,40 @@ restart, add.to.pic, rooms 1, 2 as before; the full build starts. Not
 tested: shake on a real TV (vertical sync moved by 4 lines at ~8 Hz),
 show.obj.v from the inventory screen.
 
+**Step 8: the text screen and the commands that wait (2026-12-23).**
+- text.screen / graphics (`engine/window.a80`, resident, 142 bytes with
+  the stubs below): the text screen is a text band over the whole play
+  field (CRTC rows 2..45; the status and input bands are text already)
+  in set.text.attribute's ink, the status row blanked. display, the
+  input line and popups work on it as over the play field. The game goes
+  on under it: the compose buffer keeps picture and objects (hidden rows
+  are not blitted), so graphics closes the band (the play field comes
+  back from the compose buffer) and has the status and input lines drawn
+  again. On the text screen clear.lines blanks the glyph lines (the band
+  stays) and a closed popup leaves its rows blank (the text under it is
+  not kept; SQ1's text screens print nothing).
+- Overlay AGITXT (`engine/txt.a80`, 501 bytes, assembled at $6000 so the
+  shared relocation table's other entries fall outside it; 133 of 160
+  entries used), loaded like AGIUI into the emptied heap by TXT_RUN,
+  which first copies the arguments to ADD_ARGS:
+  - a line editor at any AGI row/column (DISPLAY_CHAR: bands open as
+    needed): RETURN ends, ESC empties and ends, DEL, the cursor char;
+  - get.string(s, m, row, col, max): the prompt, the line into string s;
+  - get.num(m, v): the prompt on the input row, 3 characters, atoi -> v;
+  - pause, version: a box until a key;
+  - quit(0) asks (RETURN quits, ESC goes on), quit(1) at once: port 2 :=
+    0 (as after reset: the system ROM at 0) from a copy in U1, then RST 0;
+    the ROM starts BASIC.
+- Margins (full build): room 67 618, 70 979, 57 1195, 24 1467.
+Tested: room 1's archive terminal ("look screen" at the terminal): the
+text screen, "Title : " and typing (get.string), "Searching ...", the
+reply, and RETURN on an empty line back to the room with the status and
+input lines; pause, version, get.num (123 -> v200), quit(0) with ESC
+(goes on) and RETURN (BASIC answers "print 1+1"); rooms 1, 2, the UI and
+show.obj tests as before; the full build starts. Not tested: the other
+text screens (escape pod, endings: full build only), set.text.attribute
+colours on the text screen.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

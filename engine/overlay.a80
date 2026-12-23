@@ -33,6 +33,46 @@ OVL_AT          dw      0               ; where it is read to
 OVL_DELTA       dw      0               ; that - the address it was assembled at
 OVL_REL         dw      0               ; a table entry
 
+        ; AGITXT (engine/txt.a80): its arguments into ADD_ARGS, the heap
+        ; emptied, the overlay at its start. B = arguments, C = entry
+TXT_GET_STRING  equ     0
+TXT_GET_NUM     equ     1
+TXT_PAUSE       equ     2
+TXT_VERSION     equ     3
+TXT_QUIT        equ     4
+TXT_NAME        db      6, "AGITXT"
+
+A_GET_STRING:
+        ld      bc, 5 << 8 | TXT_GET_STRING
+        jr      TXT_RUN
+A_GET_NUM:
+        ld      bc, 2 << 8 | TXT_GET_NUM
+        jr      TXT_RUN
+A_PAUSE:
+        ld      bc, 0 << 8 | TXT_PAUSE
+        jr      TXT_RUN
+A_VERSION:
+        ld      bc, 0 << 8 | TXT_VERSION
+        jr      TXT_RUN
+A_QUIT:
+        ld      bc, 1 << 8 | TXT_QUIT
+TXT_RUN:
+        pop     hl
+        ld      de, ADD_ARGS
+        inc     b
+        jr      TR_NEXT
+TR_COPY:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        inc     de
+TR_NEXT:
+        djnz    TR_COPY
+        push    hl
+        ld      a, c
+        ld      de, TXT_NAME
+        jr      OVL_RUN_DE
+
 A_STATUS:
         ld      a, OVL_STATUS
         jr      OVL_RUN
@@ -46,11 +86,14 @@ A_RESTART_GAME:
         ld      a, OVL_RESTART
         ; A = entry of AGIUI: the heap emptied, AGIUI at its start
 OVL_RUN:
+        ld      de, OVL_NAME
+OVL_RUN_DE:                             ; (DE: another overlay's name)
+        push    de
         push    af
         call    HEAP_FLUSH
         pop     af
+        pop     de
         ld      hl, (HEAP_BASE)
-        ld      de, OVL_NAME
         ; A - entry, HL - where to (up to VIEW_LOW), DE - file name:
         ; that overlay read in, relocated, and its entry run (it returns to
         ; the caller's caller)
