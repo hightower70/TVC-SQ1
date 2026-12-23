@@ -1,0 +1,120 @@
+        ;*********************************************************************
+        ; Inventory items (tools/objects.py: ITEM_COUNT, ITEM_START): the
+        ; room each item is in, 255 = carried by ego. An item number past
+        ; the last is ignored (tests: false).
+        ;*********************************************************************
+
+ITEM_CARRIED    equ     255
+
+ITEM_ROOM       ds      ITEM_COUNT
+
+        ; At start (and restart): every item in its first room
+ITEMS_INIT:
+        ld      hl, ITEM_START
+        ld      de, ITEM_ROOM
+        ld      bc, ITEM_COUNT
+        ldir
+        ret
+
+        ; A = item -> HL = its room byte; carry if the item exists. Keeps DE
+ITEM_POINT:
+        cp      ITEM_COUNT
+        ret     nc
+        push    de
+        ld      e, a
+        ld      d, 0
+        ld      hl, ITEM_ROOM
+        add     hl, de
+        pop     de
+        scf
+        ret
+
+        ; get / get.v: carried. drop: room 0
+A_GET:
+        pop     hl
+        ARG
+        ld      c, ITEM_CARRIED
+        jr      ITEM_SET
+A_GET_V:
+        pop     hl
+        ARG_VAR
+        ld      c, ITEM_CARRIED
+        jr      ITEM_SET
+A_DROP:
+        pop     hl
+        ARG
+        ld      c, 0
+        jr      ITEM_SET
+        ; put: item, variable with the room. put.v: both in variables
+A_PUT:
+        pop     hl
+        ARG
+        ld      b, a
+        ARG_VAR
+        ld      c, a
+        ld      a, b
+        jr      ITEM_SET
+A_PUT_V:
+        pop     hl
+        ARG_VAR
+        ld      b, a
+        ARG_VAR
+        ld      c, a
+        ld      a, b
+        ; A = item := room C; HL = the logic's next byte
+ITEM_SET:
+        push    hl
+        call    ITEM_POINT
+        jr      nc, IS_NONE
+        ld      (hl), c
+IS_NONE:
+        pop     hl
+        jp      (hl)
+
+        ; get.room.v: variable 1 names the item, variable 2 := its room
+        ; (0 for an item that does not exist)
+A_GET_ROOM_V:
+        pop     hl
+        ARG_VAR
+        push    hl
+        call    ITEM_POINT
+        ld      c, 0
+        jr      nc, GR_NONE
+        ld      c, (hl)
+GR_NONE:
+        pop     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, high(VARS)
+        ld      a, c
+        ld      (de), a
+        jp      (hl)
+
+        ; has: the item is carried. obj.in.room: the item is in the room a
+        ; variable holds
+T_HAS:
+        pop     hl
+        ARG
+        ld      c, ITEM_CARRIED
+        jr      ITEM_TEST
+T_OBJ_IN_ROOM:
+        pop     hl
+        ARG
+        ld      b, a
+        ARG_VAR
+        ld      c, a
+        ld      a, b
+ITEM_TEST:                              ; A = item, C = room: carry if it is there
+        push    hl
+        call    ITEM_POINT
+        jr      nc, IT_NO
+        ld      a, (hl)
+        cp      c
+        jr      nz, IT_NO
+        pop     hl
+        scf
+        jp      (hl)
+IT_NO:
+        pop     hl
+        or      a
+        jp      (hl)

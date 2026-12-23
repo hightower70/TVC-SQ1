@@ -18,6 +18,8 @@ if ($Game) {
     if ($LASTEXITCODE -ne 0) { throw "roomunits failed" }
     & python tools\logic2z80.py
     if ($LASTEXITCODE -ne 0) { throw "logic2z80 failed" }
+    & python tools\objects.py
+    if ($LASTEXITCODE -ne 0) { throw "objects failed" }
     $src = "agi"; $cas = "AGI.CAS"
     if ($RoomFallback -ge 0) { $defs += "-DROOM_FALLBACK=$RoomFallback" }
     if ($MsgTest) { $defs += "-DMSG_TEST" }
