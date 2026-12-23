@@ -104,8 +104,7 @@ OVL_RUN_DE:                             ; (DE: another overlay's name)
 OVL_LOAD:
         ld      (OVL_ENTRY), a
         ld      (OVL_AT), hl
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         rst     $30
         db      OS_CAS_OPEN
         or      a
@@ -175,7 +174,7 @@ OR_REL:
 OR_READ:
         rst     $30
         db      OS_CAS_CLOSE
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
 OR_GO:
         ld      a, (OVL_ENTRY)          ; jp entry: at 6 + 3 * entry
         ld      e, a
@@ -191,7 +190,7 @@ OR_FAIL_CLOSE:
         rst     $30
         db      OS_CAS_CLOSE
 OR_FAIL:
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ret
 
         ; After a box or screen: the keys start again; the cursor keys held

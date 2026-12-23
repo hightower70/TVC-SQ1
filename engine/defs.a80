@@ -29,6 +29,29 @@ CRTC_DATA       equ     $71
 P_U0_U1_U2_U3   equ     $b0
 P_U0_U1_VID_U3  equ     $90
 
+        ; Around the ROM's file calls: SP to LOAD_STACK_TOP (the ROM pages
+        ; out U3), and back; the paging as it was before the call, both
+        ; P_SAVE and port 2 (a NanoSD card in a slot other than 0 returns
+        ; with its own, $F0, in P_SAVE: page 3 its memory, not U3 with the
+        ; stack). ROM_LEAVE keeps AF; SP must be on the load stack
+        macro   ROM_ENTER sp_save
+        ld      (sp_save), sp
+        ld      sp, LOAD_STACK_TOP
+        push    af
+        ld      a, (P_SAVE)
+        ld      (ROM_PAGE), a
+        pop     af
+        endm
+
+        macro   ROM_LEAVE sp_save
+        push    af
+        ld      a, (ROM_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        pop     af
+        ld      sp, (sp_save)
+        endm
+
         macro   VID_IN
         ld      a, P_U0_U1_VID_U3
         ld      (P_SAVE), a

@@ -133,8 +133,7 @@ PSG_ROOM:
         ld      a, (ROOM_NOW)
         ld      hl, S_NAME + 2
         call    NAME_DIGITS
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, S_NAME
         rst     $30
         db      OS_CAS_OPEN
@@ -175,7 +174,7 @@ PR_CLOSE:
         rst     $30
         db      OS_CAS_CLOSE
 PR_BACK:
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ret
 
         ;---------------------------------------------------------------------

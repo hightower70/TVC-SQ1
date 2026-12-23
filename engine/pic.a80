@@ -684,8 +684,7 @@ PIC_SHOW:
         ld      (PIC_SHOWN), a
         xor     a
         ld      (PS_OK), a
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, SHOW_NAME
         rst     $30
         db      OS_CAS_OPEN
@@ -735,7 +734,7 @@ PS_CLOSE:
         rst     $30
         db      OS_CAS_CLOSE
 PS_BACK:
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ld      a, (PS_OK)
         or      a
         ret     z

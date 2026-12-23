@@ -298,9 +298,8 @@ MSG_LOAD:
         ld      de, MSG_BUF + MSG_BUF_SIZE + 1
         or      a
         sbc     hl, de
-        jr      nc, ML_NONE
-        ld      (ML_SP), sp
-        ld      sp, LOAD_STACK_TOP      ; (the ROM pages out U3)
+        jp      nc, ML_NONE
+        ROM_ENTER ML_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, ML_NAME
         rst     $30
         db      OS_CAS_OPEN
@@ -346,7 +345,7 @@ ML_READ:
         jr      nz, ML_FAIL_CLOSE
         rst     $30
         db      OS_CAS_CLOSE
-        ld      sp, (ML_SP)
+        ROM_LEAVE ML_SP
         ld      hl, (MSG_TOP)
         push    hl
         ld      bc, (ML_LEN)
@@ -363,7 +362,7 @@ ML_FAIL_CLOSE:
 ML_FAIL:
         ld      (LOAD_ERROR), a
 ML_OUT:
-        ld      sp, (ML_SP)
+        ROM_LEAVE ML_SP
 ML_NONE:
         scf
         ret

@@ -77,8 +77,10 @@ NUM_BUFFER      ds      4
 ITEM_ROOM       ds      ITEM_COUNT
 LOW_B_END:
 
-        ; The operating system's calls (ROOM_LOAD ...): the ROM pages out U3
-        ds      64
+        ; The operating system's calls (ROOM_LOAD ...): the ROM pages out U3.
+        ; A NanoSD card's calls nest deeper than 64 bytes (they reached
+        ; ITEM_ROOM's last bytes)
+        ds      256
 LOAD_STACK_TOP:
         assert  LOAD_STACK_TOP <= $16ac
 

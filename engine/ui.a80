@@ -263,8 +263,7 @@ UI_SAVE:
         ld      hl, SG_ASK_SAVE
         call    SG_SLOT
         ret     c
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      a, 1
         ld      (OS_BUFFERED), a
         ld      de, SG_NAME
@@ -292,13 +291,13 @@ SV_FAIL_CLOSE:
         rst     $30
         db      OS_CAS_CLOSEW
 SV_FAIL:
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ld      hl, SG_NOT_SAVED
         jr      SG_SAY
 SV_END:
         rst     $30
         db      OS_CAS_CLOSEW
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         or      a
         ret     z
         ld      hl, SG_NOT_SAVED
@@ -379,8 +378,7 @@ UI_RESTORE:
         ld      hl, SG_ASK_RESTORE
         call    SG_SLOT
         ret     c
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, SG_NAME
         rst     $30
         db      OS_CAS_OPEN
@@ -415,16 +413,16 @@ RS_REGION:
 RS_END:
         rst     $30
         db      OS_CAS_CLOSE
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         jp      RESTORE_ROOM            ; (it loads the room over this overlay)
 RS_WRONG:
         rst     $30
         db      OS_CAS_CLOSE
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ld      hl, SG_OTHER
         jp      SG_SAY
 RS_NONE:
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ld      hl, SG_NO_FILE
         jp      SG_SAY
 

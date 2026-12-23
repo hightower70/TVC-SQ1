@@ -50,6 +50,7 @@ ROOM_HDR        dw      0               ; the unit in memory (0: none)
 ROOM_NOW        db      $ff             ; its room number
 LOAD_ERROR      db      0               ; last error of the operating system (tests)
 LD_SP           dw      0
+ROM_PAGE        db      0               ; the paging before a ROM call (ROM_ENTER)
 LD_ADDR         dw      0
 ROOM_SOUNDS     db      0               ; non-zero: the room has sounds
 LOAD_NAME       db      4, "R000"
@@ -68,8 +69,7 @@ ROOM_LOAD:
         ld      a, c
         ld      hl, LOAD_NAME + 2       ; the name: "R" and three digits
         call    NAME_DIGITS
-        ld      (LD_SP), sp
-        ld      sp, LOAD_STACK_TOP
+        ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         push    bc                      ; C = room
         ld      de, LOAD_NAME
         rst     $30
@@ -113,7 +113,7 @@ RL_READ:
         rst     $30
         db      OS_CAS_CLOSE
         pop     bc
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         ld      hl, (LD_ADDR)
         ld      e, (hl)
         inc     hl
@@ -207,7 +207,7 @@ RL_FAIL:
         ld      (LOAD_ERROR), a
 RL_OUT:
         pop     bc
-        ld      sp, (LD_SP)
+        ROM_LEAVE LD_SP
         or      a
         ret
 RL_BAD:
