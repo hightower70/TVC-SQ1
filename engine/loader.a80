@@ -12,9 +12,13 @@
         ;   +5  dw  views: db count, then db number, dw address
         ;   +7  dw  pictures (PIC_ENTRY bytes each), +9 db their count
         ;   +10 dw  end of the unit: the loop heap starts there
-        ;   +12 dw  the parser's words (parser.a80)
+        ;   +12 dw  0 (was the word list)
         ;   +14 dw  the packed pictures, the last part: once draw.pic has
         ;           unpacked them the loop heap may grow down to there
+        ;
+        ; The room's word list is a file of its own ("W001" ...): read
+        ; into PRI_BUF before the unit (nothing is there yet) and copied
+        ; into the video RAM (WORDS_VADDR, parser.a80).
         ; The unit is loaded after the priority data (PRI_BUF, at the start
         ; of the transient area), so its address depends on the room.
         ;
@@ -45,6 +49,7 @@ LOAD_ERROR      db      0               ; last error of the operating system (te
 LD_SP           dw      0
 LD_ADDR         dw      0
 LOAD_NAME       db      4, "R000"
+WORD_NAME       db      4, "W000"
 
         ; A = room: its unit into memory (nothing to do if it is there).
         ; Carry: loaded. Destroys A, BC, DE, HL
@@ -54,24 +59,10 @@ ROOM_LOAD:
         scf
         ret     z
         ld      c, a
-        ld      b, "0" - 1              ; the name: "R" and three digits
-RL_100:
-        inc     b
-        sub     100
-        jr      nc, RL_100
-        add     a, 100
-        ld      hl, LOAD_NAME + 2
-        ld      (hl), b
-        ld      b, "0" - 1
-RL_10:
-        inc     b
-        sub     10
-        jr      nc, RL_10
-        add     a, 10 + "0"
-        inc     hl
-        ld      (hl), b
-        inc     hl
-        ld      (hl), a
+        call    ROOM_WORDS
+        ld      a, c
+        ld      hl, LOAD_NAME + 2       ; the name: "R" and three digits
+        call    NAME_DIGITS
         ld      (LD_SP), sp
         ld      sp, LOAD_STACK_TOP
         push    bc                      ; C = room
@@ -79,18 +70,18 @@ RL_10:
         rst     $30
         db      OS_CAS_OPEN
         or      a
-        jr      nz, RL_FAIL
+        jp      nz, RL_FAIL
         ld      de, LD_ADDR             ; where the unit goes
         ld      bc, 2
         rst     $30
         db      OS_CAS_BKIN
         or      a
-        jr      nz, RL_FAIL_CLOSE
+        jp      nz, RL_FAIL_CLOSE
         ld      hl, (LD_ADDR)           ; below the transient area: not a unit
         ld      de, PRI_BUF
         or      a
         sbc     hl, de
-        jr      c, RL_FAIL_CLOSE
+        jp      c, RL_FAIL_CLOSE
         ld      hl, 0                   ; the old unit is gone from here on
         ld      (ROOM_HDR), hl
         ld      a, $ff
@@ -106,7 +97,7 @@ RL_10:
         or      a
         jr      z, RL_READ
         cp      OS_ERR_EOF              ; (shorter than that: the usual case)
-        jr      nz, RL_FAIL_CLOSE
+        jp      nz, RL_FAIL_CLOSE
 RL_READ:
         rst     $30
         db      OS_CAS_CLOSE
@@ -134,6 +125,58 @@ RL_READ:
         ld      (HEAP_LOW), hl
         ld      (HEAP_PTR), hl
         scf
+        ret
+
+        ; A = room: its word list (file W<nnn>) into the video RAM, through
+        ; PRI_BUF (free: the priority data is unpacked there later, by
+        ; draw.pic). No file: an empty list. Keeps C. Destroys: A, B, DE, HL
+ROOM_WORDS:
+        push    bc
+        ld      hl, WORD_NAME + 2
+        call    NAME_DIGITS
+        ld      a, $ff                  ; (no file: no words)
+        ld      (PRI_BUF), a
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        ld      de, WORD_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, RW_COPY
+        ld      de, PRI_BUF
+        ld      bc, WORDS_MAX
+        rst     $30
+        db      OS_CAS_BKIN             ; (end of file first: the usual case)
+        rst     $30
+        db      OS_CAS_CLOSE
+RW_COPY:
+        ld      sp, (LD_SP)
+        ld      hl, PRI_BUF
+        ld      de, WORDS_VADDR
+        ld      bc, WORDS_MAX
+        call    COPY_TO_VRAM
+        pop     bc
+        ret
+
+        ; A -> three decimal digits at HL. Destroys: A, B, HL
+NAME_DIGITS:
+        ld      b, "0" - 1
+ND_100:
+        inc     b
+        sub     100
+        jr      nc, ND_100
+        add     a, 100
+        ld      (hl), b
+        ld      b, "0" - 1
+ND_10:
+        inc     b
+        sub     10
+        jr      nc, ND_10
+        add     a, 10 + "0"
+        inc     hl
+        ld      (hl), b
+        inc     hl
+        ld      (hl), a
         ret
 RL_FAIL_CLOSE:
         ld      (LOAD_ERROR), a

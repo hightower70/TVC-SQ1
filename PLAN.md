@@ -6,7 +6,8 @@ copy, optimised 1.85×; see §14); milestone 3 steps 1–7 done (logic
 compiler, AGI cycle and objects; packed views, see *Memory map*; room
 units loaded from files, rooms 1 ⇄ 2, see *Room units*); milestone 4
 done (messages, popups, status line, input line, parser, menus and
-`set.key`; see *Text and parser*). This document is the architecture and the tool
+`set.key`; see *Text and parser*); milestone 5 (rest of the semantics)
+started with the memory for all rooms. This document is the architecture and the tool
 chain for the port; the numbers in it were measured from the SQ1 files in
 `agi/sq1` (see *Sources*).
 
@@ -911,7 +912,7 @@ other than the room's own are not found by the call-tree scan; logic 0's
 other ego views (132, 163, 166, 169, 187) are only in a unit if a room
 logic loads them.
 
-### Milestone 4 — text and parser (started 2026-12-22)
+### Milestone 4 — text and parser (done 2026-12-23)
 
 **Budget** (measured): all messages 100 KB raw. BPE with one 128-pair
 table over the whole game (256 bytes, resident) packs to 56% and keeps
@@ -1125,6 +1126,54 @@ archive console, which is also where rooms 1 and 2 give their first
 points), `status` (the inventory), `pause`, `version`, `show.obj`,
 `quit`, `save.game`, `restore.game`, `restart.game`; and the free memory
 for them: room 1 has 36 bytes left under the heap rule.
+
+### Milestone 5 — rest of the semantics (started 2026-12-23)
+
+Motion kinds and cycling were done in milestone 3. Left: `add.to.pic`,
+the inventory, save/restore/restart, `shake.screen`, the text commands
+milestone 4 left (`get.string`, `text.screen`, `graphics`, `pause`, ...),
+and every room built.
+
+**All rooms (measured 2026-12-23).** Built with all 82 room logics, only
+56 units fitted under `$C000` (room 53: 10 KB over). Per room the bulk:
+logic code 3–7 KB (compiling to Z80 costs little: room 53's 4.9 KB of
+bytecode is 6.7 KB of code), packed messages 1–4 KB, packed views up to
+9 KB, the word list ~2 KB, priority data 3–7 KB. U3 has no room to give:
+only the save pool's optional priority caches (~1 KB, at a speed cost).
+Decided: messages and word lists out of the units first.
+
+**Step 1: messages and words out of the units.**
+- Messages: each logic's packed messages (BPE as before) are a file
+  `M<nnn>`; the logic keeps a table: db count, db logic, count + 1 dw
+  offsets (`logic2z80.message_table`). A print reads the one message:
+  `MSG_LOAD` opens the file and reads up to it into the free part of
+  `MSG_BUF` (272 bytes, below U3: the ROM reads into it; the largest
+  packed message is 263), as the cassette-class calls have no seek; a
+  nested `%m` is read in after the outer message. Logic 0's table stays in
+  the video RAM (offsets only now, 354 bytes).
+- Words: each room's list is a file `W<nnn>`, read into `PRI_BUF` before
+  the unit (free then) and copied into the video RAM (`WORDS_VADDR`,
+  `$3200`, up to `WORDS_MAX` 2 432 bytes; the largest is 2 347). The parser
+  reads it with the video RAM paged in. `COPY_TO_VRAM` copies through
+  `MSG_BUF` 256 bytes at a time, as the source may be in U2.
+- Menu texts: decoded once by `set.menu` / `set.menu.item` into the video
+  RAM (`MENU_VSTORE`, after the words: SQ1's 22 texts take 279 bytes), so
+  the menu reads no file when it opens. That is 22 reads of `M000` at
+  start, one per text: to be timed on a real disk.
+- Video RAM `$3000–$3FFF` now: logic 0's table, the room's words, the
+  menu texts. Unit header +12 is no longer used.
+Result: room 1's packed pictures start at `$A2BD` (was `$B000`), 3.4 KB
+more loop heap; the static part grew ~0.6 KB (buffer, loader). With all
+rooms, 74 of 82 fit. Still short: 49 (185 bytes), 50 (127), 18 (585), 20
+(1.3 KB), 19 (2.6 KB), 24 (4.0 KB, its file too), 57 (2.8 KB), 53
+(4.9 KB, its file too). 18, 19, 20 and 24 hold the game's largest loop
+(5 119 bytes); 53 and 57 have 24 and 25 views.
+Tested: rooms 1 and 2 pixel-exact; prints from room 2's and room 1's
+logics and logic 0's (with a nested `%m`: `I don't understand "xyzzy"`),
+each room parsed with its own list after walking 2 -> 1; the menu.
+A measuring build leaves unit, message and word files of every room:
+with them beside the game, a room that should fall back is loaded from a
+stale file (seen: R067 crashed the start); delete them after measuring.
 
 ## Sources
 

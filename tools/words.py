@@ -114,13 +114,6 @@ def unit_words(words, gmap, groups):
     return bytes(out), len(keep)
 
 
-def unit_asm(data, label='WORDS'):
-    lines = ['%s:                          ; parser words (tools/words.py), %d bytes' % (label, len(data))]
-    for i in range(0, len(data), 24):
-        lines.append('        db      ' + ', '.join(str(b) for b in data[i:i + 24]))
-    return lines
-
-
 def main():
     import roomunits
     manifest = json.load(open(os.path.join(ROOT, 'manifest.json')))

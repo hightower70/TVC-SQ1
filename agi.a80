@@ -94,16 +94,10 @@ START:
         ; (the status line comes with status.line.on, the prompt with accept.input)
         VID_OUT
         ei
-        ld      hl, VMSG_IMAGE          ; logic 0's messages into the free video RAM,
-        ld      de, COMPOSE             ; through the compose buffer (the image may
-        ld      bc, VMSG_SIZE           ; reach over $8000, where the video RAM pages in)
-        ldir
-        VID_IN
-        ld      hl, COMPOSE
+        ld      hl, VMSG_IMAGE          ; logic 0's message table into the free video RAM
         ld      de, VMSG_ADDR
         ld      bc, VMSG_SIZE
-        ldir
-        VID_OUT
+        call    COPY_TO_VRAM
         call    MENU_INIT
         ifdef   MSG_TEST
         jp      MSG_TEST_RUN
@@ -129,7 +123,7 @@ VMSG_IMAGE:
         include "logic/vmsgs.a80"
 VMSG_SIZE       equ     $
         ent
-        assert  VMSG_SIZE <= $1000
+        assert  VMSG_SIZE <= WORDS_VOFF
         assert  PROGRAM_END <= VIDEOMEM
         assert  VMSG_IMAGE + VMSG_SIZE <= HEAP_END
         outend

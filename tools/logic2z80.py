@@ -136,24 +136,6 @@ def messages_of(data, msg_start):
     return out
 
 
-def db_text(text):
-    """sjasmplus db operands for bytes + 0."""
-    parts, cur = [], ''
-    for b in text:
-        ch = chr(b)
-        if 32 <= b < 127 and ch not in '"\\':
-            cur += ch
-        else:
-            if cur:
-                parts.append('"%s"' % cur)
-                cur = ''
-            parts.append(str(b))
-    if cur:
-        parts.append('"%s"' % cur)
-    parts.append('0')
-    return ', '.join(parts)
-
-
 class Compiler:
     with_text = True                            # False: message tables empty (no text yet)
     pairs = None                                # msgpack pairs: messages packed (else plain text)
@@ -387,32 +369,27 @@ class Compiler:
         return '\n'.join(self.out) + '\n'
 
     def message_table(self):
-        """LOGIC_nnn_MSGS: db count, dw per message (0: none), the messages
-        (BPE-packed with Compiler.pairs, 0-terminated)."""
+        """LOGIC_nnn_MSGS: db count, db logic number, then count + 1 dw
+        offsets into the logic's message file M<nnn> (message i, 1-based,
+        is bytes offset[i - 1] .. offset[i]; none if they are equal). The
+        file (self.msg_data) holds the messages BPE-packed with
+        Compiler.pairs, each 0-terminated; engine/message.a80 reads one
+        when it is printed."""
         n = self.num
         self.out.append('LOGIC_%03d_MSGS:' % n)
-        self.emit('db      %d' % len(self.messages))
+        self.emit('db      %d, %d' % (len(self.messages), n))
         if not self.with_text:
             self.messages = [None] * len(self.messages)
-        refs = ['0' if m is None else 'M%03d_%d' % (n, i + 1) for i, m in enumerate(self.messages)]
-        for k in range(0, len(refs), 16):
-            self.emit('dw      ' + ', '.join(refs[k:k + 16]))
-        for i, m in enumerate(self.messages):
-            if m is None:
-                continue
-            self.out.append('M%03d_%d:' % (n, i + 1))
-            if self.pairs is not None:
-                data = self.msgpack.encode(m, self.pairs) + b'\0'
-                for k in range(0, len(data), 24):
-                    self.emit('db      ' + ', '.join('$%02x' % b for b in data[k:k + 24]))
-                continue
-            for k in range(0, len(m), 60):         # sjasmplus: <= 128 bytes a line
-                piece = db_text(m[k:k + 60])
-                if k + 60 < len(m):
-                    piece = piece[:-3]              # no 0 but on the last piece
-                self.emit('db      ' + piece)
-            if not m:
-                self.emit('db      0')
+        data = bytearray()
+        offsets = [0]
+        for m in self.messages:
+            if m is not None:
+                data += (m if self.pairs is None else self.msgpack.encode(m, self.pairs)) + b'\0'
+            offsets.append(len(data))
+        assert len(data) < 65536
+        for k in range(0, len(offsets), 16):
+            self.emit('dw      ' + ', '.join(str(o) for o in offsets[k:k + 16]))
+        self.msg_data = bytes(data)
 
 
 def insn_size(line):
@@ -505,6 +482,8 @@ def main():
         used |= c.used
         with open(os.path.join(ROOT, 'gen', 'logic', 'logic_%03d.a80' % num), 'w') as f:
             f.write(text)
+        if not report:
+            write_cas(os.path.join(ROOT, 'M%03d.CAS' % num), c.msg_data)
         if getattr(c, 'vram_text', None):
             vram.append(c.vram_text)
     if not report:
@@ -515,6 +494,14 @@ def main():
         f.write('\n'.join(sorted(used)) + '\n')
     if not report:
         link(nums, used, build['resident_logics'])
+
+
+def write_cas(path, data):
+    """A TVC buffered file (UPM header, as the room units have) holding data."""
+    n = 128 + len(data)
+    head = bytes([1, 0, (n // 128) & 255, n // 32768, n % 128]) + bytes(123)
+    with open(path, 'wb') as f:
+        f.write(head + data)
 
 
 def engine_labels():

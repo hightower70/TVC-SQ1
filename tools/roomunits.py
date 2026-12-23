@@ -7,6 +7,8 @@ the views they load or set plus ego's view 0, and the room's picture. Writes
   gen/build/rooms.a80       includes them all (agi.a80 includes it)
   gen/build/viewtables.a80  mask table colours of all views (resident)
   gen/build/pic_NNN.zx7, pri_NNN.zx7
+  WNNN.CAS                  the room's word list (engine/loader.a80 copies it
+                            into the video RAM)
 
 A unit file is a buffered CAS file: the 128-byte UPM header, then dw load
 address, then the unit (header: see engine/loader.a80). The unit is
@@ -35,6 +37,13 @@ HEAP_OTHERS = 1536
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EGO_VIEW = 0
+
+
+def write_cas(path, data):
+    """A TVC buffered file (UPM header, as the units have) holding data."""
+    n = 128 + len(data)
+    with open(path, 'wb') as f:
+        f.write(bytes([1, 0, (n // 128) & 255, n // 32768, n % 128]) + bytes(123) + data)
 
 
 def logic_refs(game):
@@ -148,7 +157,7 @@ def main():
                   '        dw      LOGICS, VIEWS, PICS',
                   '        db      %d' % len(pics),
                   '        dw      UNIT_END',
-                  '        dw      WORDS',
+                  '        dw      0                       ; (the words: file W<room>)',
                   '        dw      PIC_DATA',
                   'LOGICS: db      %d' % len(logics)]
         lines += ['        db      %d\n        dw      LOGIC_%03d' % (n, n) for n in logics]
@@ -170,10 +179,12 @@ def main():
         for n in logics:
             groups |= said.get(n, set())
         wdata, wcount = W.unit_words(vocab, gmap, groups)
-        lines += W.unit_asm(wdata)
         lines += ['PIC_DATA:                       ; the loop heap may start here once the pictures are drawn']
         lines += pic_lines
+        write_cas(os.path.join(ROOT, 'W%03d.CAS' % r), bytes(wdata))   # (loader.a80: into the video RAM)
         lines += ['UNIT_END:',
+                  '        assert  UNIT_END <= HEAP_END    ; the file must load below U3',
+                  '        assert  %d <= WORDS_MAX          ; the word list (file W%03d)' % (len(wdata), r),
                   '        assert  PIC_DATA + %d + %d <= HEAP_END   ; the largest loop and the others meanwhile'
                   % (loop_max, HEAP_OTHERS),
                   '        outend',

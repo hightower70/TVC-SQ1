@@ -6,11 +6,19 @@
         ;   %w<n>   word n of the player's last input (1-based)
         ;   %m<n>   message n of the same logic (nests up to MSG_DEPTH)
         ;
-        ; A message table: db count, dw per message (0: none), the messages
-        ; (0-terminated). Its address is the running logic's CUR_MSGS. A
-        ; table at an address below $1000 is in the free video RAM (logic
-        ; 0's, put there at start): the address is an offset from VMSG_ADDR,
-        ; and its bytes are read with the video RAM paged in for each byte.
+        ; The packed messages of a logic are in its file M<nnn> (each
+        ; 0-terminated); a print reads the one it needs into MSG_BUF
+        ; (MSG_LOAD: the file is read up to it, the operating system has no
+        ; seek). The logic keeps its table: db count, db logic number, then
+        ; count + 1 dw offsets in the file (message i is bytes
+        ; offset[i - 1] .. offset[i]; none if equal). The table's address is
+        ; the running logic's CUR_MSGS; a table below $1000 is in the free
+        ; video RAM (logic 0's, put there at start): the address is an
+        ; offset from VMSG_ADDR, its bytes read with the video RAM paged in.
+        ;
+        ; The free video RAM ($3000-$3FFF): logic 0's table, the room's
+        ; word list (WORDS_VADDR, copied there by ROOM_LOAD), the menu
+        ; texts (MENU_VSTORE, menu.a80).
         ;
         ; Codes 128..255 stand for two codes (BPE_TABLE, 256-aligned); a pair
         ; is expanded on the pending stack PSTACK, so characters come one at
@@ -18,6 +26,12 @@
         ;*********************************************************************
 
 VMSG_ADDR       equ     VIDEOMEM + $3000        ; lines 192-255 of the video RAM
+WORDS_VOFF      equ     $200                    ; (logic 0's table below it)
+WORDS_VADDR     equ     VMSG_ADDR + WORDS_VOFF
+WORDS_MAX       equ     $980                    ; a room's word list (roomunits.py asserts)
+MENU_VSTORE     equ     WORDS_VADDR + WORDS_MAX ; menu texts, up to VMSG_END
+VMSG_END        equ     VMSG_ADDR + $1000
+MSG_BUF_SIZE    equ     272                     ; the largest packed message (263) + room
 TEXT_BUF        equ     $fc00                   ; U3: the message as text (0-terminated)
 TEXT_BUF_END    equ     $fe00
 PSTACK          equ     $ff80                   ; U3: pending codes (one 256-byte page)
@@ -26,6 +40,14 @@ STRING_LEN      equ     40
 STRING_COUNT    equ     5                       ; SQ1 uses s0..s4
 
 STRINGS         ds      STRING_COUNT * STRING_LEN
+MSG_BUF         ds      MSG_BUF_SIZE            ; packed messages from the files (below U3:
+MSG_TOP         dw      MSG_BUF                 ; the ROM reads into it); a nested %m on top
+MF_LOGIC        db      0
+ML_NAME         db      4, "M000"
+ML_SKIP         dw      0
+ML_LEN          dw      0
+ML_SP           dw      0
+CV_COUNT        dw      0
 MSG_VRAM        db      0                       ; the stream is in the video RAM
 PS_PTR          dw      PSTACK                  ; first free byte of PSTACK
 PS_BASE         db      low(PSTACK)             ; where the running message's codes start
@@ -41,6 +63,8 @@ MSG_TEXT:
         ; HL = a message table
 MSG_TEXT_IN:
         ld      (FMT_TABLE), hl
+        ld      de, MSG_BUF
+        ld      (MSG_TOP), de
         call    MSG_FIND
         ret     c
         ld      de, PSTACK
@@ -201,9 +225,15 @@ FMT_MSG:
         jp      FMT_END                 ; no such message: back at once
 
         ;---------------------------------------------------------------------
-        ; HL = table, A = message number -> HL = its stream, MSG_VRAM set.
-        ; Carry: no such message. Destroys: A, BC
+        ; HL = table, A = message number -> HL = its packed bytes, read
+        ; into MSG_BUF at MSG_TOP (MSG_TOP moves past them); MSG_VRAM := 0.
+        ; Carry: no such message (or it could not be read). Destroys: A, BC
 MSG_FIND:
+        push    de
+        call    MF_FIND
+        pop     de
+        ret
+MF_FIND:
         ld      c, a
         xor     a
         ld      (MSG_VRAM), a
@@ -217,33 +247,162 @@ MSG_FIND:
 MF_RAM:
         ld      a, c
         or      a
-        scf
-        ret     z
+        jr      z, MF_NONE
         call    GET_BYTE                ; count
         cp      c
-        ret     c
+        jr      c, MF_NONE
+        call    GET_BYTE                ; the logic: its file
+        ld      (MF_LOGIC), a
         ld      b, 0
         dec     c
         sla     c
         rl      b
         add     hl, bc
         call    GET_BYTE
+        ld      e, a
+        call    GET_BYTE
+        ld      d, a                    ; DE = start
+        call    GET_BYTE
         ld      c, a
         call    GET_BYTE
-        ld      b, a
-        or      c
-        scf
-        ret     z
-        ld      h, b
-        ld      l, c
-        ld      a, (MSG_VRAM)
-        or      a
-        ret     z
-        ld      a, h
-        add     a, high(VMSG_ADDR)
         ld      h, a
+        ld      l, c                    ; HL = end
+        xor     a
+        ld      (MSG_VRAM), a
+        sbc     hl, de                  ; (carry clear)
+        jr      z, MF_NONE
+        jr      c, MF_NONE
+        ld      b, h
+        ld      c, l
+        ld      a, (MF_LOGIC)
+        jp      MSG_LOAD
+MF_NONE:
+        xor     a
+        ld      (MSG_VRAM), a
+        scf
+        ret
+
+        ;---------------------------------------------------------------------
+        ; A = logic, DE = offset in its message file, BC = length (>= 1) ->
+        ; HL = the bytes, read into MSG_BUF at MSG_TOP; MSG_TOP moves past
+        ; them. Carry: no room, or the file could not be read. The file is
+        ; read from its start, the bytes before the message into the free
+        ; part of the buffer. Destroys: A, BC, DE
+MSG_LOAD:
+        ld      (ML_SKIP), de
+        ld      (ML_LEN), bc
+        ld      hl, ML_NAME + 2
+        call    NAME_DIGITS
+        ld      hl, (MSG_TOP)           ; room for it?
+        ld      bc, (ML_LEN)
+        add     hl, bc
+        ld      de, MSG_BUF + MSG_BUF_SIZE + 1
+        or      a
+        sbc     hl, de
+        jr      nc, ML_NONE
+        ld      (ML_SP), sp
+        ld      sp, LOAD_STACK_TOP      ; (the ROM pages out U3)
+        ld      de, ML_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, ML_FAIL
+ML_SKIPPING:
+        ld      hl, (ML_SKIP)
+        ld      a, h
+        or      l
+        jr      z, ML_READ
+        push    hl
+        ld      hl, MSG_BUF + MSG_BUF_SIZE
+        ld      de, (MSG_TOP)
+        or      a
+        sbc     hl, de
+        ex      de, hl                  ; DE = free bytes
+        pop     hl                      ; HL = still to skip
+        or      a
+        sbc     hl, de
+        jr      nc, ML_PART             ; more than the free part
+        add     hl, de
+        ld      b, h
+        ld      c, l
+        ld      hl, 0
+        jr      ML_SKIP_READ
+ML_PART:
+        ld      b, d
+        ld      c, e
+ML_SKIP_READ:
+        ld      (ML_SKIP), hl
+        ld      de, (MSG_TOP)
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, ML_FAIL_CLOSE
+        jr      ML_SKIPPING
+ML_READ:
+        ld      de, (MSG_TOP)
+        ld      bc, (ML_LEN)
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, ML_FAIL_CLOSE
+        rst     $30
+        db      OS_CAS_CLOSE
+        ld      sp, (ML_SP)
+        ld      hl, (MSG_TOP)
+        push    hl
+        ld      bc, (ML_LEN)
+        add     hl, bc
+        ld      (MSG_TOP), hl
+        pop     hl
         or      a
         ret
+ML_FAIL_CLOSE:
+        ld      (LOAD_ERROR), a
+        rst     $30
+        db      OS_CAS_CLOSE
+        jr      ML_OUT
+ML_FAIL:
+        ld      (LOAD_ERROR), a
+ML_OUT:
+        ld      sp, (ML_SP)
+ML_NONE:
+        scf
+        ret
+
+        ;---------------------------------------------------------------------
+        ; BC bytes from HL (below U3) to DE in the video RAM (paged in at
+        ; $8000), 256 at a time through MSG_BUF: the source may be in U2,
+        ; which the video RAM pages out. Destroys: A, BC, DE, HL
+COPY_TO_VRAM:
+        ld      a, b
+        or      c
+        ret     z
+        push    bc                      ; still to copy
+        ld      a, b
+        or      a
+        jr      z, CV_SHORT
+        ld      bc, 256
+CV_SHORT:
+        ld      (CV_COUNT), bc
+        push    de
+        ld      de, MSG_BUF
+        ldir
+        pop     de
+        push    hl
+        ld      hl, MSG_BUF
+        ld      bc, (CV_COUNT)
+        VID_IN
+        ldir
+        VID_OUT
+        pop     hl
+        ex      (sp), hl                ; HL = still to copy, the source on the stack
+        ld      bc, (CV_COUNT)
+        or      a
+        sbc     hl, bc
+        ld      b, h
+        ld      c, l
+        pop     hl
+        jr      COPY_TO_VRAM
 
         ; A = (HL), HL += 1: from the video RAM if MSG_VRAM. Keeps BC, DE
 GET_BYTE:

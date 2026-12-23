@@ -7,7 +7,9 @@
         ; cleared when the logics have run (CTRL_CLEAR).
         ;
         ; The menu: set.menu / set.menu.item / submit.menu collect titles and
-        ; items (message numbers of the logic that makes them, logic 0).
+        ; items; their texts are decoded then, once, into the video RAM
+        ; (MENU_VSTORE: db length, the characters), so the menu reads no
+        ; message file when it opens.
         ; menu.input (with flag 14) opens it at the end of the cycle: the
         ; titles over the status line, the open menu's items in a box over
         ; the top of the play field (a popup band). Cursor keys move,
@@ -18,7 +20,7 @@
 MAX_KEYMAPS     equ     40
 MAX_CTRL        equ     50
 MAX_MENUS       equ     8
-MAX_ITEMS       equ     32
+MAX_ITEMS       equ     24              ; (SQ1: 17)
 MENU_SLOT       equ     32              ; bytes of an item's text in MENU_TEXT
 MENU_TEXT       equ     TEXT_BUF + 256  ; the open menu's items (U3), MENU_SLOT each
 F_MENU          equ     14              ; menus may open
@@ -30,16 +32,16 @@ KEYMAP_N        equ     U3_DATA
 KEYMAPS         equ     KEYMAP_N + 1            ; db ascii, scan, controller
 CTRL_FLAGS      equ     KEYMAPS + 3 * MAX_KEYMAPS
 MENU_N          equ     CTRL_FLAGS + MAX_CTRL
-MENUS           equ     MENU_N + 1              ; dw messages, db title, first item, items
-MENU_COLS       equ     MENUS + 5 * MAX_MENUS   ; title columns (AGI)
+MENUS           equ     MENU_N + 1              ; dw text, db first item, items
+MENU_COLS       equ     MENUS + 4 * MAX_MENUS   ; title columns (AGI)
 ITEM_N          equ     MENU_COLS + MAX_MENUS
-ITEMS           equ     ITEM_N + 1              ; db message, controller, enabled
-MENU_PENDING    equ     ITEMS + 3 * MAX_ITEMS
+ITEMS           equ     ITEM_N + 1              ; dw text, db controller, enabled
+MENU_PENDING    equ     ITEMS + 4 * MAX_ITEMS
 MENU_CUR        equ     MENU_PENDING + 1        ; the open menu (kept for the next time)
 MENU_ITEM       equ     MENU_CUR + 1            ; its chosen item
 MENU_HELD       equ     MENU_ITEM + 1           ; cursor keys down (edges)
-MR_TABLE        equ     MENU_HELD + 1           ; the open menu: dw messages,
-MR_FIRST        equ     MR_TABLE + 2            ; first item,
+MENU_VTOP       equ     MENU_HELD + 1           ; dw: the next free byte of MENU_VSTORE
+MR_FIRST        equ     MENU_VTOP + 2           ; the open menu: first item,
 MR_COUNT        equ     MR_FIRST + 1            ; items
 MD_K            equ     MR_COUNT + 1
 PARSE_BUF       equ     MD_K + 1                ; (parser.a80) the cleaned line
@@ -52,6 +54,56 @@ MENU_INIT:
         ld      bc, U3_DATA_END - U3_DATA - 1
         ld      (hl), 0
         ldir
+        ld      hl, MENU_VSTORE + 1     ; (MENU_VSTORE: a 0 byte, the empty text)
+        ld      (MENU_VTOP), hl
+        ret
+
+        ; A = a message of the running logic -> DE = its text in the video
+        ; RAM (db length, at most MENU_SLOT - 1, then the characters).
+        ; Destroys: A, BC, HL
+MENU_STORE_TEXT:
+        call    MSG_TEXT                ; HL = TEXT_BUF, BC = length
+        jr      nc, MST_HAVE
+        ld      bc, 0
+MST_HAVE:
+        ld      a, b
+        or      a
+        jr      nz, MST_CUT
+        ld      a, c
+        cp      MENU_SLOT
+        jr      c, MST_LEN
+MST_CUT:
+        ld      c, MENU_SLOT - 1
+MST_LEN:
+        ld      b, 0
+        ld      de, (MENU_VTOP)
+        push    hl                      ; room for it?
+        ld      h, d
+        ld      l, e
+        add     hl, bc
+        inc     hl
+        push    de
+        ld      de, VMSG_END + 1
+        or      a
+        sbc     hl, de
+        pop     de
+        pop     hl
+        jr      c, MST_ROOM
+        ld      de, MENU_VSTORE         ; no: the empty text
+        ret
+MST_ROOM:
+        push    de
+        VID_IN
+        ld      a, c
+        ld      (de), a
+        inc     de
+        or      a
+        jr      z, MST_EMPTY
+        ldir
+MST_EMPTY:
+        VID_OUT
+        ld      (MENU_VTOP), de
+        pop     de
         ret
 
         ;---------------------------------------------------------------------
@@ -195,16 +247,18 @@ A_SET_MENU:
         ld      a, (MENU_N)
         cp      MAX_MENUS
         ret     nc
+        ld      a, c
+        call    MENU_STORE_TEXT         ; DE = its text
+        ld      a, (MENU_N)
         inc     a
         ld      (MENU_N), a
         dec     a
+        push    de
         call    MENU_ENTRY              ; HL = its entry
-        ld      de, (CUR_MSGS)
+        pop     de
         ld      (hl), e
         inc     hl
         ld      (hl), d
-        inc     hl
-        ld      (hl), c
         inc     hl
         ld      a, (ITEM_N)
         ld      (hl), a
@@ -226,11 +280,20 @@ A_SET_MENU_ITEM:
         ld      a, (ITEM_N)
         cp      MAX_ITEMS
         ret     nc
+        push    bc
+        ld      a, c
+        call    MENU_STORE_TEXT         ; DE = its text
+        pop     bc
+        ld      a, (ITEM_N)
         inc     a
         ld      (ITEM_N), a
         dec     a
+        push    de
         call    ITEM_ENTRY
-        ld      (hl), c
+        pop     de
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
         inc     hl
         ld      (hl), b
         inc     hl
@@ -238,7 +301,7 @@ A_SET_MENU_ITEM:
         ld      a, (MENU_N)             ; one more in the last menu
         dec     a
         call    MENU_ENTRY
-        ld      de, 4
+        ld      de, 3
         add     hl, de
         inc     (hl)
         ret
@@ -261,7 +324,7 @@ EI_ALL:
         or      a
         ret     z
         ld      b, a
-        ld      hl, ITEMS + 1
+        ld      hl, ITEMS + 2
 EI_LOOP:
         ld      a, (hl)
         cp      e
@@ -270,6 +333,7 @@ EI_LOOP:
         ld      (hl), c
         dec     hl
 EI_NEXT:
+        inc     hl
         inc     hl
         inc     hl
         inc     hl
@@ -289,11 +353,8 @@ A_MENU_INPUT:
 MENU_ENTRY:
         ld      l, a
         ld      h, 0
-        ld      e, l
-        ld      d, h
         add     hl, hl
-        add     hl, hl
-        add     hl, de                  ; * 5
+        add     hl, hl                  ; * 4
         ld      de, MENUS
         add     hl, de
         ret
@@ -302,10 +363,8 @@ MENU_ENTRY:
 ITEM_ENTRY:
         ld      l, a
         ld      h, 0
-        ld      e, l
-        ld      d, h
         add     hl, hl
-        add     hl, de                  ; * 3
+        add     hl, hl                  ; * 4
         ld      de, ITEMS
         add     hl, de
         ret
@@ -420,6 +479,7 @@ MR_QUEUE:
         call    ITEM_ENTRY
         inc     hl
         inc     hl
+        inc     hl
         ld      a, (hl)
         or      a
         jp      z, MR_KEY
@@ -465,13 +525,12 @@ MB_TITLE:
         ld      e, (hl)
         inc     hl
         ld      d, (hl)
+        ex      de, hl                  ; HL = its text in the video RAM
+        VID_IN
+        ld      c, (hl)
         inc     hl
-        ld      a, (hl)
-        ex      de, hl
-        call    MSG_TEXT_IN             ; HL = text, BC = length
-        jr      nc, MB_HAVE
-        ld      bc, 0
-MB_HAVE:
+        VID_OUT
+        ld      b, 0
         pop     de                      ; E = column
         pop     af
         push    af
@@ -517,11 +576,7 @@ MB_INK:
 MENU_DROP:
         ld      a, (MENU_CUR)
         call    MENU_ENTRY
-        ld      e, (hl)
         inc     hl
-        ld      d, (hl)
-        inc     hl
-        ld      (MR_TABLE), de
         inc     hl
         ld      a, (hl)
         ld      (MR_FIRST), a
@@ -538,12 +593,15 @@ MD_TEXT:
         ld      hl, MD_K
         add     a, (hl)
         call    ITEM_ENTRY
-        ld      a, (hl)
-        ld      hl, (MR_TABLE)
-        call    MSG_TEXT_IN
-        jr      nc, MD_HAVE
-        ld      bc, 0
-MD_HAVE:
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ex      de, hl                  ; HL = its text in the video RAM
+        VID_IN
+        ld      c, (hl)
+        inc     hl
+        VID_OUT
+        ld      b, 0
         ld      a, c                    ; (at most MENU_SLOT - 1 characters)
         cp      MENU_SLOT - 1
         jr      c, MD_LEN
@@ -565,7 +623,9 @@ MD_SHORTER:
         ld      a, c
         or      a
         jr      z, MD_EMPTY
+        VID_IN
         ldir
+        VID_OUT
 MD_EMPTY:
         pop     bc                      ; spaces after it, to the slot's end
         ld      a, MENU_SLOT
@@ -677,6 +737,7 @@ MENU_LINE:
         ld      a, (MR_FIRST)
         add     a, b
         call    ITEM_ENTRY
+        inc     hl
         inc     hl
         inc     hl
         ld      a, (hl)                 ; enabled?
