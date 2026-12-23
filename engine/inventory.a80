@@ -118,3 +118,41 @@ IT_NO:
         pop     hl
         or      a
         jp      (hl)
+
+
+        ;---------------------------------------------------------------------
+        ; For the inventory screen (the overlay AGIUI runs where the video RAM
+        ; pages in, so it does not page it in itself)
+
+        ; The name of item E into TEXT_BUF (from ITEM_VNAMES). Destroys: A, DE, HL
+ITEM_NAME_BUF:
+        VID_IN
+        ld      d, 0
+        ld      hl, ITEM_VNAMES + 1
+        add     hl, de
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      hl, ITEM_VNAMES
+        add     hl, de
+        ld      de, TEXT_BUF
+INB_COPY:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        inc     de
+        or      a
+        jr      nz, INB_COPY
+        VID_OUT
+        ret
+
+        ; TEXT_BUF at line A, column C (in TEXT_INVERSE). Destroys: A, B, DE, HL
+PRINT_BUF:
+        ld      b, a
+        VID_IN
+        ld      a, b
+        ld      hl, TEXT_BUF
+        call    PRINT_AT
+        VID_OUT
+        ret

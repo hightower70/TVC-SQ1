@@ -34,6 +34,11 @@ KEYS_HELD       db      0
 
         ;---------------------------------------------------------------------
 AGI_START:
+        call    AGI_RESET
+        jr      CYCLE_LOOP
+
+        ; Variables, flags and objects as at the start
+AGI_RESET:
         ld      hl, VARS
         ld      de, VARS + 1
         ld      bc, 256 + 31
@@ -47,7 +52,7 @@ AGI_START:
         call    FLAG_SET
         xor     a
         ld      (PLAYER_CONTROL), a
-        call    OBJECTS_RESET
+        jp      OBJECTS_RESET
 
 CYCLE_LOOP:
         call    WAIT_FRAME

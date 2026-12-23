@@ -197,6 +197,7 @@ ONR_LOOP:
         ld      (HEAP_PTR), hl
         xor     a
         ld      (BLOCK_ON), a
+        ld      (PIC_SCRIPT), a
         ld      (PIC_LOADED), a
         ld      (BLIT_COUNT), a
         ld      a, 36
@@ -2307,6 +2308,14 @@ A_DRAW_PIC:
         pop     hl
         ARG_VAR
         push    hl
+        ld      hl, PIC_SCRIPT          ; the picture script starts again (savegame.a80)
+        ld      (hl), 2
+        inc     hl
+        ld      (hl), SCR_DRAW
+        inc     hl
+        ld      (hl), a
+        ; A = picture
+DRAW_PIC:
         push    af
         ld      hl, (ROOM_HDR)          ; the pictures of the room unit
         ld      a, h

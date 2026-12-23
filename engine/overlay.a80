@@ -1,0 +1,144 @@
+        ;*********************************************************************
+        ; The overlay AGIUI (engine/ui.a80, the file AGIUI.CAS): status,
+        ; save.game, restore.game and restart.game. Each time one of them
+        ; runs, the loop heap is emptied (its loops are unpacked again when
+        ; drawn) and the overlay read to its start and relocated there.
+        ; The room units leave room for it (OVL_NEED, roomunits.py); if it
+        ; does not fit or cannot be read, the command does nothing.
+        ;*********************************************************************
+
+OVL_STATUS      equ     0               ; the overlay's entries
+OVL_SAVE        equ     1
+OVL_RESTORE     equ     2
+OVL_RESTART     equ     3
+CURSOR_KEYS     equ     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
+
+OVL_NAME        db      5, "AGIUI"
+OVL_HDR         dw      0, 0            ; its size (without the table), relocations
+OVL_ENTRY       db      0
+
+A_STATUS:
+        ld      a, OVL_STATUS
+        jr      OVL_RUN
+A_SAVE_GAME:
+        ld      a, OVL_SAVE
+        jr      OVL_RUN
+A_RESTORE_GAME:
+        ld      a, OVL_RESTORE
+        jr      OVL_RUN
+A_RESTART_GAME:
+        ld      a, OVL_RESTART
+        ; A = entry: the overlay loaded, then that entry
+OVL_RUN:
+        ld      (OVL_ENTRY), a
+        call    HEAP_FLUSH
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        ld      de, OVL_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jp      nz, OR_FAIL
+        ld      de, OVL_HDR
+        ld      bc, 4
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jp      nz, OR_FAIL_CLOSE
+        ld      hl, (OVL_HDR + 2)       ; room for it and its table?
+        add     hl, hl
+        ld      de, (OVL_HDR)
+        add     hl, de
+        ld      de, (HEAP_BASE)
+        add     hl, de
+        ex      de, hl
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jp      c, OR_FAIL_CLOSE
+        ld      hl, (HEAP_BASE)         ; the rest of it (after the header)
+        ld      de, 4
+        add     hl, de
+        ex      de, hl
+        ld      hl, (OVL_HDR)
+        ld      bc, -4
+        add     hl, bc
+        ld      b, h
+        ld      c, l
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jp      nz, OR_FAIL_CLOSE
+        ld      hl, (HEAP_BASE)         ; the table after it
+        ld      de, (OVL_HDR)
+        add     hl, de
+        ex      de, hl
+        ld      hl, (OVL_HDR + 2)
+        add     hl, hl
+        ld      b, h
+        ld      c, l
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      z, OR_READ
+        cp      OS_ERR_EOF
+        jp      nz, OR_FAIL_CLOSE
+OR_READ:
+        rst     $30
+        db      OS_CAS_CLOSE
+        ld      sp, (LD_SP)
+        ld      hl, (HEAP_BASE)         ; relocated
+        ld      de, (OVL_HDR)
+        add     hl, de
+        ld      bc, (OVL_HDR + 2)
+OR_REL:
+        ld      a, b
+        or      c
+        jr      z, OR_GO
+        ld      e, (hl)                 ; offset
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        push    hl
+        ld      hl, (HEAP_BASE)
+        add     hl, de
+        ld      e, (hl)                 ; the address there
+        inc     hl
+        ld      d, (hl)
+        push    hl
+        ld      hl, (HEAP_BASE)
+        add     hl, de
+        ex      de, hl
+        pop     hl
+        ld      (hl), d
+        dec     hl
+        ld      (hl), e
+        pop     hl
+        dec     bc
+        jr      OR_REL
+OR_GO:
+        ld      a, (OVL_ENTRY)          ; jp entry: at 4 + 3 * entry
+        ld      e, a
+        add     a, a
+        add     a, e
+        add     a, 4
+        ld      e, a
+        ld      d, 0
+        ld      hl, (HEAP_BASE)
+        add     hl, de
+        jp      (hl)                    ; (it returns to the logic)
+OR_FAIL_CLOSE:
+        rst     $30
+        db      OS_CAS_CLOSE
+OR_FAIL:
+        ld      sp, (LD_SP)
+        ret
+
+        ; After a box or screen: the keys start again; the cursor keys held
+        ; down do not steer the ego
+KEYS_AGAIN:
+        call    KEY_FLUSH
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)
+        and     CURSOR_KEYS
+        ld      (KEYS_HELD), a
+        ret

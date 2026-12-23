@@ -66,6 +66,8 @@ BLIT_STACK      equ     1
         include "engine/parser.a80"
         include "engine/menu.a80"
         include "engine/inventory.a80"
+        include "engine/savegame.a80"
+        include "engine/overlay.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64
@@ -99,6 +101,10 @@ START:
         ld      de, VMSG_ADDR
         ld      bc, VMSG_SIZE
         call    COPY_TO_VRAM
+        ld      hl, ITEM_NAMES_IMAGE    ; the inventory screen's item names too
+        ld      de, ITEM_VNAMES
+        ld      bc, ITEM_NAMES_SIZE
+        call    COPY_TO_VRAM
         call    MENU_INIT
         call    ITEMS_INIT
         ifdef   MSG_TEST
@@ -127,8 +133,24 @@ VMSG_IMAGE:
 VMSG_SIZE       equ     $
         ent
         assert  VMSG_SIZE <= WORDS_VOFF
+ITEM_NAMES_IMAGE:                       ; the item names (ITEM_VNAMES), transient too
+        include "build/objnames.a80"
+        assert  ITEM_NAMES_IMAGE + ITEM_NAMES_SIZE <= HEAP_END
         assert  PROGRAM_END <= VIDEOMEM
         assert  VMSG_IMAGE + VMSG_SIZE <= HEAP_END
+        outend
+
+        ;---------------------------------------------------------------------
+        ; The overlay (engine/overlay.a80): its own file, relocatable
+        output  "AGIUI.CAS"
+UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
+        db      1, 0, (UI_FILE_LEN / 128) & 255, UI_FILE_LEN / 32768, UI_FILE_LEN % 128   ; UPM header: buffered file
+        ds      123, 0
+        org     0
+        module  UI
+        include "engine/ui.a80"
+        endmodule
+        assert  UI.UI_TABLE_END <= OVL_NEED     ; the room units leave the heap this much
         outend
 
         ;---------------------------------------------------------------------

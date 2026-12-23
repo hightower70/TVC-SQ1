@@ -83,7 +83,7 @@ MST_LEN:
         add     hl, bc
         inc     hl
         push    de
-        ld      de, VMSG_END + 1
+        ld      de, ITEM_VNAMES + 1     ; (the item names above it)
         or      a
         sbc     hl, de
         pop     de
@@ -244,6 +244,9 @@ A_SET_MENU:
         ARG
         push    hl
         ld      c, a
+        ld      a, (MENU_LOCKED)        ; (submitted: logic 0 sets it up again after restart.game)
+        or      a
+        ret     nz
         ld      a, (MENU_N)
         cp      MAX_MENUS
         ret     nc
@@ -274,6 +277,9 @@ A_SET_MENU_ITEM:
         ARG
         ld      b, a
         push    hl
+        ld      a, (MENU_LOCKED)
+        or      a
+        ret     nz
         ld      a, (MENU_N)
         or      a
         ret     z
@@ -307,7 +313,11 @@ A_SET_MENU_ITEM:
         ret
 
 A_SUBMIT_MENU:
+        ld      a, 1
+        ld      (MENU_LOCKED), a
         ret
+
+MENU_LOCKED     db      0               ; submit.menu: no more titles or items
 
         ; enable.item(c) / disable.item(c): every item of controller c
 A_ENABLE_ITEM:

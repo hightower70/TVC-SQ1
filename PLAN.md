@@ -1214,6 +1214,60 @@ file, through a pool retry) cel by cel; typing and the menu as before.
 Not tested in play: rooms 48-62 and their aliens (logic 119), rooms 24
 and 53's event views; disk time of the loads on a real machine.
 
+**Step 3: inventory items (2026-12-23).** `tools/objects.py` decrypts
+OBJECT ("Avis Durgan"): `ITEM_START` (each item's first room) and the
+names (`gen/build/objnames.a80`, copied at start into the video RAM at
+`ITEM_VNAMES`, just below `VMSG_END`; the menu texts end there now).
+`engine/inventory.a80`: `ITEM_ROOM` (255 = carried), get, get.v, drop,
+put, put.v, get.room.v, has, obj.in.room.
+
+**Step 4: inventory screen, save, restore, restart (2026-12-23).**
+- The overlay `AGIUI` (`engine/ui.a80`, its own file): status and the
+  boxes and file work of save.game, restore.game and restart.game, 1.3
+  KB that the static part would not have room for (it grew 1.7 KB and 5
+  rooms stopped fitting). `engine/overlay.a80` (`OVL_RUN`) empties the
+  loop heap, reads the overlay to its start and relocates it (assembled
+  at 0 in module UI between `RELOCATE_START` and `RELOCATE_END`; the
+  file: dw size, dw count, the code, sjasmplus's `RELOCATE_TABLE`).
+  Units leave the heap at least `OVL_NEED` (1536) after views loaded
+  from files (`LOOP_NEED`). The heap is in U2, where the video RAM pages
+  in: the overlay never pages it in itself (`PRINT_BUF`,
+  `ITEM_NAME_BUF` do, resident). Cost: one read of 1.3 KB per command.
+- status: a text band over the whole play field, "You are carrying:",
+  the items in two columns; with flag 13 (logic 0's "see object") the
+  cursor keys choose one, RETURN puts it into v25, ESC 255.
+- save.game: a box asks for a slot (1-9, ESC); file `AGISAVE<n>`
+  (buffered: the ROM's flag `$0B6B` before CREATE, `$53`; `$52` block
+  out, `$54` close): "AGS" + dw `PROGRAM_END` (another build is refused),
+  then variables and flags, items, the object table, horizon and block,
+  player control, status line, text attribute, input, cursor, strings,
+  and the picture script (1937 bytes).
+- Picture script (`PIC_SCRIPT`, resident): draw.pic starts it again with
+  its picture; add.to.pic will append to it. new.room empties it.
+- restore.game (`RESTORE_ROOM`, resident, as it loads the room over the
+  overlay): the unit read again, the script played, show.pic; each
+  object's sprite fields and pointers cleared, `SET_VIEW` again for
+  those that had a view (loop and cel kept; views from files read
+  again), `SHOW_SPRITE` for the drawn ones; status and input lines drawn
+  again, the typed line dropped, controllers cleared (or the F7 that
+  asked would ask again), flags 2 and 4 off, flag 12 on, then logic 0.
+- restart.game: RETURN / ESC; then items, controllers, variables, flags
+  and objects as at the start (`AGI_RESET`), flag 6, the cycle again.
+  submit.menu now locks the menu, so logic 0 does not add it twice.
+Result: all 82 rooms build again; static part `PROGRAM_END` `$7C12`
+(+0.9 KB over step 2). Tightest: room 67's unit ends 73 bytes below
+`$C000` (114 under the heap rule), room 24's 134 bytes. The full build
+starts with the title screen.
+Tested (rooms 1 and 2 build): Ctrl+I (Tab) shows the cartridge; with
+flag 13 and four items, RETURN on the third gives v25 = 3; the picture
+comes back. F5, slot 1: 2065-byte file; from an earlier state F7, slot 1:
+items, score, room and objects as saved, and running on gives the same
+objects as running the saved state on. F7 on an empty slot: "There is
+no game saved in that slot." F9, RETURN: room 2 (SQ1 skips the intro),
+score 0, items back. Rooms 1, 2 still pixel-exact.
+Not tested: the cursor keys in the inventory (the test tools type only
+text); the boxes' look on a real TVC; saving to a real disk.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

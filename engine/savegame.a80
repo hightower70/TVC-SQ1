@@ -1,0 +1,173 @@
+        ;*********************************************************************
+        ; Saved games: the resident part (the boxes and the file work are in
+        ; the overlay, engine/ui.a80).
+        ;
+        ; A saved game is a file "AGISAVE1" .. "AGISAVE9" (a buffered file
+        ; of the cassette class, as the units: a disk when a DOS has taken
+        ; the class over). It holds SG_MAGIC (with the build's PROGRAM_END:
+        ; another build has another layout), then the SG_REGIONS as they are
+        ; in memory: variables, flags, items, the object table, strings, a
+        ; few engine settings and the picture script.
+        ;
+        ; The object table's pointers (views, loops, buffers) are the old
+        ; room's, so restore.game sets the room up again as AGI does: its
+        ; unit, the picture script played (the last draw.pic, then what
+        ; was added to it), then each object that had a view gets it again
+        ; (loop and cel kept) and is shown if it was drawn. Then logic 0
+        ; runs with flag 12 set, as after new.room.
+        ;*********************************************************************
+
+OS_CAS_BKOUT    equ     $52
+OS_CAS_CREATE   equ     $53
+OS_CAS_CLOSEW   equ     $54
+OS_BUFFERED     equ     $0b6b           ; the ROM's flag: CREATE makes a buffered file (several blocks)
+
+SCR_DRAW        equ     1               ; picture script: draw.pic, db picture
+SCR_ADD         equ     2               ; add.to.pic, 7 bytes (to come)
+PIC_SCRIPT_SIZE equ     128
+
+PIC_SCRIPT      db      0               ; bytes used after this one
+                ds      PIC_SCRIPT_SIZE - 1
+SR_PTR          dw      0
+SR_END          dw      0
+
+        ; The saved room set up again (the regions are read), then logic 0
+        ; (flag 12)
+RESTORE_ROOM:
+        ld      a, $ff
+        ld      (ROOM_NOW), a
+        ld      a, (VARS + V_ROOM)
+        call    ROOM_LOAD
+        call    WIN_PLAY_CLEAR
+        ld      hl, SAVE_POOL           ; the room's buffers and views: none yet
+        ld      (POOL_PTR), hl
+        ld      hl, HEAP_END
+        ld      (VIEW_LOW), hl
+        xor     a
+        ld      (DV_COUNT), a
+        ld      (PIC_LOADED), a
+        ld      (BLIT_COUNT), a
+        ld      (POOL_PEND), a
+        ld      (POOL_FREED), a
+        call    SCRIPT_REPLAY
+        call    A_SHOW_PIC
+        ld      ix, OBJ_TABLE
+        ld      b, OBJ_MAX
+RR_OBJ:
+        push    bc
+        ld      a, (ix + O_VIEW)        ; C: it had a view; B: it was drawn
+        or      (ix + O_VIEW + 1)
+        ld      c, a
+        ld      a, (ix + A_FL2)
+        and     1 << AF2_DRAWN
+        ld      b, a
+        res     AF2_DRAWN, (ix + A_FL2)
+        ld      hl, RR_CLEAR            ; the sprite side and the pointers
+RR_ZERO:
+        ld      e, (hl)                 ; offset, count
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jr      z, RR_CLEARED
+        push    hl
+        push    ix
+        pop     hl
+        ld      d, 0
+        add     hl, de
+RR_BYTE:
+        ld      (hl), 0
+        inc     hl
+        dec     a
+        jr      nz, RR_BYTE
+        pop     hl
+        jr      RR_ZERO
+RR_CLEARED:
+        ld      a, c
+        or      a
+        jr      z, RR_NEXT
+        push    bc
+        ld      a, (ix + A_VIEWN)       ; (loop and cel kept if the view has them)
+        call    SET_VIEW
+        pop     bc
+        ld      a, b
+        or      a
+        jr      z, RR_NEXT
+        set     AF2_DRAWN, (ix + A_FL2)
+        call    SHOW_SPRITE
+RR_NEXT:
+        ld      de, OBJ_SIZE
+        add     ix, de
+        pop     bc
+        djnz    RR_OBJ
+        ld      a, $ff                  ; the status and input lines again
+        ld      (STATUS_SHOWN), a
+        ld      a, STATUS_LINE
+        call    CLEAR_ROW
+        call    STATUS_UPDATE
+        xor     a                       ; (and the line typed so far goes)
+        ld      (INPUT_LEN), a
+        ld      (INPUT_LINE), a
+        ld      a, 22
+        call    CLEAR_ROW
+        ld      a, F_ENTERED            ; (saved in the middle of a cycle)
+        call    FLAG_RESET
+        ld      a, F_SAID_OK
+        call    FLAG_RESET
+        ld      a, F_RESTORED
+        call    FLAG_SET
+        call    CTRL_CLEAR              ; (or the key that asked for it would ask again)
+        call    KEYS_AGAIN
+        ld      sp, (CYCLE_SP)
+        jp      CYCLE_LOGIC0
+
+RR_CLEAR:                               ; offset, count: what restore makes again
+        db      O_FLAGS, 1
+        db      O_VIEW, 2
+        db      O_OBX, O_W - O_OBX      ; rectangles, save buffer, cel
+        db      O_FX, O_LOOPP + 2 - O_FX
+        db      A_ODDBUF, A_ODDSZ + 2 - A_ODDBUF
+        db      0, 0
+
+        ; The picture script again (restore.game)
+SCRIPT_REPLAY:
+        ld      hl, PIC_SCRIPT
+        ld      e, (hl)
+        ld      d, 0
+        inc     hl
+        push    hl
+        add     hl, de
+        ld      (SR_END), hl
+        pop     hl
+SR_LOOP:
+        ld      de, (SR_END)
+        or      a
+        sbc     hl, de
+        add     hl, de
+        ret     nc
+        ld      a, (hl)
+        inc     hl
+        cp      SCR_DRAW
+        jr      nz, SR_ADD
+        ld      a, (hl)
+        inc     hl
+        ld      (SR_PTR), hl
+        call    DRAW_PIC
+        ld      hl, (SR_PTR)
+        jr      SR_LOOP
+SR_ADD:
+        ld      de, 7                   ; (add.to.pic: to come)
+        add     hl, de
+        jr      SR_LOOP
+
+        ; restart.game, once RETURN was pressed: the game from the start
+        ; (flag 6)
+RESTART_GAME:
+        ld      sp, STACK_TOP
+        call    WIN_PLAY_CLEAR
+        call    ITEMS_INIT
+        call    CTRL_CLEAR
+        call    AGI_RESET
+        ld      a, F_RESTART
+        call    FLAG_SET
+        jp      CYCLE_LOOP

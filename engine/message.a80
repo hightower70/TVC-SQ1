@@ -29,7 +29,8 @@ VMSG_ADDR       equ     VIDEOMEM + $3000        ; lines 192-255 of the video RAM
 WORDS_VOFF      equ     $200                    ; (logic 0's table below it)
 WORDS_VADDR     equ     VMSG_ADDR + WORDS_VOFF
 WORDS_MAX       equ     $980                    ; a room's word list (roomunits.py asserts)
-MENU_VSTORE     equ     WORDS_VADDR + WORDS_MAX ; menu texts, up to VMSG_END
+MENU_VSTORE     equ     WORDS_VADDR + WORDS_MAX ; menu texts, up to ITEM_VNAMES
+ITEM_VNAMES     equ     VMSG_END - ITEM_NAMES_SIZE  ; the item names (inventory.a80)
 VMSG_END        equ     VMSG_ADDR + $1000
 MSG_BUF_SIZE    equ     272                     ; the largest packed message (263) + room
 TEXT_BUF        equ     $fc00                   ; U3: the message as text (0-terminated)

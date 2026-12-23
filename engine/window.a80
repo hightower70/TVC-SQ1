@@ -515,6 +515,16 @@ PRINT_MSG:
         pop     af
         call    MSG_TEXT
         ret     c
+        call    BOX_OPEN
+        ret     z
+        ld      a, F_PRINT_STAYS
+        call    FLAG_TEST
+        ret     nz
+        call    PRINT_WAIT
+        jr      WIN_CLOSE
+
+        ; The box of TEXT_BUF (no window open). NZ: it is open (Z: no text)
+BOX_OPEN:
         ld      a, PRINT_WIDTH
         ld      (WRAP_W), a
         call    WRAP_TEXT
@@ -549,10 +559,9 @@ PRINT_MSG:
         ld      a, 1
         ld      (WIN_OPEN), a
         call    DRAW_BOX
-        ld      a, F_PRINT_STAYS
-        call    FLAG_TEST
-        ret     nz
-        call    PRINT_WAIT
+        or      1
+        ret
+
         ; close.window
 A_CLOSE_WINDOW:
 WIN_CLOSE:
