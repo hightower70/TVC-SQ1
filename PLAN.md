@@ -1463,6 +1463,23 @@ screenshot shows the play field in the 2-colour mode, also with the
 sound interrupt off and without print.at; the port log shows the mode
 switch in every frame, so this looks like the CLI's screenshot timing.
 
+**NanoSD card (2026-12-23).** Started from a NanoSD card (YATE's emulated
+card, ROM v0.33) the game stopped at the intro. Two causes:
+- The card prints "Searching" / "Found: name" through the editor (RST 30h,
+  ED_CHOUT) on every OPEN. That scrolled the screen, moved the CRTC cursor
+  and wiped the free video RAM (logic 0's messages, the word list). START
+  sets the editor's output device (OS_EDITOR_OUT, $0B0A) to $FF, so class 2
+  output does nothing; quit puts 2 back before the reset. A tape or a DOS
+  that prints is muted the same way.
+- A read past the end of a file gives $FD from the card, not the tape's
+  $EC. ROOM_LOAD, which reads a unit up to the end of the transient area,
+  now also takes the ROM's EOF flag ($0B6E, set by both) as the end.
+Tested with the card emulation (a harness with the YATE core and the card,
+the full build on the card): the menu starts AGI.CAS, the title, the name
+prompt, room 1; save writes AGISAVE1.CAS on the card, restore reads it;
+quit returns to BASIC, which prints again. Rooms 1, 2, UI, add.to.pic tests
+as before.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

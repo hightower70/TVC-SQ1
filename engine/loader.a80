@@ -43,7 +43,8 @@ RH_PIC_DATA     equ     14
 OS_CAS_BKIN     equ     $d2
 OS_CAS_OPEN     equ     $d3
 OS_CAS_CLOSE    equ     $d4
-OS_ERR_EOF      equ     $ec
+OS_ERR_EOF      equ     $ec             ; the tape's error past the end (a NanoSD card: $fd)
+OS_EOF          equ     $0b6e           ; the ROM's flag: not 0 once the end of the file is read
 
 ROOM_HDR        dw      0               ; the unit in memory (0: none)
 ROOM_NOW        db      $ff             ; its room number
@@ -99,7 +100,10 @@ ROOM_LOAD:
         or      a
         jr      z, RL_READ
         cp      OS_ERR_EOF              ; (shorter than that: the usual case)
-        jp      nz, RL_FAIL_CLOSE
+        jr      z, RL_READ
+        ld      a, (OS_EOF)             ; (a card has its own error for it)
+        or      a
+        jp      z, RL_FAIL_CLOSE
 RL_READ:
         rst     $30
         db      OS_CAS_CLOSE

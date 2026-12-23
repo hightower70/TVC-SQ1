@@ -99,7 +99,9 @@ START:
         call    IRQ_INIT
         ; (the status line comes with status.line.on, the prompt with accept.input)
         VID_OUT
-        ei
+        ld      a, $ff                  ; no editor output: a DOS or card prints
+        ld      (OS_EDITOR_OUT), a      ; "Searching", "Found" on our screen and
+        ei                              ; moves the CRTC cursor (irq.a80)
         ld      hl, VMSG_IMAGE          ; logic 0's message table into the free video RAM
         ld      de, VMSG_ADDR
         ld      bc, VMSG_SIZE
