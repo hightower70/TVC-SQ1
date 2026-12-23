@@ -453,7 +453,7 @@ def compile_logic(game, num):
 
 
 def main():
-    game = agiread.Game(os.path.join(os.path.dirname(ROOT), 'sq1'))
+    game = agiread.Game(os.path.join(ROOT, json.load(open(os.path.join(ROOT, 'manifest.json')))['game']))
     args = sys.argv[1:]
     report = '--all' in args
     if report:

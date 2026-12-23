@@ -1,9 +1,24 @@
 # Build: convert the game data, assemble, wrap into a TVC .CAS file.
 # Usage: .\build.ps1                    sprite demo (tvcagi.a80 -> TVCAGI.CAS)
 #        .\build.ps1 -Game              the game (agi.a80 -> AGI.CAS, R<room>.CAS: the room units)
-param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1, [switch]$MsgTest, [switch]$WinTest)
+#        .\build.ps1 -AllRooms          the whole game, every room, in allrooms\ (a copy of the sources;
+#                                      the manifest's room list here stays as it is)
+param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1, [switch]$MsgTest, [switch]$WinTest,
+      [switch]$AllRooms)
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
+
+if ($AllRooms) {
+    $out = Join-Path $PSScriptRoot "allrooms"
+    if (Test-Path $out) { Get-ChildItem $out -Filter *.CAS | Where-Object { $_.Name -notlike "AGISAVE*" } | Remove-Item }
+    robocopy $PSScriptRoot $out /E /XD .git allrooms backup screenshots docs gen __pycache__ /XF *.CAS *.bin *.lst *.sym /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "copying the sources failed" }
+    & python tools\allrooms.py manifest.json "$out\manifest.json"
+    if ($LASTEXITCODE -ne 0) { throw "allrooms failed" }
+    & "$out\build.ps1" -Game
+    Write-Host "The whole game is in $out"
+    return
+}
 
 & python tools\pic2tvc.py
 if ($LASTEXITCODE -ne 0) { throw "pic2tvc failed" }

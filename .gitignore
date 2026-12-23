@@ -4,4 +4,5 @@
 *.sym
 *.CAS
 gen/
+allrooms/
 __pycache__/

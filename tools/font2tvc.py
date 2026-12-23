@@ -5,11 +5,13 @@ format of the TVC 2-colour (512 px) mode, so a glyph row is one video byte.
 
     python tools/font2tvc.py
 """
+import json
 import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, '..', 'Fonts', 'sq1_font.txt')
+GAME = json.load(open(os.path.join(ROOT, 'manifest.json')))['game']      # the font is beside the game
+SRC = os.path.join(ROOT, GAME, '..', 'Fonts', 'sq1_font.txt')
 FIRST, LAST = 32, 126
 
 
