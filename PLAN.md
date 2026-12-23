@@ -1437,6 +1437,32 @@ now take the sound's time (room 1's scientist comes a little later after
 a show.obj). Not tested: long melodies by ear (60, the theme), sound
 during disk loads.
 
+**Step 10: print.at and the commands left (2026-12-23).**
+- print.at(m, row, col, width) (AGITXT entry 5, 605 bytes now; 5 bytes
+  resident): print's box with its text from AGI row and column, lines of
+  width at most (0: 30, AGI's; never past column 39). The band of text
+  row t starts at CRTC row 2t - 1, so the first line is where display
+  would put it; a box that would reach below the play field moves up.
+  BOX_SHOW (the box from WIN_R0/R1, BOX_C0, BOX_W) and PRINT_HOLD (flag
+  15, the wait, the close) are print's own tails. SQ1: logic 33 (row 2,
+  column 3, width 36), logic 53 (row 16, column 2).
+- The other commands without a routine are right as nothing; NO_OPS in
+  logic2z80.py lists them with the reason, and the build reports "empty
+  on purpose" apart from "missing" (now 0 of 139 in the full build):
+  load/discard of logics, pictures, views and sounds (the room units and
+  word files hold them), open/close.dialogue (the PC versions' echo), the
+  menu commands and enable/disable.item (no menu: keys), init.joy,
+  set.game.id (the build checks save files), configure.screen (SQ1's
+  1, 22, 0 is the engine's layout) and the debug commands (show.mem,
+  trace.info, toggle.monitor, obj.status.v, show.pri.screen).
+Tested: print.at with a logic 0 message at logic 33's and logic 53's
+places and at row 20, column 30 (10 wide, moved up); closed by a key.
+Rooms 1, 2, UI and add.to.pic tests as before; the full build starts.
+Seen while testing: with --clock-stretching an occasional single
+screenshot shows the play field in the 2-colour mode, also with the
+sound interrupt off and without print.at; the port log shows the mode
+switch in every frame, so this looks like the CLI's screenshot timing.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
