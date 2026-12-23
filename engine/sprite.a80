@@ -80,12 +80,9 @@ D_Y1            db      0
 D_BX0           db      0
 D_BX1           db      0
 BLIT_COUNT      db      0               ; rectangles for SPRITE_BLIT
-BLIT_LIST       ds      4 * OBJ_MAX     ; copies of D_Y0, D_Y1, D_BX0, D_BX1
-DRAW_ORDER      ds      2 * OBJ_MAX     ; objects in the order they were last drawn
 BEST_OBJ        dw      0
 GROUP_ALONE     db      0               ; the group has one member
 
-OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
 
         ; IX = each object in turn (OBJ_COUNT of them); B counts. Use as:
         ;   call FOR_OBJECTS_START / ... / call FOR_OBJECTS_NEXT / jr nz, loop

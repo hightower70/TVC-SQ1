@@ -16,20 +16,15 @@
 KEY_QUEUE       equ     8               ; keys (2 bytes each), a power of 2
 INPUT_MAX       equ     36              ; characters of the line
 
-KEY_NOW         ds      10              ; rows 0-9, 1 = down
-KEY_PREV        ds      8
 KEY_HEAD        db      0               ; next to take (index * 2)
 KEY_TAIL        db      0               ; next free
-KEY_BUF         ds      2 * KEY_QUEUE
 
 INPUT_ON        db      0               ; accept.input
 INPUT_DIRTY     db      0               ; row 22 was cleared: draw it again
 INPUT_LEN       db      0
 INPUT_COL0      db      0               ; the line's first column (after the prompt)
 CURSOR_CHAR     db      "_"
-INPUT_LINE      ds      INPUT_MAX + 1
 LAST_LEN        db      0               ; the last line entered (echo.line)
-LAST_LINE       ds      INPUT_MAX + 1
 
         ;---------------------------------------------------------------------
         ; Every frame (interrupt): the matrix, and the keys that went down

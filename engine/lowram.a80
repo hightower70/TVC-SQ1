@@ -1,0 +1,80 @@
+        ;*********************************************************************
+        ; Buffers below the program, in system RAM the game does not need
+        ; (the TVC ROM book, "2. A rendszerváltozók"):
+        ;   $0100-$0AFF  the editor's screen copy, $0700-$073F (free), the
+        ;                user-defined characters: only the screen editor uses
+        ;                them, and the game switches its output off (agi.a80)
+        ;   $0EAC-$16AB  the ROM's stack area: its calls run on ours
+        ;   $1700-$19EE  BASIC's work area: BASIC does not run again (quit
+        ;                resets the machine); still unused
+        ; Not $0040-$00FF (the cards' buffers) and not $0B00-$0EAB (system
+        ; variables, the tape's and a card's file buffers).
+        ;
+        ; Included where no output is open, so nothing here is in agi.bin.
+        ; START clears LOW_A and LOW_B (the file's ds were zeros) and copies
+        ; logic 0's pair table (BPE_TABLE, at LOW_A: its image is transient).
+        ; Each file's buffers stay together, in their old order.
+        ;*********************************************************************
+
+        org     $0100
+LOW_A:
+        ds      256                     ; BPE_TABLE (256-aligned, message.a80)
+VARS            ds      256             ; (256-aligned: logic.a80)
+FLAGS           ds      32              ; (right after VARS: AGI_START clears both, saves keep both)
+
+        ; sprite.a80
+BLIT_LIST       ds      4 * OBJ_MAX     ; copies of D_Y0, D_Y1, D_BX0, D_BX1
+DRAW_ORDER      ds      2 * OBJ_MAX     ; objects in the order they were last drawn
+OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
+
+        ; message.a80
+STRINGS         ds      STRING_COUNT * STRING_LEN
+MSG_BUF         ds      MSG_BUF_SIZE    ; packed messages from the files (below U3: the ROM reads into it)
+
+        ; savegame.a80
+PIC_SCRIPT      ds      PIC_SCRIPT_SIZE ; db bytes used after this one, then the script
+LOW_A_END:
+        assert  BPE_TABLE == LOW_A
+        assert  LOW_A_END <= $0b00
+
+        org     $0eac
+LOW_B:
+        ; window.a80
+ROW_TEXTC       ds      48
+ROW_HIDEC       ds      48
+ROW_INK         ds      48
+SPLITS_A        ds      2 + 5 * MAX_SPLITS + 1
+SPLITS_B        ds      2 + 5 * MAX_SPLITS + 1
+TRANS_K         ds      MAX_SPLITS      ; transitions: first row of the new mode
+TRANS_INK       ds      MAX_SPLITS      ; its ink (0: 16 colours)
+DISP_BAND       ds      25              ; display opened the band of this AGI row
+LINES           ds      3 * PRINT_LINES ; wrapped text: dw start, db length
+STATUS_SHOWN    ds      3               ; v3, v7, flag 9 as last drawn ($ff: draw)
+STAT_BUF        ds      24
+
+        ; input.a80
+KEY_NOW         ds      10              ; rows 0-9, 1 = down
+KEY_PREV        ds      8
+KEY_BUF         ds      2 * KEY_QUEUE
+INPUT_LINE      ds      INPUT_MAX + 1
+LAST_LINE       ds      INPUT_MAX + 1
+
+        ; parser.a80
+WORD_GROUP      ds      MAX_WORDS
+WORD_POS        ds      MAX_WORDS       ; offset in PARSE_BUF
+WORD_LEN        ds      MAX_WORDS       ; 0: no word (the unknown one is kept too)
+WORD_TEXT       ds      PARSE_MAX + 1   ; %w: a word, 0-terminated
+
+        ; object.a80
+DV_TABLE        ds      3 * DV_MAX      ; db view, dw its data
+CF_TMP          ds      80              ; one row (cels are up to 160 pixels)
+
+        ; text.a80, inventory.a80
+NUM_BUFFER      ds      4
+ITEM_ROOM       ds      ITEM_COUNT
+LOW_B_END:
+
+        ; The operating system's calls (ROOM_LOAD ...): the ROM pages out U3
+        ds      64
+LOAD_STACK_TOP:
+        assert  LOAD_STACK_TOP <= $16ac

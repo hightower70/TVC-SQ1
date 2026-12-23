@@ -600,7 +600,6 @@ VA_DONE:
 DV_MAX          equ     16
 VIEW_LOW        dw      HEAP_END        ; the lowest view loaded: the loop heap ends here
 DV_COUNT        db      0
-DV_TABLE        ds      3 * DV_MAX      ; db view, dw its data
 VIEW_NAME       db      4, "V000"
 VL_NUM          db      0
 VL_LEN          dw      0
@@ -1342,7 +1341,6 @@ CF_NEXT:
 CF_ODD          db      0
 CF_NB           db      0
 CF_PAD          db      0
-CF_TMP          ds      80              ; one row (cels are up to 160 pixels)
 
         ; Empties the heap: every object loses its loop and odd-x cel and
         ; is drawn again. Keeps IX

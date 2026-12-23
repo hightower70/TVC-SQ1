@@ -26,8 +26,6 @@ SCR_DRAW        equ     1               ; picture script: draw.pic, db picture
 SCR_ADD         equ     2               ; add.to.pic, db its 7 arguments (addpic.a80)
 PIC_SCRIPT_SIZE equ     128
 
-PIC_SCRIPT      db      0               ; bytes used after this one
-                ds      PIC_SCRIPT_SIZE - 1
 SR_PTR          dw      0
 SR_END          dw      0
 

@@ -40,9 +40,7 @@ MSG_DEPTH       equ     4
 STRING_LEN      equ     40
 STRING_COUNT    equ     5                       ; SQ1 uses s0..s4
 
-STRINGS         ds      STRING_COUNT * STRING_LEN
-MSG_BUF         ds      MSG_BUF_SIZE            ; packed messages from the files (below U3:
-MSG_TOP         dw      MSG_BUF                 ; the ROM reads into it); a nested %m on top
+MSG_TOP         dw      MSG_BUF                 ; (MSG_BUF: lowram.a80) a nested %m on top
 MF_LOGIC        db      0
 ML_NAME         db      4, "M000"
 ML_SKIP         dw      0

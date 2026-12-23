@@ -7,6 +7,7 @@
         ; goes to room n instead (tests).
         ;
         ; Memory (PLAN.md, "Memory map"):
+        ;   $0100       buffers, in system RAM (engine/lowram.a80)
         ;   $19EF       static: engine, resident logics, variables (agi.bin);
         ;               below $8000, since the video RAM pages in over U2
         ;   PRI_BUF     transient: the priority data of the picture, then the
@@ -32,17 +33,8 @@ ENTRY:
         ld      sp, STACK_TOP
         jp      START
 
-        ; Up to the next page: data that needs no alignment (a fixed gap,
-        ; since everything before it is), then the aligned tables
-                ds      64              ; the operating system's calls (ROOM_LOAD):
-LOAD_STACK_TOP:                         ; below U3, which the ROM pages out
-ROW_TEXTC       ds      48              ; (window.a80)
-ROW_HIDEC       ds      48
-ROW_INK         ds      48
-        align   256
-        include "logic/msgtable.a80"    ; BPE_TABLE: 256 bytes, so VARS stays aligned
-VARS            ds      256
-FLAGS           ds      32              ; (right after VARS: AGI_START clears both)
+        ; The buffers (VARS, FLAGS, the object table ...) are below the
+        ; program, in system RAM the game does not need: engine/lowram.a80
 
         include "engine/irq.a80"
         include "engine/text.a80"
@@ -82,7 +74,17 @@ STACK_TOP       equ     $fc00           ; $FB00-$FBFF
 
         ;---------------------------------------------------------------------
 START:
-        VID_IN
+        VID_IN                                  ; (U3, with the stack, from here on)
+        ld      hl, LOW_A                       ; the buffers: 0, as the file's were
+        ld      bc, LOW_A_END - LOW_A
+        call    CLEAR_LOW
+        ld      hl, LOW_B
+        ld      bc, LOW_B_END - LOW_B
+        call    CLEAR_LOW
+        ld      hl, BPE_IMAGE                   ; logic 0's pair table to its place
+        ld      de, BPE_TABLE
+        ld      bc, 256
+        ldir
         xor     a
         out     (PORT_BORDER), a
         out     (PORT_PAL0), a
@@ -117,6 +119,16 @@ START:
         endif
         jp      AGI_START               ; room 0: logic 0's new.room loads the first unit
 
+        ; HL = start, BC = length (2 or more): zeros
+CLEAR_LOW:
+        ld      (hl), 0
+        ld      d, h
+        ld      e, l
+        inc     de
+        dec     bc
+        ldir
+        ret
+
         include "font.a80"
         ifdef   MSG_TEST
         include "msgtest.a80"
@@ -131,6 +143,12 @@ START:
         include "build/keys.a80"
 
 PROGRAM_END:
+        ; Logic 0's pair table: loaded here, copied below the program at
+        ; start (lowram.a80), then this is transient
+BPE_IMAGE:
+        disp    LOW_A
+        include "logic/msgtable.a80"
+        ent
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient
 VMSG_IMAGE:
@@ -145,6 +163,8 @@ ITEM_NAMES_IMAGE:                       ; the item names (ITEM_VNAMES), transien
         assert  PROGRAM_END <= VIDEOMEM
         assert  VMSG_IMAGE + VMSG_SIZE <= HEAP_END
         outend
+
+        include "engine/lowram.a80"     ; (no output: they take no room in agi.bin)
 
         ;---------------------------------------------------------------------
         ; The overlay (engine/overlay.a80): its own file, relocatable

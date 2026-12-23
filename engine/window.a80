@@ -32,27 +32,18 @@ F_PRINT_STAYS   equ     15              ; print: the window stays, no waiting
 V_SCORE         equ     3
 V_MAX_SCORE     equ     7
 
-        ; ROW_TEXTC, ROW_HIDEC, ROW_INK (ds 48 each): agi.a80, before the aligned tables
 BAND_COUNT      db      0               ; open bands (0: nothing to clip)
-SPLITS_A        ds      2 + 5 * MAX_SPLITS + 1
-SPLITS_B        ds      2 + 5 * MAX_SPLITS + 1
-TRANS_K         ds      MAX_SPLITS      ; transitions: first row of the new mode
-TRANS_INK       ds      MAX_SPLITS      ; its ink (0: 16 colours)
 WIN_OPEN        db      0               ; a popup is open: its rows
 WIN_R0          db      0
 WIN_R1          db      0
-DISP_BAND       ds      25              ; display opened the band of this AGI row
 TEXT_FG         db      PAL_WHITE       ; set.text.attribute: the ink of display bands
 TEXT_MODE       db      0               ; text.screen: the text band over the play field
-LINES           ds      3 * PRINT_LINES ; wrapped text: dw start, db length
 LINE_COUNT      db      0
 LINE_MAX        db      0               ; the longest line
 WRAP_W          db      PRINT_WIDTH
 BOX_C0          db      0
 BOX_W           db      0               ; bytes: text + 2 (the frame columns)
 STATUS_ON       db      0
-STATUS_SHOWN    ds      3               ; v3, v7, flag 9 as last drawn ($ff: draw)
-STAT_BUF        ds      24
 
         ;---------------------------------------------------------------------
         ; The ink of CRTC row A: 0 for the 16-colour mode. Destroys: HL

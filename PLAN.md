@@ -1487,6 +1487,25 @@ bytes; +41 bytes resident) with ASCII 0, as the PC's BIOS does; SQ1 also
 maps ALT+D (32). Tested from the NanoSD card: ALT+Z, RETURN quits to BASIC.
 Room 67's margin is now 222 bytes.
 
+**Buffers below the program (2026-12-23).** The TVC ROM book lists system
+RAM the game does not need: $0100-$0AFF (the editor's screen copy, a free
+64 bytes, the user-defined characters: only the editor uses them, and its
+output is off), $0EAC-$16AB (the ROM's stack: its calls run on ours) and
+$1700-$19EE (BASIC's work area). engine/lowram.a80 now holds the resident
+buffers there, outside agi.bin's output, so they take no room in the file:
+- $0100: BPE_TABLE (copied at start from a transient image, like logic 0's
+  messages), VARS, FLAGS, the blit lists, OBJ_TABLE, STRINGS, MSG_BUF,
+  PIC_SCRIPT (to $0AF0);
+- $0EAC: the window, key, input, parser, view and inventory tables, then
+  LOAD_STACK (to $11FF).
+START clears both (the file's ds were zeros); it runs after VID_IN, since
+the stack is in U3. $1700-$19EE and the rest of $0EAC-$16AB are still free
+(about 2 KB). The static part is 3323 bytes shorter (PROGRAM_END $6E69);
+room 67's margin went from 222 to 3599 bytes.
+Tested: rooms 1, 2, UI (save/restore give the same state), add.to.pic,
+show.obj; the full build from the NanoSD card (name, rooms 1-3, save,
+restore) with the unused low RAM filled with a pattern: still intact.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

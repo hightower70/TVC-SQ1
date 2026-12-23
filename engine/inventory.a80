@@ -6,7 +6,6 @@
 
 ITEM_CARRIED    equ     255
 
-ITEM_ROOM       ds      ITEM_COUNT
 
         ; At start (and restart): every item in its first room
 ITEMS_INIT:

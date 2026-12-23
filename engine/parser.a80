@@ -17,10 +17,6 @@ G_ROL           equ     255
 
         ; PARSE_BUF (PARSE_MAX + 1, the cleaned line): U3 (control.a80)
 WORD_COUNT      db      0
-WORD_GROUP      ds      MAX_WORDS
-WORD_POS        ds      MAX_WORDS       ; offset in PARSE_BUF
-WORD_LEN        ds      MAX_WORDS       ; 0: no word (the unknown one is kept too)
-WORD_TEXT       ds      PARSE_MAX + 1    ; %w: a word, 0-terminated
 DM_GROUP        db      0
 
         ; Characters that are spaces, and those that go
