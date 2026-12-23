@@ -359,6 +359,24 @@
         0,
         21,
         "Ctrl+A: About SQ (the menu's only item without a key)"
+      ],
+      [
+        6,
+        0,
+        23,
+        "Ctrl+F: Fast (the Speed menu: logic 0 sets v10)"
+      ],
+      [
+        14,
+        0,
+        24,
+        "Ctrl+N: Normal speed"
+      ],
+      [
+        12,
+        0,
+        25,
+        "Ctrl+L: Slow"
       ]
     ]
   },

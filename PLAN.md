@@ -1548,6 +1548,25 @@ lines and other objects still checked, at most 40 times) until it is in
 view, at an edge or blocked. Leaving room 2: x 14 -> 0 in one cycle, the
 room changes; room 1 brings it in from x 153 to 131 at once.
 
+**Game speed (2026-12-23).** Profiled 10 s of walking (harness PROF):
+44% of the CPU waited in WF_LOOP, yet normal speed made 5.3 cycles a
+second (AGI: 10) and fast 7.2 (AGI: 20). The timer added a frame per
+pass of the main loop, so a pass with a cycle that took 2 frames lost
+one. Now (cycle.a80):
+- it counts the frames gone by (FRAME_COUNT), at most 4 a pass: longer
+  is a wait (a box, a load), which AGI does not count either;
+- the time past a cycle's due counts for the next (at most one cycle
+  more at once);
+- a cycle due again with no wait since the last one is behind: it
+  leaves the sprites (DRAW_SKIP: no ENSURE_LOOPS/SPRITE_UPDATE; the
+  objects keep OF_CHANGED for the next), never two in a row. Motion,
+  collisions and the logics run every cycle; in fast mode drawing was
+  57% of the CPU.
+Walking in room 2: slow 5.0, normal 9.8, fast 14.6 cycles a second.
+SQ1's own words set the speed (fast, fastest, normal, slow); the Speed
+menu's controllers have keys now: Ctrl+F fast, Ctrl+N normal, Ctrl+L
+slow (manifest extra_keys). Fastest is fast here (v10 = 0 counts as 1).
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

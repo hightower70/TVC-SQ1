@@ -2043,12 +2043,16 @@ UO_NEXT:
         ld      a, (hl)
         and     ~((1 << AF2_ON_WATER) | (1 << AF2_ON_LAND))
         ld      (hl), a
+        ld      a, (DRAW_SKIP)          ; behind time (cycle.a80): the objects
+        or      a                       ; keep their changes for the next cycle
+        jr      nz, UO_DRAWN
         call    ENSURE_LOOPS
         call    SPRITE_UPDATE
         ld      a, (POOL_PEND)
         or      a
         call    nz, POOL_RETRY
-        ld      ix, OBJ_TABLE           ; the places drawn now (collisions)
+UO_DRAWN:
+        ld      ix, OBJ_TABLE           ; the places now (collisions)
         ld      b, OBJ_MAX
 UO_PREV:
         ld      a, (ix + O_X)

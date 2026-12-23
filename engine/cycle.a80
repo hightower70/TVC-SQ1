@@ -29,6 +29,9 @@ F_RESTORED      equ     12
 CYCLE_SP        dw      0               ; the stack while logic 0 runs
 CYCLE_COUNT     dw      0
 TIME_ACC        db      0               ; half frames since the last cycle
+LAST_FRAME      db      0               ; FRAME_COUNT when it was last counted
+CL_WAITED       db      0               ; 1: a pass without a cycle since the last one
+DRAW_SKIP       db      0               ; 1: this cycle leaves the sprites (object.a80)
 PLAYER_CONTROL  db      0               ; 1: the keys steer the ego (v6)
 KEYS_HELD       db      0
 
@@ -68,13 +71,44 @@ CL_DELAY:
         add     a, a
         add     a, b
         ld      b, a                    ; v10 * 5
+        ld      a, (FRAME_COUNT)        ; frames gone by, not passes: a pass
+        ld      hl, LAST_FRAME          ; with a cycle may take more than one
+        ld      c, (hl)
+        ld      (hl), a
+        sub     c
+        cp      4
+        jr      c, CL_FRAMES
+        ld      a, 4                    ; more: a wait (a box, a load), which AGI
+                                        ; does not count either
+CL_FRAMES:
+        add     a, a                    ; half frames
         ld      hl, TIME_ACC
-        ld      a, (hl)
-        add     a, 2
+        add     a, (hl)
         ld      (hl), a
         cp      b
-        jr      c, CYCLE_LOOP
-        ld      (hl), 0
+        jr      nc, CL_DUE
+        ld      a, 1
+        ld      (CL_WAITED), a
+        jr      CYCLE_LOOP
+CL_DUE:
+        sub     b                       ; the time past it counts for the next
+        cp      b
+        jr      c, CL_REST
+        ld      a, b                    ; (at most one cycle more at once)
+        dec     a
+CL_REST:
+        ld      (hl), a
+        ld      hl, DRAW_SKIP           ; due without a wait since the last
+        ld      a, (CL_WAITED)          ; cycle: behind, so this one does not
+        or      a                       ; draw the sprites (never two in a row)
+        ld      a, 0
+        jr      nz, CL_SKIP
+        ld      a, (hl)
+        xor     1
+CL_SKIP:
+        ld      (hl), a
+        xor     a
+        ld      (CL_WAITED), a
 
         call    SOUND_POLL
         call    INPUT_KEYS
