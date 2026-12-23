@@ -1538,6 +1538,16 @@ a logic gives ego (set.view(0, n): EGO_VIEWS), writes a V file for each,
 and counts them in the LOOP_NEED of every room whose unit lacks them, so
 SET_VIEW's VIEW_LOAD finds them. The tightest rooms' margins stayed.
 
+**The hidden strip (2026-12-23).** The screen shows 128 of AGI's 160
+columns (MAP_OFFSET), while the edges (v2) and the logics' posn tests
+stay AGI's: ego walked up to 16 px unseen before the room changed, and
+came into the next room unseen. HIDDEN_STRIP (object.a80, after ego's
+step): while the player walks ego (MT_NORMAL, player control) sideways
+and its centre is off the screen, its step is repeated (walls, control
+lines and other objects still checked, at most 40 times) until it is in
+view, at an edge or blocked. Leaving room 2: x 14 -> 0 in one cycle, the
+room changes; room 1 brings it in from x 153 to 131 at once.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

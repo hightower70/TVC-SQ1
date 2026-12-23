@@ -2141,6 +2141,9 @@ UP_GO:
         ld      a, (ix + A_STEPT)
         ld      (ix + A_STEPC), a
         call    UPDATE_POSITION
+        ld      a, (ix + A_NUM)
+        or      a
+        call    z, HIDDEN_STRIP
 UP_NEXT:
         ld      de, OBJ_SIZE
         add     ix, de
@@ -2281,6 +2284,46 @@ UP_NO_BORDER:
         ret
 UP_CHANGED:
         jp      CHANGED
+
+        ; The screen shows 128 of AGI's 160 columns (MAP_OFFSET), but the
+        ; edges (v2) and the logics' posn tests are AGI's: the player's ego
+        ; would walk up to 16 px unseen before the room changes. While its
+        ; centre is off the screen and it walks sideways, its steps are
+        ; repeated (walls and control lines still checked) until it is back
+        ; in view, at an edge, or stopped. Not for move.obj and the like.
+HIDDEN_STRIP:
+        ld      a, (PLAYER_CONTROL)
+        or      a
+        ret     z
+        ld      a, (ix + A_MOTION)
+        or      a                       ; MT_NORMAL
+        ret     nz
+        ld      b, 40
+HS_LOOP:
+        ld      a, (VARS + V_EGO_BORDER)
+        or      a
+        ret     nz                      ; at an edge: the logics take it
+        bit     AF2_DIDNTMOVE, (ix + A_FL2)
+        ret     nz                      ; blocked
+        ld      e, (ix + A_DIR)
+        ld      d, 0
+        ld      hl, DIR_DX
+        add     hl, de
+        ld      a, (hl)
+        or      a
+        ret     z                       ; not sideways
+        ld      a, (ix + O_W)           ; centre - offset: in 0..127 on screen
+        srl     a
+        add     a, (ix + O_X)
+        ld      hl, MAP_OFFSET
+        sub     (hl)
+        cp      128
+        ret     c
+        push    bc
+        call    UPDATE_POSITION
+        pop     bc
+        djnz    HS_LOOP
+        ret
 
 UP_NX           dw      0
 UP_NY           dw      0
