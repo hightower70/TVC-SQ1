@@ -12,18 +12,20 @@ var machine = new TvcMachine();
 var host = new Host();
 var exp = new NanoSDExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
 {
-    ["SlotIndex"] = "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = args.Length > 5 ? args[5] : "false"
+    ["SlotIndex"] = Environment.GetEnvironmentVariable("NSDSLOT") ?? "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = args.Length > 5 ? args[5] : "false"
 }, host);
 // CARD=game|magic: a sound card in slot 1 (port $20); SNLOG=file: its chip's writes, "frame byte" per line
 var cards = new List<YATE.Core.Emulation.Expansions.IPortableTvcExpansion>();
 var card = Environment.GetEnvironmentVariable("CARD");
-if (card == "game") cards.Add(new YATE.Expansion.GameCard.GameCardExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string> { ["SlotIndex"] = "1" }, host));
-if (card == "magic") cards.Add(new YATE.Expansion.SoundMagic.SoundMagicExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string> { ["SlotIndex"] = "1" }, host));
+if (card == "game") cards.Add(new YATE.Expansion.GameCard.GameCardExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string> { ["SlotIndex"] = Environment.GetEnvironmentVariable("CARDSLOT") ?? "1" }, host));
+if (card == "magic") cards.Add(new YATE.Expansion.SoundMagic.SoundMagicExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string> { ["SlotIndex"] = Environment.GetEnvironmentVariable("CARDSLOT") ?? "1" }, host));
 int frameNow = 0;
 var snLog = Environment.GetEnvironmentVariable("SNLOG") is { } snPath ? new StreamWriter(snPath) : null;
-if (args.Length > 5 && args[5] == "folder") { machine.Core.Cassette.Folder = folder; machine.Core.Expansions.SetInstalledExpansions(cards); } else
+if (args.Length > 5 && (args[5] == "folder" || args[5] == "bare")) { machine.Core.Cassette.Folder = folder; machine.Core.Expansions.SetInstalledExpansions(cards); } else
 machine.Core.Expansions.SetInstalledExpansions([exp, .. cards]);
-if (snLog != null) machine.Core.Ports.AddPortWriter(0x20, (a, d) => snLog.WriteLine($"{frameNow} {d:X2}"));
+if (snLog != null) machine.Core.Ports.AddPortWriter((ushort)(0x10 * (1 + int.Parse(Environment.GetEnvironmentVariable("CARDSLOT") ?? "1"))), (a, d) => snLog.WriteLine($"{frameNow} {d:X2}"));
+// PORTLOG=port: its writes, "frame PC byte" per line, to stdout as P lines
+if (Environment.GetEnvironmentVariable("PORTLOG") is { } plp) { var pl = Convert.ToUInt16(plp, 16); machine.Core.Ports.AddPortWriter(pl, (a, d) => { var r = machine.Core.Cpu.Registers; Console.WriteLine($"P {frameNow} {r.PC:X4} {d:X2} SP={r.SP:X4} " + string.Join(" ", Enumerable.Range(0, 8).Select(i => (machine.Core.Memory.Read((ushort)(r.SP + 2 * i)) | machine.Core.Memory.Read((ushort)(r.SP + 2 * i + 1)) << 8).ToString("X4")))); }); }
 machine.Core.ClockStretchingEnabled = true;
 machine.PowerOn();
 await machine.RunAsync(150);
@@ -45,6 +47,16 @@ for (int f = 0; f < frames; f += step)
 {
     await machine.RunAsync(step);
     frameNow = f + step;
+    // JUMP=frame:room:CYCLE_LOGIC0:NEW_ROOM (hex addresses): at the next logic cycle, new.room(room)
+    if (Environment.GetEnvironmentVariable("JUMP") is { } jp && int.Parse(jp.Split(':')[0]) == f + step)
+    {
+        var j = jp.Split(':');
+        var st = await machine.RunToAsync(machine.ParseAddress(j[2]), 3000);
+        var rg = machine.Core.Cpu.Registers;
+        rg.A = byte.Parse(j[1]);
+        rg.PC = Convert.ToUInt16(j[3], 16);
+        Console.WriteLine($"jump to room {j[1]}: {st.Reason}");
+    }
     if (Environment.GetEnvironmentVariable("WATCH") is { } wt && f + step >= int.Parse(Environment.GetEnvironmentVariable("WFROM") ?? "0"))
         Console.WriteLine($"W {f + step}: " + string.Join(" ", wt.Split(',').Select(a => machine.Core.Memory.Read(Convert.ToUInt16(a, 16)).ToString("X2"))));
     foreach (var e in (Environment.GetEnvironmentVariable("LATE") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
@@ -93,6 +105,13 @@ Console.WriteLine(string.Join('\n', machine.ReadTextScreen()).TrimEnd('\n'));
 if (args.Length > 3) File.WriteAllBytes(args[3], Screenshot.Take(machine.Core).ToPng());
 if (args.Length > 4) File.WriteAllBytes(args[4], machine.Session.SaveState());
 snLog?.Dispose();
+// DIS=addr:count,...: disassembly with the paging at the end
+foreach (var d in (Environment.GetEnvironmentVariable("DIS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+{
+    var dp = d.Split(':');
+    var dis = new YATE.Core.Emulation.Debugging.TvcDisassembler(machine.Core.Memory, new YATE.Core.Emulation.Debugging.SymbolTable());
+    foreach (var l in dis.Disassemble(Convert.ToUInt16(dp[0], 16), dp.Length > 1 ? int.Parse(dp[1]) : 20)) Console.WriteLine("D " + l);
+}
 
 if (Environment.GetEnvironmentVariable("PROFOUT") is { } po)
 {
