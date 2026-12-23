@@ -19,6 +19,7 @@ TXT_START:
         jp      TX_PAUSE                ; TXT_PAUSE
         jp      TX_VERSION              ; TXT_VERSION
         jp      TX_QUIT                 ; TXT_QUIT
+        jp      TX_PRINT_AT             ; TXT_PRINT_AT
 
 ED_BUF          equ     TEXT_BUF + 256  ; the line being typed (TEXT_BUF: the prompt)
 GET_NUM_DIGITS  equ     3
@@ -239,6 +240,72 @@ TQ_RESET:
         out     (PORT_PAGE), a
         rst     0
 TQ_RESET_END:
+
+        ;---------------------------------------------------------------------
+        ; print.at(m, row, col, width): print's box with the text from AGI
+        ; row and column, lines of width at most (0: 30, as AGI; never past
+        ; column 39). The band of text row t starts at CRTC row 2t - 1 (the
+        ; box's first text line is then that of display), moved up if the
+        ; box would reach below the play field.
+PA_DEFAULT_W    equ     30
+TX_PRINT_AT:
+        call    WIN_CLOSE
+        ld      a, (ADD_ARGS)
+        call    MSG_TEXT
+        ret     c
+        ld      a, (ADD_ARGS + 2)       ; width: up to column 39
+        ld      c, a
+        ld      a, 40
+        sub     c
+        jr      nc, PAT_ROOM
+        xor     a
+PAT_ROOM:
+        ld      b, a
+        ld      a, (ADD_ARGS + 3)
+        or      a
+        jr      nz, PAT_WIDTH
+        ld      a, PA_DEFAULT_W
+PAT_WIDTH:
+        cp      b
+        jr      c, PAT_SET
+        ld      a, b
+PAT_SET:
+        or      a
+        ret     z
+        ld      (WRAP_W), a
+        call    WRAP_TEXT
+        ld      a, (LINE_COUNT)
+        or      a
+        ret     z
+        ld      a, (LINE_MAX)
+        add     a, 2
+        ld      (BOX_W), a
+        ld      a, (ADD_ARGS + 2)
+        add     a, TEXT_COL0 - 1
+        ld      (BOX_C0), a
+        ld      a, (LINE_COUNT)         ; rows: 2 a line + padding + guards
+        add     a, a
+        add     a, 4
+        ld      e, a
+        ld      a, ROW_PLAY1 + 2        ; the lowest first row
+        sub     e
+        ld      d, a
+        ld      a, (ADD_ARGS + 1)
+        add     a, a
+        dec     a
+        cp      ROW_PLAY0 - 1
+        jr      nc, PAT_TOP
+        ld      a, ROW_PLAY0 - 1
+PAT_TOP:
+        cp      d
+        jr      c, PAT_ROWS
+        ld      a, d
+PAT_ROWS:
+        ld      (WIN_R0), a
+        add     a, e
+        ld      (WIN_R1), a
+        call    BOX_SHOW
+        jp      PRINT_HOLD
 
 PAUSE_TEXT      db      "      Game paused.", 10, "Press any key to continue.", 0
 VERSION_TEXT    db      "Adventure Game Interpreter", 10, "     for the TVC (AGI 2.089)", 0

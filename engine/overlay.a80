@@ -40,6 +40,7 @@ TXT_GET_NUM     equ     1
 TXT_PAUSE       equ     2
 TXT_VERSION     equ     3
 TXT_QUIT        equ     4
+TXT_PRINT_AT    equ     5
 TXT_NAME        db      6, "AGITXT"
 
 A_GET_STRING:
@@ -53,6 +54,9 @@ A_PAUSE:
         jr      TXT_RUN
 A_VERSION:
         ld      bc, 0 << 8 | TXT_VERSION
+        jr      TXT_RUN
+A_PRINT_AT:
+        ld      bc, 4 << 8 | TXT_PRINT_AT
         jr      TXT_RUN
 A_QUIT:
         ld      bc, 1 << 8 | TXT_QUIT

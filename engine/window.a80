@@ -518,6 +518,7 @@ PRINT_MSG:
         ret     c
         call    BOX_OPEN
         ret     z
+PRINT_HOLD:                             ; (the box is open: print.at too, engine/txt.a80)
         ld      a, F_PRINT_STAYS
         call    FLAG_TEST
         ret     nz
@@ -551,6 +552,7 @@ BOX_OPEN:
         ld      (WIN_R0), a
         add     a, b
         ld      (WIN_R1), a
+BOX_SHOW:                               ; the box at WIN_R0 .. WIN_R1, BOX_C0, BOX_W. NZ
         ld      a, (WIN_R0)
         ld      b, a
         ld      a, (WIN_R1)
