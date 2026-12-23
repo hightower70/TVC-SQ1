@@ -1573,9 +1573,13 @@ cycle blits the last one's sprites at once and runs. Walking in room 2:
 slow 5.0, normal 10.0, fast 20.0 cycles a second; no memory used.
 (Test note: gcheck.sh stops after the last "call FRAME_WORK" of the
 listing now; the first one's next address is CYCLE_LOOP, which a cycle
-also jumps to before its sprites are blitted. svrs.sh's F5 now falls
-into the scientist's message: the game runs faster than its frame counts
-expect; save/restore was checked from the card instead.)
+also jumps to before its sprites are blitted. At the real speed the
+scientist's messages came over the tests' fixed frame counts: quiet.sh
+runs a state on, closing popups, until none has been up for two checks;
+svrs.sh and showtest.sh make c1x quiet that way, so save/restore,
+inventory, selection, no-file/restart and show.obj start from a calm
+moment. All pass; showtest's two runs differ only in the 2-row light at
+the top, one cycle apart: the show.obj box holds the game.)
 
 ## Sources
 
