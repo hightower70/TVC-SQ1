@@ -1594,6 +1594,31 @@ of it in the card's routines. Messages (M) and views from files (V)
 stay their own files: the ROM reads sequentially, so inside a bigger
 file every message would read past the unit first.
 
+**SN76489 sound cards (2026-12-23).** With a Game Card or SoundMagic the
+sounds play in all four voices, from PSG streams (tools/agi2psg.py, the
+format of PSGTools: github.com/hightower70/PSGTools). AGI's note bytes
+are SN76489 writes already: they are grouped into 50 Hz frames, with
+the repeated-block compression of PSGTools (all 50 sounds: 6.7 KB; the
+largest 1.6 KB). A tone's data byte gets bit 6 set (PSG: %01xx xxxx; the
+chip ignores it). Each room with sounds has a file S<nnn>: dw length,
+dw the room's views from files (their bytes), the count, (number,
+offset) per sound, the streams.
+engine/psg.a80, after PSGTools' player: the card found at start from
+its name in the cards' buffers ($0040 + $30 * (slot - 1)), the port =
+slot * 16; the Game Card's clock enabled ($x0F = 15). Copied at start to
+LOW_D ($1253-$1441, the ROM's stack area above LOAD_STACK_TOP), as the
+font is: no heap. PSG_ROOM (new.room, restore) loads S<nnn> right under
+VIEW_LOW only if the room's views from files all still fit below it
+(rooms 24 and 53: they do not, their sounds stay on the TVC's generator);
+a room without sounds (ROOM_SOUNDS, from the words' first word) opens
+nothing. sound() plays a stream if the room's block has it, else the
+one-voice TVC sound as before; the interrupt (PSG_TICK) writes a
+frame's bytes, waiting while a ROM call runs. The Game Card's clock
+(3.125 MHz) gets each tone's divider * 7/8, rounded, worked out from
+the latch and data byte pair. Checked in YATE: SoundMagic gets the
+intro in three voices; with the player in Game Card mode every one of
+326 tone writes was 7/8 of SoundMagic's; no card: all tests as before.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

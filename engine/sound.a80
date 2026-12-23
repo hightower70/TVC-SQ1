@@ -1,5 +1,6 @@
         ;*********************************************************************
-        ; Sound: one voice on the TVC's tone generator (tools/snd2tvc.py).
+        ; Sound: one voice on the TVC's tone generator (tools/snd2tvc.py),
+        ; or all four on an SN76489 card when there is one (psg.a80).
         ;
         ; The room's sounds come with its word file into the free video RAM
         ; (SND_VBASE: dw offset of the sound block, 0: none). The frame
@@ -44,6 +45,8 @@ A_SOUND:
         ld      a, F_SOUND_ON
         call    FLAG_TEST
         jr      z, SND_NONE
+        call    PSG_FIND                ; on a sound card if it has it (psg.a80)
+        jp      c, PSG_PLAY
         VID_IN
         call    SND_FIND
         VID_OUT
@@ -115,11 +118,19 @@ SF_NONE:
 A_STOP_SOUND:
 SOUND_STOP:
         di
+        ld      hl, (PSG_PTR)           ; on the card?
+        ld      a, h
+        or      l
+        jr      z, SS_TVC
+        call    PSG_STOP
+        jr      SS_FLAG
+SS_TVC:
         ld      hl, (SND_PTR)
         ld      a, h
         or      l
         jr      z, SS_NONE
         call    SND_SILENT
+SS_FLAG:
         ei
         ld      a, (SND_FLAG)
         jp      FLAG_SET
@@ -156,6 +167,7 @@ SP_ON:
         ;---------------------------------------------------------------------
         ; Every frame, in the interrupt. Destroys: A, BC, DE, HL
 SOUND_TICK:
+        call    PSG_TICK                ; a sound card's (psg.a80)
         ld      hl, (SND_PTR)
         ld      a, h
         or      a

@@ -4,7 +4,8 @@
         ;   $0100-$0AFF  the editor's screen copy, $0700-$073F (free), the
         ;                user-defined characters: only the screen editor uses
         ;                them, and the game switches its output off (agi.a80)
-        ;   $0F00-$16AB  the ROM's stack area: its calls run on ours. Not from
+        ;   $0F00-$16AB  the ROM's stack area: its calls run on ours (LOW_B,
+        ;                then the card player: LOW_D). Not from
         ;                $0EAC as the book says: BASIC 2.2 keeps $0EB8-$0EC3
         ;                through a reset (garbage there: "7197 PRINT" after quit)
         ;   $1700-$19EE  BASIC's work area: BASIC does not run again (quit
@@ -80,6 +81,9 @@ LOW_B_END:
         ds      64
 LOAD_STACK_TOP:
         assert  LOAD_STACK_TOP <= $16ac
+
+LOW_D           equ     LOAD_STACK_TOP  ; an SN76489 card's player (psg.a80, copied at start: agi.a80)
+        assert  PSG_CODE_END <= $16ac
 
 LOW_C           equ     $1700           ; the font (FONT_DATA, copied at start: agi.a80)
         assert  FONT_DATA == LOW_C

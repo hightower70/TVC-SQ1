@@ -43,6 +43,8 @@ RESTORE_ROOM:
         ld      (VIEW_LOW), hl
         xor     a
         ld      (DV_COUNT), a
+        call    PSG_ROOM                ; a sound card's streams (below the views)
+        xor     a
         ld      (PIC_LOADED), a
         ld      (BLIT_COUNT), a
         ld      (POOL_PEND), a

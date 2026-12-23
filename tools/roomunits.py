@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agiread  # noqa: E402
+import agi2psg as PSG  # noqa: E402
 import logic2z80 as L  # noqa: E402
 import pic2tvc as P  # noqa: E402
 import view2tvc as V  # noqa: E402
@@ -312,6 +313,13 @@ def main():
             rsounds |= sounds.get(n, set())
         sblock = SND.sound_block(game, rsounds, 2 + len(wdata)) if rsounds else b''
         wdata = (2 + len(wdata) if sblock else 0).to_bytes(2, 'little') + bytes(wdata) + sblock
+        psg_block = PSG.room_block(game, rsounds) if rsounds else b''      # an SN76489 card's (psg.a80)
+        spath = os.path.join(ROOT, 'S%03d.CAS' % r)
+        disk_total = sum(files_done[v][0] for v in disk)                    # (psg.a80 leaves them room)
+        if psg_block:
+            write_cas(spath, len(psg_block).to_bytes(2, 'little') + disk_total.to_bytes(2, 'little') + psg_block)
+        elif os.path.exists(spath):
+            os.remove(spath)
         lines += ['PIC_DATA:                       ; the loop heap may start here once the pictures are drawn']
         lines += pic_lines
         with open(os.path.join(out_dir, 'w%03d.bin' % r), 'wb') as f:      # words, sounds: in the R file, before the unit

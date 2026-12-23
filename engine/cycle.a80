@@ -188,6 +188,7 @@ NR_LOADED:
         ld      (PLAYER_CONTROL), a
         call    WIN_PLAY_CLEAR          ; the popup and the play field's text
         call    OBJECTS_NEW_ROOM        ; objects, horizon, block, ego by v2, v16
+        call    PSG_ROOM                ; a sound card's streams (below the views)
         xor     a
         ld      (VARS + V_OBJ_BORDER), a
         ld      (VARS + V_OBJ_BORDER_NR), a

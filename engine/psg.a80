@@ -1,0 +1,369 @@
+        ;*********************************************************************
+        ; Sound on an SN76489 card: the Game Card (3.125 MHz) or SoundMagic
+        ; (3.579545 MHz). After Laszlo Arvai's PSGTools player
+        ; (github.com/hightower70/PSGTools, PSGTVC/psgplayer.a80): its card
+        ; detection, its stream format (tools/agi2psg.py) and its 7/8 pitch
+        ; correction for the Game Card's clock; cut down for AGI's sounds:
+        ; no loop, the end sets the sound's flag (SND_DONE, sound.a80).
+        ;
+        ; Copied below the program at start (LOW_D, agi.a80): with no card
+        ; it is never called but by PSG_TICK and PSG_ROOM, which return.
+        ;
+        ; The room's streams (file S<nnn>, only for a room with sounds) are
+        ; loaded at new.room below VIEW_LOW, as a view from a file is
+        ; (object.a80); roomunits.py asserts that they fit with the views.
+        ; A sound not there (no card, no room left) plays on the TVC's own
+        ; generator (sound.a80).
+        ;*********************************************************************
+
+PSG_GAME        equ     1               ; PSG_TYPE: the Game Card
+PSG_MAGIC       equ     2               ; SoundMagic
+
+PSG_TYPE        db      0               ; 0: no card
+PSG_PORT        db      0               ; the chip's port: the card's slot * 16
+PSG_BLOCK       dw      0               ; the room's streams (agi2psg.py), 0: none
+PSG_PTR         dw      0               ; the next byte; 0: nothing playing
+PSG_BASE        dw      0               ; the stream: its blocks' offsets are from here
+PSG_SKIP        db      0               ; frames still to wait
+PSG_SUBLEN      db      0               ; bytes left of a repeated block (0: none)
+PSG_SUBRET      dw      0               ; where the block returns to
+PSG_LATCH       db      0               ; the Game Card: a tone's latch, waiting for its data byte
+
+DET_GAME        db      6, "JOY+SN"     ; the cards' names in their buffers
+DET_MAGIC       db      5, "SndMx"
+S_NAME          db      4, "S000"
+PR_LEN          dw      0               ; the file's block length,
+PR_VIEWS        dw      0               ; its room's views from files (their bytes)
+
+        ;---------------------------------------------------------------------
+        ; Start: which card (PSG_TYPE, PSG_PORT), its chip quiet. A card's
+        ; name, length first, is at $0040 + $30 * (slot - 1). Destroys: all
+PSG_DETECT:
+        ld      de, DET_GAME
+        call    PD_FIND
+        ld      a, PSG_GAME
+        jr      c, PD_FOUND
+        ld      de, DET_MAGIC
+        call    PD_FIND
+        ret     nc
+        ld      a, PSG_MAGIC
+PD_FOUND:
+        ld      (PSG_TYPE), a
+        ld      a, c
+        ld      (PSG_PORT), a
+        ld      a, (PSG_TYPE)
+        cp      PSG_GAME
+        jr      nz, PSG_MUTE
+        ld      a, c                    ; the Game Card: its chip's clock on
+        add     a, $0f
+        ld      c, a
+        ld      a, 8 + 7
+        out     (c), a
+        ; (on into PSG_MUTE)
+
+        ; The four voices off. Destroys: A, BC
+PSG_MUTE:
+        ld      a, (PSG_PORT)
+        ld      c, a
+        ld      a, $9f                  ; $9f $bf $df $ff: attenuation 15
+        ld      b, 4
+PM_LOOP:
+        out     (c), a
+        add     a, $20
+        nop                             ; (32 T between the chip's writes)
+        nop
+        nop
+        djnz    PM_LOOP
+        ret
+
+        ; DE = the name -> carry, C = the port, if a card has it. Destroys:
+        ; A, B, HL
+PD_FIND:
+        ld      hl, $0040
+        ld      c, $10
+PD_SLOT:
+        push    de
+        push    hl
+        ld      a, (de)
+        inc     a
+        ld      b, a                    ; the length byte too
+PD_CMP:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, PD_NEXT
+        inc     de
+        inc     hl
+        djnz    PD_CMP
+        pop     hl
+        pop     de
+        scf
+        ret
+PD_NEXT:
+        pop     hl
+        pop     de
+        ld      a, l
+        add     a, $30
+        ld      l, a
+        ld      a, c
+        add     a, $10
+        ld      c, a
+        cp      $50
+        jr      nz, PD_SLOT
+        or      a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; new.room and restore, after VIEW_LOW is reset: the room's streams
+        ; (file S<nnn>) below it, if there is a card, the room has sounds
+        ; and all its views from files would still fit below them.
+        ; Destroys: A, BC, DE, HL
+PSG_ROOM:
+        ld      hl, 0
+        ld      (PSG_BLOCK), hl
+        ld      a, (PSG_TYPE)
+        or      a
+        ret     z
+        ld      a, (ROOM_SOUNDS)
+        or      a
+        ret     z
+        ld      hl, (ROOM_HDR)
+        ld      a, h
+        or      l
+        ret     z
+        ld      a, (ROOM_NOW)
+        ld      hl, S_NAME + 2
+        call    NAME_DIGITS
+        ld      (LD_SP), sp
+        ld      sp, LOAD_STACK_TOP
+        ld      de, S_NAME
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        jr      nz, PR_BACK
+        ld      de, PR_LEN              ; dw length, dw the views from files
+        ld      bc, 4
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, PR_CLOSE
+        ld      hl, (PR_LEN)            ; room for both? (object.a80's test)
+        ld      de, (PR_VIEWS)
+        add     hl, de
+        jr      c, PR_CLOSE
+        ld      (VL_LEN), hl
+        call    VL_ROOM
+        jr      nc, PR_CLOSE
+        ld      hl, (VIEW_LOW)          ; yes: the block at the top
+        ld      de, (PR_LEN)
+        or      a
+        sbc     hl, de
+        ld      (VL_AT), hl
+        ld      de, (HEAP_PTR)          ; loops up there: the heap is emptied
+        or      a
+        sbc     hl, de
+        call    c, HEAP_FLUSH
+        ld      de, (VL_AT)
+        ld      bc, (PR_LEN)
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, PR_CLOSE
+        ld      hl, (VL_AT)
+        ld      (PSG_BLOCK), hl
+        ld      (VIEW_LOW), hl
+PR_CLOSE:
+        rst     $30
+        db      OS_CAS_CLOSE
+PR_BACK:
+        ld      sp, (LD_SP)
+        ret
+
+        ;---------------------------------------------------------------------
+        ; C = sound -> carry, HL = its stream, if the room's streams have
+        ; it. Destroys: A, B, DE
+PSG_FIND:
+        ld      hl, (PSG_BLOCK)
+        ld      a, h
+        or      l
+        ret     z
+        ld      d, h
+        ld      e, l
+        ld      b, (hl)                 ; count
+        inc     b
+PF_NEXT:
+        dec     b
+        ret     z                       ; (no carry)
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        cp      c
+        jr      z, PF_FOUND
+        inc     hl
+        jr      PF_NEXT
+PF_FOUND:
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        add     hl, de
+        scf
+        ret
+
+        ; HL = a stream: from its start. Destroys: A
+PSG_PLAY:
+        di
+        ld      (PSG_BASE), hl
+        ld      (PSG_PTR), hl
+        xor     a
+        ld      (PSG_SKIP), a
+        ld      (PSG_SUBLEN), a
+        ld      (PSG_LATCH), a
+        ei
+        ret
+
+        ; Nothing playing, the chip quiet (interrupts off or in the
+        ; interrupt). Destroys: A, HL
+PSG_STOP:
+        ld      hl, 0
+        ld      (PSG_PTR), hl
+        push    bc
+        call    PSG_MUTE
+        pop     bc
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Every frame, in the interrupt (SOUND_TICK): the frame's bytes to
+        ; the chip. Off the game's stack (a ROM call: its paging is its
+        ; own) the frame waits. Destroys: A, BC, DE, HL
+PSG_TICK:
+        ld      hl, (PSG_PTR)
+        ld      a, h
+        or      a
+        ret     z
+        ld      a, (PSG_SKIP)
+        or      a
+        jr      z, PT_GO
+        dec     a
+        ld      (PSG_SKIP), a
+        ret
+PT_GO:
+        ld      hl, 0
+        add     hl, sp
+        ld      a, h
+        cp      $c0                     ; (the game's stack: U3)
+        ret     c
+        ld      a, P_U0_U1_U2_U3        ; (the streams are in the heap)
+        out     (PORT_PAGE), a
+        ld      hl, (PSG_PTR)
+        ld      a, (PSG_PORT)
+        ld      c, a
+PT_BYTE:
+        ld      b, (hl)
+        inc     hl
+        ld      a, (PSG_SUBLEN)         ; the block's last byte: back after it
+        or      a
+        jr      z, PT_CMD
+        dec     a
+        ld      (PSG_SUBLEN), a
+        jr      nz, PT_CMD
+        ld      hl, (PSG_SUBRET)
+PT_CMD:
+        ld      a, b
+        cp      $40
+        jr      c, PT_CTRL
+        ld      a, (PSG_TYPE)
+        cp      PSG_GAME
+        jr      z, PT_GAME
+PT_OUT:
+        out     (c), b
+        jr      PT_BYTE
+
+        ; The Game Card: a tone's divider * 7/8 (3.125 / 3.579545 MHz)
+PT_GAME:
+        bit     7, b
+        jr      z, PT_DATA
+        ld      a, b
+        cp      $e0
+        jr      nc, PT_OUT              ; noise
+        bit     4, a
+        jr      nz, PT_OUT              ; a volume
+        ld      (PSG_LATCH), a          ; a tone: with its data byte
+        jr      PT_BYTE
+PT_DATA:
+        ld      a, (PSG_LATCH)
+        or      a
+        jr      z, PT_OUT
+        push    hl
+        ld      e, a
+        ld      a, b                    ; HL = the divider (10 bits)
+        and     $3f
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        ld      a, e
+        and     $0f
+        or      l
+        ld      l, a
+        ld      d, h
+        ld      e, l
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        or      a
+        sbc     hl, de                  ; * 7
+        ld      de, 4                   ; (rounded)
+        add     hl, de
+        ld      a, l                    ; / 8: its low 4 bits to the latch
+        rrca
+        rrca
+        rrca
+        and     $0f
+        ld      e, a
+        ld      a, l                    ; and its high 6 bits: the data byte
+        rla
+        ld      a, h
+        rla
+        and     $3f
+        ld      b, a
+        ld      a, (PSG_LATCH)
+        and     $f0
+        or      e
+        out     (c), a
+        xor     a
+        ld      (PSG_LATCH), a
+        pop     hl
+        out     (c), b
+        jr      PT_BYTE
+
+PT_CTRL:
+        cp      $38
+        jr      nc, PT_FRAME
+        cp      $08
+        jr      c, PT_END               ; (0: the end; agi2psg.py writes no other)
+        sub     $08 - 4                 ; a repeated block: its length,
+        ld      (PSG_SUBLEN), a
+        ld      e, (hl)                 ; its offset
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      (PSG_SUBRET), hl
+        ld      hl, (PSG_BASE)
+        add     hl, de
+        jp      PT_BYTE
+PT_FRAME:
+        and     7                       ; the frame is done: n frames more
+        ld      (PSG_SKIP), a
+        ld      (PSG_PTR), hl
+        jr      PT_BACK
+PT_END:
+        call    PSG_STOP
+        ld      a, 1
+        ld      (SND_DONE), a
+PT_BACK:
+        ld      a, (P_SAVE)
+        out     (PORT_PAGE), a
+        ret
+PSG_CODE_END:

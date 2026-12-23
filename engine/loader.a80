@@ -51,6 +51,7 @@ ROOM_NOW        db      $ff             ; its room number
 LOAD_ERROR      db      0               ; last error of the operating system (tests)
 LD_SP           dw      0
 LD_ADDR         dw      0
+ROOM_SOUNDS     db      0               ; non-zero: the room has sounds
 LOAD_NAME       db      4, "R000"
 
         ; A = room: its unit into memory (nothing to do if it is there).
@@ -166,6 +167,10 @@ ROOM_WORDS:
         or      a
         ret     nz
 RW_COPY:
+        ld      hl, (PRI_BUF)           ; (dw its sounds' offset, 0: none)
+        ld      a, h
+        or      l
+        ld      (ROOM_SOUNDS), a        ; (psg.a80: a card's streams to load)
         ld      hl, PRI_BUF
         ld      de, SND_VBASE
         ld      bc, WORDS_MAX

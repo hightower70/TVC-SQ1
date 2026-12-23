@@ -89,6 +89,11 @@ START:
         ld      de, FONT_DATA
         ld      bc, FONT_END - FONT_DATA
         ldir
+        ld      hl, PSG_IMAGE                   ; an SN76489 card's player
+        ld      de, LOW_D
+        ld      bc, PSG_CODE_END - LOW_D
+        ldir
+        call    PSG_DETECT
         xor     a
         out     (PORT_BORDER), a
         out     (PORT_PAL0), a
@@ -156,6 +161,10 @@ FONT_IMAGE:                             ; the font too (LOW_C)
         disp    LOW_C
         define  FONT_SHORT              ; up to '|' (SQ1 has no { } ~: they print as ?)
         include "font.a80"
+        ent
+PSG_IMAGE:                              ; an SN76489 card's player too (LOW_D)
+        disp    LOW_D
+        include "engine/psg.a80"
         ent
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient
