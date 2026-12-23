@@ -1,0 +1,9 @@
+# outputs of the scripts (states, screenshots, dumps, command files)
+*.tvcstate
+*.png
+*.bin
+*.txt
+*.out
+*.json
+nsd/bin/
+nsd/obj/
