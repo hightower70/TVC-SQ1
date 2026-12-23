@@ -28,12 +28,19 @@ LAST_LEN        db      0               ; the last line entered (echo.line)
 
         ;---------------------------------------------------------------------
         ; Every frame (interrupt): the matrix, and the keys that went down
-        ; since the last frame -> queue. Destroys: A, BC, DE, HL
+        ; since the last frame -> queue. Port 3's upper bits stay as the ROM
+        ; has them: the interrupt may come during a card's file call (a
+        ; NanoSD card in slot 1 runs its code at page 3 of its own slot).
+        ; Destroys: A, BC, DE, HL
 KEY_SCAN:
+        ld      a, (OS_PORT3)
+        and     $f0
+        ld      b, a
         ld      hl, KEY_NOW
         ld      c, 0
 KS_READ:
         ld      a, c
+        or      b
         out     (PORT_KBD_ROW), a
         in      a, (PORT_KBD_READ)
         cpl
@@ -43,6 +50,8 @@ KS_READ:
         ld      a, c
         cp      10
         jr      c, KS_READ
+        ld      a, (OS_PORT3)
+        out     (PORT_KBD_ROW), a
         ld      hl, KEY_NOW
         ld      de, KEY_PREV
         ld      c, 0                    ; key index: row * 8 + bit

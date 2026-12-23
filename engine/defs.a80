@@ -14,7 +14,8 @@ VIDEOMEM        equ     $8000           ; video RAM when paged into LAP2
 ; Ports
 PORT_BORDER     equ     $00
 PORT_PAGE       equ     $02
-PORT_KBD_ROW    equ     $03
+PORT_KBD_ROW    equ     $03             ; bits 0-3 keyboard row, bits 6-7 the card slot at page 3 (EXT)
+OS_PORT3        equ     $0b11           ; the ROM's copy of port 3 (a card's ROM selects its slot from it)
 PORT_MODE       equ     $06             ; bits 0-1 video mode, bits 2-5 volume
 PORT_IRQ_ACK    equ     $07
 PORT_KBD_READ   equ     $58
