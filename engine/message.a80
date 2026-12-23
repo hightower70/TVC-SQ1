@@ -27,10 +27,10 @@
 
 VMSG_ADDR       equ     VIDEOMEM + $3000        ; lines 192-255 of the video RAM
 WORDS_VOFF      equ     $200                    ; (logic 0's table below it)
-WORDS_VADDR     equ     VMSG_ADDR + WORDS_VOFF
-WORDS_MAX       equ     $980                    ; a room's word list (roomunits.py asserts)
+SND_VBASE       equ     VMSG_ADDR + WORDS_VOFF  ; the room's word file: dw its sounds' offset,
+WORDS_VADDR     equ     SND_VBASE + 2           ; the word list, the sounds (snd2tvc.py)
 ITEM_VNAMES     equ     VMSG_END - ITEM_NAMES_SIZE  ; the item names (inventory.a80)
-        assert  WORDS_VADDR + WORDS_MAX <= ITEM_VNAMES
+WORDS_MAX       equ     ITEM_VNAMES - SND_VBASE ; the word file (roomunits.py asserts)
 VMSG_END        equ     VMSG_ADDR + $1000
 MSG_BUF_SIZE    equ     272                     ; the largest packed message (263) + room
 TEXT_BUF        equ     $fc00                   ; U3: the message as text (0-terminated)
@@ -413,13 +413,16 @@ GET_BYTE:
         ld      a, (hl)
         inc     hl
         ret
-GB_VRAM:
+GB_VRAM:                                ; (P_SAVE too: the sound interrupt pages)
         push    bc
-        ld      bc, P_U0_U1_VID_U3 << 8 | PORT_PAGE
-        out     (c), b
-        ld      a, (hl)
-        ld      b, P_U0_U1_U2_U3
-        out     (c), b
+        ld      a, P_U0_U1_VID_U3
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ld      b, (hl)
+        ld      a, P_U0_U1_U2_U3
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ld      a, b
         pop     bc
         inc     hl
         ret

@@ -1398,6 +1398,45 @@ show.obj tests as before; the full build starts. Not tested: the other
 text screens (escape pod, endings: full build only), set.text.attribute
 colours on the text screen.
 
+**Step 9: sound (2026-12-23).**
+- One voice on the TVC's tone generator: 3125000 / 16 / (4096 - pitch)
+  Hz, pitch in ports $04/$05 (bit 4 of $05: the tone out), volume in
+  port $06 bits 2-5, which the split interrupt writes with every mode
+  change (VOLUME_BITS). As AGI's PC-speaker driver: voice 0; a sound
+  whose voice 0 is silent plays its first audible tone voice; a sound
+  with noise only plays the noise voice as a pitch changed at random
+  every frame (high byte by the noise rate).
+- `tools/snd2tvc.py`: per sound a table of (pitch, volume) pairs and
+  notes of 1 byte (rest) or 2 (note: frames, table entry), durations
+  from 1/60 s ticks to 50 Hz frames with the fractions carried; AGI's 2
+  dB attenuation steps to the linear volume.
+- Where: the sounds a room's logics play (sound(n, f), constants) go
+  into the room's word file W<nnn> after the words, which the loader
+  copies to the free video RAM anyway: dw offset of the sound block, the
+  words (WORDS_VADDR is now 2 bytes on), the block (count, number /
+  offset pairs, the sounds). WORDS_MAX became the whole space up to the
+  item names (3280); the largest file is 2737 (room 70). No heap cost.
+- `engine/sound.a80` (resident, about 310 bytes; 342 with the hooks):
+  sound finds the sound in the block and starts it (stopping the one
+  before, whose flag is set); the frame interrupt plays it (SOUND_TICK,
+  reading the video RAM with P_SAVE restored after). Off the game's
+  stack (SP below $C000: a ROM call with its own paging) a note waits.
+  The end flag is set by the cycle (SOUND_POLL): flag bytes are changed
+  by read-modify-write. stop.sound, a new word file (new room, restore)
+  and restart stop it; flag 9 off stops it, and sound then sets the flag
+  at once. GB_VRAM (message reading from the video RAM) now keeps
+  P_SAVE right, as the interrupt pages too.
+- Margins (full build): room 67 276, 70 637, 57 853, 24 1125.
+Tested: sound 3 in room 1 (the recorded frequencies follow AGI's sweep
+466 -> 333 Hz with the volume falling, 0.5 s, then the flag);
+stop.sound in the middle (silence, flag); flag 9 off (no sound, flag at
+once); a room load in the middle (stops, flag, words still found); the
+noise sound 21 in room 31 (full build). Rooms 1, 2, the UI, show.obj
+and add.to.pic tests as before. Cutscenes that wait for a sound's flag
+now take the sound's time (room 1's scientist comes a little later after
+a show.obj). Not tested: long melodies by ear (60, the theme), sound
+during disk loads.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

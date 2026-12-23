@@ -70,6 +70,7 @@ PIC_NEED        equ     PIC.PIC_FREE + PIC.PS_PIECE_SIZE - PIC.PIC_START   ; AGI
         include "engine/inventory.a80"
         include "engine/savegame.a80"
         include "engine/overlay.a80"
+        include "engine/sound.a80"
 
 ; U3 (RAM at $C000 all the time)
 COMPOSE         equ     $c000           ; 168 lines * 64

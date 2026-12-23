@@ -39,6 +39,7 @@ AGI_START:
 
         ; Variables, flags and objects as at the start
 AGI_RESET:
+        call    SOUND_STOP
         ld      hl, VARS
         ld      de, VARS + 1
         ld      bc, 256 + 31
@@ -75,6 +76,7 @@ CL_DELAY:
         jr      c, CYCLE_LOOP
         ld      (hl), 0
 
+        call    SOUND_POLL
         call    INPUT_KEYS
         call    READ_INPUT
         ld      a, (PLAYER_CONTROL)     ; ego direction <-> v6

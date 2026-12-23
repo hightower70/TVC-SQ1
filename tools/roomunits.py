@@ -27,6 +27,7 @@ import agiread  # noqa: E402
 import logic2z80 as L  # noqa: E402
 import pic2tvc as P  # noqa: E402
 import view2tvc as V  # noqa: E402
+import snd2tvc as SND  # noqa: E402
 import words as W  # noqa: E402
 import zx7  # noqa: E402
 
@@ -96,10 +97,14 @@ def show_obj_files(game, tables):
     return count
 
 
+sounds = {}     # per logic: the sounds it plays (logic_adds fills it)
+
+
 def logic_adds(game):
     """Per logic: its add.to.pic calls (argument tuples), whether it has an add.to.pic.v."""
     adds = {}
     for n in game.ids('LOGIC'):
+        snds = set()
         d = game.raw('LOGIC', n)
         ln = d[0] | d[1] << 8
         c = L.Compiler(n, d[2:2 + ln], L.messages_of(d, 2 + ln))
@@ -109,7 +114,10 @@ def logic_adds(game):
                 consts.append(tuple(it[3]))
             elif it[1] == 'act' and it[2] == 'add.to.pic.v':
                 var = True
+            elif it[1] == 'act' and it[2] == 'sound':
+                snds.add(it[3][0])
         adds[n] = (consts, var)
+        sounds[n] = snds
     return adds
 
 
@@ -289,9 +297,14 @@ def main():
         for n in logics:
             groups |= said.get(n, set())
         wdata, wcount = W.unit_words(vocab, gmap, groups)
+        rsounds = set()
+        for n in list(logics) + list(build['resident_logics']):
+            rsounds |= sounds.get(n, set())
+        sblock = SND.sound_block(game, rsounds, 2 + len(wdata)) if rsounds else b''
+        wdata = (2 + len(wdata) if sblock else 0).to_bytes(2, 'little') + bytes(wdata) + sblock
         lines += ['PIC_DATA:                       ; the loop heap may start here once the pictures are drawn']
         lines += pic_lines
-        write_cas(os.path.join(ROOT, 'W%03d.CAS' % r), bytes(wdata))   # (loader.a80: into the video RAM)
+        write_cas(os.path.join(ROOT, 'W%03d.CAS' % r), bytes(wdata))   # words, sounds (loader.a80: into the video RAM)
         need = max(max(loop_max, disk_loop) + 6 + DISK_SLACK, OVL_NEED)
         if adds or var:     # the loop add.to.pic draws, then AGIPIC
             add_loop = max([bigs.get(a[0], max(loop_max, disk_loop)) for a in adds] +

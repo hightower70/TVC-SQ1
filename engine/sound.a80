@@ -1,0 +1,236 @@
+        ;*********************************************************************
+        ; Sound: one voice on the TVC's tone generator (tools/snd2tvc.py).
+        ;
+        ; The room's sounds come with its word file into the free video RAM
+        ; (SND_VBASE: dw offset of the sound block, 0: none). The frame
+        ; interrupt plays them (SOUND_TICK): each note sets the pitch (ports
+        ; $04, $05; bit 4 of $05 lets the tone out) and the volume, which
+        ; goes to port $06 bits 2-5 with the next mode write of the splits
+        ; (VOLUME_BITS, irq.a80). Off the game's stack (a ROM call: its
+        ; paging is its own) the note waits a frame.
+        ;
+        ; The end flag is set by the cycle (SOUND_POLL), not in the
+        ; interrupt: flag bytes are changed by read-modify-write.
+        ;*********************************************************************
+
+F_SOUND_DONE    equ     0               ; (SND_DONE: set by the interrupt)
+PORT_PITCH_L    equ     $04
+PORT_PITCH_H    equ     $05
+SND_TONE_ON     equ     $10             ; port $05: the tone to the output
+
+SND_PTR         dw      0               ; the next note (video RAM); 0: none playing
+SND_TABLE       dw      0               ; the sound's pitch / volume table
+SND_LEFT        db      0               ; frames left of this note
+SND_NOISE       db      0               ; noise: the pitch's low byte at random each frame
+SND_RAND        db      1
+SND_FLAG        db      0               ; set when the sound ends
+SND_DONE        db      0               ; it ended: the flag waits for the cycle
+
+        ;---------------------------------------------------------------------
+        ; sound(n, f): sound n of the room from the start; f at its end (at
+        ; once without it, or with the sound off: flag 9)
+A_SOUND:
+        pop     hl
+        ARG
+        ld      c, a
+        ARG
+        push    hl
+        push    af
+        push    bc
+        call    SOUND_STOP
+        pop     bc
+        pop     af
+        ld      (SND_FLAG), a
+        ld      a, F_SOUND_ON
+        call    FLAG_TEST
+        jr      z, SND_NONE
+        VID_IN
+        call    SND_FIND
+        VID_OUT
+        jr      nc, SND_NONE
+        di
+        ld      (SND_TABLE), de
+        ld      (SND_PTR), hl
+        ld      a, b
+        ld      (SND_NOISE), a
+        ld      a, 1
+        ld      (SND_LEFT), a
+        ei
+        ret
+SND_NONE:
+        ld      a, (SND_FLAG)
+        jp      FLAG_SET
+
+        ; Sound C in the room's block (video RAM paged in) -> carry, HL =
+        ; its notes, DE = its table, B = its noise flag. Destroys: A
+SND_FIND:
+        ld      hl, (SND_VBASE)
+        ld      a, h
+        or      l
+        ret     z
+        ld      de, SND_VBASE
+        add     hl, de
+        ld      b, (hl)                 ; count
+        inc     b
+SF_NEXT:
+        dec     b
+        jr      z, SF_NONE
+        inc     hl
+        ld      a, (hl)
+        inc     hl
+        cp      c
+        jr      z, SF_FOUND
+        inc     hl
+        jr      SF_NEXT
+SF_FOUND:
+        ld      a, (hl)                 ; its offset
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        add     hl, de
+        ld      b, (hl)                 ; flags
+        inc     hl
+        ld      a, (hl)                 ; entries
+        inc     hl
+        ld      d, h
+        ld      e, l                    ; the table
+        add     a, a
+        jr      nc, SF_TABLE
+        inc     h
+SF_TABLE:
+        add     a, l
+        ld      l, a
+        jr      nc, SF_NOTES
+        inc     h
+SF_NOTES:
+        scf
+        ret
+SF_NONE:
+        or      a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; stop.sound; also when the word file is replaced (a new room) and
+        ; at restart. The playing sound's flag is set. Destroys: A, B, HL
+A_STOP_SOUND:
+SOUND_STOP:
+        di
+        ld      hl, (SND_PTR)
+        ld      a, h
+        or      l
+        jr      z, SS_NONE
+        call    SND_SILENT
+        ei
+        ld      a, (SND_FLAG)
+        jp      FLAG_SET
+SS_NONE:
+        ei
+        ret
+
+        ; The generator quiet, nothing playing. Destroys: A, HL
+SND_SILENT:
+        ld      hl, 0
+        ld      (SND_PTR), hl
+        xor     a
+        ld      (VOLUME_BITS), a
+        out     (PORT_PITCH_H), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Each cycle: the end flag of a sound that ended; the sound turned
+        ; off (flag 9) stops it. Destroys: A, B, HL
+SOUND_POLL:
+        ld      hl, SND_DONE
+        ld      a, (hl)
+        or      a
+        jr      z, SP_ON
+        ld      (hl), 0
+        ld      a, (SND_FLAG)
+        call    FLAG_SET
+SP_ON:
+        ld      a, F_SOUND_ON
+        call    FLAG_TEST
+        ret     nz
+        jr      SOUND_STOP
+
+        ;---------------------------------------------------------------------
+        ; Every frame, in the interrupt. Destroys: A, BC, DE, HL
+SOUND_TICK:
+        ld      hl, (SND_PTR)
+        ld      a, h
+        or      a
+        ret     z
+        ld      a, (SND_NOISE)
+        or      a
+        jr      z, STK_TIME
+        ld      a, (SND_RAND)           ; noise: a new pitch every frame
+        ld      b, a
+        add     a, a
+        add     a, a
+        add     a, b
+        inc     a
+        ld      (SND_RAND), a
+        out     (PORT_PITCH_L), a
+STK_TIME:
+        ld      a, (SND_LEFT)
+        dec     a
+        ld      (SND_LEFT), a
+        ret     nz
+        inc     a                       ; (if this frame cannot: the next)
+        ld      (SND_LEFT), a
+        ex      de, hl                  ; a ROM call? (its own stack, its own paging)
+        ld      hl, 0
+        add     hl, sp
+        ld      a, h
+        cp      $c0                     ; (the game's stack: U3)
+        ret     c
+        ex      de, hl
+        ld      a, P_U0_U1_VID_U3
+        out     (PORT_PAGE), a
+        ld      a, (hl)
+        inc     hl
+        or      a
+        jr      z, STK_END
+        ld      c, a
+        and     $7f
+        ld      (SND_LEFT), a
+        bit     7, c
+        jr      z, STK_REST
+        ld      e, (hl)                 ; the entry
+        inc     hl
+        ld      (SND_PTR), hl
+        ld      d, 0
+        ld      hl, (SND_TABLE)
+        add     hl, de
+        add     hl, de
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, (P_SAVE)
+        out     (PORT_PAGE), a
+        ld      a, e
+        out     (PORT_PITCH_L), a
+        ld      a, d
+        and     $0f
+        or      SND_TONE_ON
+        out     (PORT_PITCH_H), a
+        ld      a, d                    ; volume << 12 -> port $06 bits 2-5
+        and     $f0
+        rrca
+        rrca
+        ld      (VOLUME_BITS), a
+        ret
+STK_REST:
+        ld      (SND_PTR), hl
+        ld      a, (P_SAVE)
+        out     (PORT_PAGE), a
+        xor     a
+        ld      (VOLUME_BITS), a
+        ret
+STK_END:
+        ld      a, (P_SAVE)
+        out     (PORT_PAGE), a
+        call    SND_SILENT
+        ld      a, 1
+        ld      (SND_DONE), a
+        ret

@@ -104,6 +104,7 @@ INTERRUPT_ROUTINE:
         push    bc
         push    de
         call    KEY_SCAN
+        call    SOUND_TICK
         pop     de
         pop     bc
         pop     hl

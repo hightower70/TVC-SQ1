@@ -112,7 +112,7 @@ RL_READ:
         ld      hl, ROOM_MAGIC
         or      a
         sbc     hl, de
-        jr      nz, RL_BAD
+        jp      nz, RL_BAD
         ld      hl, (LD_ADDR)
         ld      (ROOM_HDR), hl
         ld      a, c
@@ -129,15 +129,24 @@ RL_READ:
         scf
         ret
 
-        ; A = room: its word list (file W<nnn>) into the video RAM, through
-        ; PRI_BUF (free: the priority data is unpacked there later, by
-        ; draw.pic). No file: an empty list. Keeps C. Destroys: A, B, DE, HL
+        ; A = room: its word list and sounds (file W<nnn>) into the video
+        ; RAM, through PRI_BUF (free: the priority data is unpacked there
+        ; later, by draw.pic). No file: no words, no sounds. Keeps C.
+        ; Destroys: A, B, DE, HL
 ROOM_WORDS:
         push    bc
+        push    af
+        call    SOUND_STOP              ; (its notes are in the file's old place)
+        pop     af
         ld      hl, WORD_NAME + 2
         call    NAME_DIGITS
-        ld      a, $ff                  ; (no file: no words)
-        ld      (PRI_BUF), a
+        ld      hl, PRI_BUF             ; (no file: no sounds, no words)
+        xor     a
+        ld      (hl), a
+        inc     hl
+        ld      (hl), a
+        inc     hl
+        ld      (hl), $ff
         ld      (LD_SP), sp
         ld      sp, LOAD_STACK_TOP
         ld      de, WORD_NAME
@@ -154,7 +163,7 @@ ROOM_WORDS:
 RW_COPY:
         ld      sp, (LD_SP)
         ld      hl, PRI_BUF
-        ld      de, WORDS_VADDR
+        ld      de, SND_VBASE
         ld      bc, WORDS_MAX
         call    COPY_TO_VRAM
         pop     bc
