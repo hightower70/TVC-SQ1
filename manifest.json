@@ -352,7 +352,15 @@
         187,
         190
       ]
-    }
+    },
+    "extra_keys": [
+      [
+        1,
+        0,
+        21,
+        "Ctrl+A: About SQ (the menu's only item without a key)"
+      ]
+    ]
   },
   "logics": [
     0,

@@ -1,0 +1,179 @@
+        ;*********************************************************************
+        ; Controllers: set.key and controller
+        ;
+        ; set.key(ascii, scan, c) maps a key code (input.a80) to controller c;
+        ; INPUT_KEYS gives a mapped key to its controller (the first mapping
+        ; that fits) instead of the line. Controllers are set for one cycle:
+        ; cleared when the logics have run (CTRL_CLEAR).
+        ;
+        ; There is no menu (it took 1 KB of the static part): set.menu,
+        ; set.menu.item, submit.menu, enable.item, disable.item and
+        ; menu.input do nothing. The game's own keys reach every item; an
+        ; item without one gets a key from the manifest (build.extra_keys,
+        ; gen/build/keys.a80: EXTRA_KEYS), mapped before the game's.
+        ;*********************************************************************
+
+MAX_KEYMAPS     equ     40
+MAX_CTRL        equ     50
+
+        ; The tables (and the parser's buffer): U3 above the text buffer,
+        ; not in the loaded image; CTRL_INIT clears them at start
+U3_DATA         equ     TEXT_BUF_END
+KEYMAP_N        equ     U3_DATA
+KEYMAPS         equ     KEYMAP_N + 1            ; db ascii, scan, controller
+CTRL_FLAGS      equ     KEYMAPS + 3 * MAX_KEYMAPS
+PARSE_BUF       equ     CTRL_FLAGS + MAX_CTRL   ; (parser.a80) the cleaned line
+U3_DATA_END     equ     PARSE_BUF + PARSE_MAX + 1
+        assert  U3_DATA_END <= PSTACK
+
+        ; At start: no mappings but the manifest's, no controller set
+CTRL_INIT:
+        ld      hl, U3_DATA
+        ld      de, U3_DATA + 1
+        ld      bc, U3_DATA_END - U3_DATA - 1
+        ld      (hl), 0
+        ldir
+        ld      hl, EXTRA_KEYS          ; db count, then ascii, scan, controller each
+        ld      a, (hl)
+        ld      (KEYMAP_N), a
+        inc     hl
+        ld      c, a
+        add     a, a
+        add     a, c
+        ret     z
+        ld      c, a
+        ld      b, 0
+        ld      de, KEYMAPS
+        ldir
+        ret
+
+        ;---------------------------------------------------------------------
+        ; set.key(ascii, scan, controller)
+A_SET_KEY:
+        pop     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        inc     hl
+        ld      c, (hl)
+        inc     hl
+        push    hl
+        ld      a, (KEYMAP_N)           ; there already: nothing
+        or      a
+        jr      z, SK_ADD
+        ld      b, a
+        ld      hl, KEYMAPS
+SK_FIND:
+        ld      a, (hl)
+        cp      e
+        jr      nz, SK_NEXT
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        cp      d
+        jr      nz, SK_NEXT
+        inc     hl
+        inc     hl
+        ld      a, (hl)
+        dec     hl
+        dec     hl
+        cp      c
+        ret     z
+SK_NEXT:
+        inc     hl
+        inc     hl
+        inc     hl
+        djnz    SK_FIND
+SK_ADD:
+        ld      a, (KEYMAP_N)
+        cp      MAX_KEYMAPS
+        ret     nc
+        inc     a
+        ld      (KEYMAP_N), a
+        dec     a
+        ld      l, a
+        ld      h, 0
+        push    de
+        ld      e, l
+        ld      d, h
+        add     hl, hl
+        add     hl, de                  ; * 3
+        ld      de, KEYMAPS
+        add     hl, de
+        pop     de
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        inc     hl
+        ld      (hl), c
+        ret
+
+        ; DE = a key: carry if it is mapped (its controller is set now).
+        ; Destroys: A, B, HL
+CTRL_KEY:
+        ld      a, (KEYMAP_N)
+        or      a
+        ret     z
+        ld      b, a
+        ld      hl, KEYMAPS
+CK_FIND:
+        ld      a, (hl)
+        inc     hl
+        cp      e
+        jr      nz, CK_NEXT1
+        ld      a, (hl)
+        cp      d
+        jr      z, CK_HIT
+CK_NEXT1:
+        inc     hl
+        inc     hl
+        djnz    CK_FIND
+        or      a
+        ret
+CK_HIT:
+        inc     hl
+        ld      a, (hl)
+        ; controller A := set
+CTRL_SET:
+        cp      MAX_CTRL
+        jr      c, CS_OK
+        scf                             ; (out of range: as consumed)
+        ret
+CS_OK:
+        ld      l, a
+        ld      h, 0
+        push    de
+        ld      de, CTRL_FLAGS
+        add     hl, de
+        pop     de
+        ld      (hl), 1
+        scf
+        ret
+
+        ; After the logics: every controller cleared. Destroys: A, B, HL
+CTRL_CLEAR:
+        ld      hl, CTRL_FLAGS
+        ld      b, MAX_CTRL
+        xor     a
+CC_LOOP:
+        ld      (hl), a
+        inc     hl
+        djnz    CC_LOOP
+        ret
+
+        ; controller(c)
+T_CONTROLLER:
+        pop     hl
+        ARG
+        push    hl
+        cp      MAX_CTRL
+        ret     nc                      ; (no carry: false)
+        ld      l, a
+        ld      h, 0
+        ld      de, CTRL_FLAGS
+        add     hl, de
+        ld      a, (hl)
+        or      a
+        ret     z
+        scf
+        ret

@@ -15,7 +15,7 @@ PARSE_MAX        equ     40
 G_ANYWORD       equ     1
 G_ROL           equ     255
 
-        ; PARSE_BUF (PARSE_MAX + 1, the cleaned line): U3 (menu.a80)
+        ; PARSE_BUF (PARSE_MAX + 1, the cleaned line): U3 (control.a80)
 WORD_COUNT      db      0
 WORD_GROUP      ds      MAX_WORDS
 WORD_POS        ds      MAX_WORDS       ; offset in PARSE_BUF

@@ -64,7 +64,7 @@ BLIT_STACK      equ     1
         include "engine/window.a80"
         include "engine/input.a80"
         include "engine/parser.a80"
-        include "engine/menu.a80"
+        include "engine/control.a80"
         include "engine/inventory.a80"
         include "engine/savegame.a80"
         include "engine/overlay.a80"
@@ -105,7 +105,7 @@ START:
         ld      de, ITEM_VNAMES
         ld      bc, ITEM_NAMES_SIZE
         call    COPY_TO_VRAM
-        call    MENU_INIT
+        call    CTRL_INIT
         call    ITEMS_INIT
         ifdef   MSG_TEST
         jp      MSG_TEST_RUN
@@ -123,6 +123,7 @@ START:
         include "logic/logics.a80"
         include "logic/stubs.a80"
         include "build/objects.a80"
+        include "build/keys.a80"
 
 PROGRAM_END:
         ; Logic 0's message table: loaded here, copied to the video RAM at

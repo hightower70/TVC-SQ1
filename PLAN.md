@@ -1268,6 +1268,21 @@ score 0, items back. Rooms 1, 2 still pixel-exact.
 Not tested: the cursor keys in the inventory (the test tools type only
 text); the boxes' look on a real TVC; saving to a real disk.
 
+**Step 5: no menu (2026-12-23).** The menu went for memory:
+`engine/menu.a80` is now `engine/control.a80` with set.key and the
+controllers only; set.menu, set.menu.item, submit.menu, disable.item and
+menu.input are stubs (ESC, SQ1's menu key, does nothing). SQ1's own keys
+reach every item but "About SQ": manifest `build.extra_keys` maps keys
+at start, before the game's (`EXTRA_KEYS`, gen/build/keys.a80 from
+tools/objects.py): Ctrl+A -> controller 21. On the TVC the F keys are
+Alt+1 .. Alt+0 (F5 save, F7 restore, F9 restart, F2 sound, F1 help),
+Tab is Ctrl+I, quit Alt+Z. Static part -890 bytes (`PROGRAM_END`
+`$785C` in the full build); the video RAM's menu store and 1 KB of U3
+are free too. Tightest rooms now: 67 (unit ends 1023 bytes below
+`$C000`, 1064 under the heap rule), 24 (1084), 27 (1244).
+Tested: Ctrl+A in room 1 shows the About text; inventory, save, restore,
+restart and rooms 1, 2 as before; the full build starts.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
