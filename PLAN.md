@@ -2122,8 +2122,20 @@ replayed from saved states: Arcada; Kerona (the caves, Orat, the skimmer, the
 boulders); Ulence Flats (the bar, the slot machine, the ship and the droid);
 space (sector HH, the asteroids, the jetpack to the Deltaur); the Deltaur
 (trunk, laundry, uniform, armory, the guard gassed from the walkway, the
-self-destruct code, the escape). A replay of the whole script from boot on
-the final engine is the check still to pass.
+self-destruct code, the escape). **Done 2026-12-24: the whole script plays
+from boot to the end in one run** (152 528 frames, about 51 minutes of game
+time, 145 tries again from checkpoints where the game rolls against the
+player).
+
+What makes it repeatable: every random roll that can go against the player
+is checked once the room has rolled it and the stretch is tried again
+(Sariens in Arcada's rooms 2, 4, 5, 7; the Deltaur's enemy per room after
+the lift trip; the corridor Sarien wanted for his 3 points); waits are for
+conditions, not times; ego's stops are checked where the margin is small
+(room 70's slot machine: 122..124, between its line and the hidden
+columns). Kerona's spider droid: room 15's droid timer (restarted by the
+hologram's trip there) is waited out before the rock, else its droid comes
+after the rock and Orat's water does nothing with a droid along.
 
 Harness features grown on the way: `label`/`goto`/`if COND then CMD` (with a
 guard against a loop that never ends), `keep NAME VALUE` and named sides in
@@ -2144,6 +2156,9 @@ values `control`, `pc`, `sp`, `cN` (a byte as the CPU sees it), `mN`, `bN`.
   (room 61's airlock moves ego up to its horizon and waits for the flag).
 - The game clock (v11 seconds .. v14 days) was never counted; room 65's
   keypad waits 15 seconds by it. Counted from the frame counter now.
+- `wander` turned only at walls: when its count ran out, the decrement left
+  255 and the new-count loop kept it. A fresh 6..50 count each turn now
+  (room 19's droid had paced one ledge for ever).
 
 **Testing note:** a saved state holds the engine it was made with, but the
 room files are read from the build folder: after a rebuild, an old state
