@@ -60,6 +60,8 @@ ST_NEXT:
         ld      (INV_N), a
         xor     a
         ld      (INV_CUR), a
+        ld      a, 1                    ; (it waits: the whole heap for its rows)
+        ld      (SLOT_DEEP), a
         ld      b, INV_R0
         ld      c, INV_R1
         ld      d, PAL_WHITE

@@ -81,6 +81,7 @@ ATP_ROOM:
         ld      c, (ix + O_NBX)
         ld      e, (ix + O_NBW)
         call    BLIT_ONE
+        call    SLOTS_FROM_COMPOSE      ; (the rows under the bands too)
 
 ATP_PRIORITY:
         ld      ix, ADD_OBJ

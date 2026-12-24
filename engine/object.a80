@@ -190,6 +190,7 @@ ONR_LOOP:
         ld      (POOL_PTR), hl
         ld      hl, HEAP_END            ; the views loaded were the old room's
         ld      (VIEW_LOW), hl
+        call    SLOTS_DROP              ; (and the windows' saved rows)
         xor     a
         ld      (DV_COUNT), a
         ld      hl, (HEAP_LOW)
@@ -692,6 +693,12 @@ VL_NONE:
         ; Carry: VL_LEN bytes fit below VIEW_LOW, above the unit and above
         ; PIC_DATA + LOOP_NEED. HL = where they go
 VL_ROOM:
+        call    LOOP_FLOOR
+        jr      VR_FLOOR
+
+        ; DE = the lowest address the top of the heap may come down to: the
+        ; unit's end or PIC_DATA + LOOP_NEED, the higher. Destroys: A, BC, HL
+LOOP_FLOOR:
         ld      hl, (ROOM_HDR)
         ld      de, RH_PIC_DATA
         add     hl, de
@@ -718,10 +725,12 @@ VL_ROOM:
         or      a                       ; the higher of the two
         sbc     hl, de
         add     hl, de
-        jr      nc, VR_FLOOR
+        jr      nc, LF_HIGH
         ex      de, hl
-VR_FLOOR:
+LF_HIGH:
         ex      de, hl                  ; DE = the floor
+        ret
+VR_FLOOR:
         ld      hl, (VIEW_LOW)
         ld      bc, (VL_LEN)
         or      a
@@ -2454,6 +2463,9 @@ A_SHOW_PIC:
         or      a
         jr      z, SP_ALL
         call    SHOW_VISIBLE            ; (rows 23, 24 keep their bands)
+        VID_OUT
+        call    SLOTS_FROM_COMPOSE      ; (and under them the new picture)
+        VID_IN
         jr      SP_DONE
 SP_ALL:
         ld      hl, COMPOSE

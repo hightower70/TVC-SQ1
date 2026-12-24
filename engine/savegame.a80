@@ -41,6 +41,7 @@ RESTORE_ROOM:
         ld      (POOL_PTR), hl
         ld      hl, HEAP_END
         ld      (VIEW_LOW), hl
+        call    SLOTS_DROP
         xor     a
         ld      (DV_COUNT), a
         call    PSG_ROOM                ; a sound card's streams (below the views)

@@ -9,8 +9,11 @@
         ; switch back lands there). Per row two counts: bands that want it in
         ; 2-colour mode (ROW_TEXTC) and bands that hide it from the play field
         ; (ROW_HIDEC); overlapping bands merge. Hidden rows are not blitted
-        ; (SPRITE_BLIT, show.pic); the compose buffer keeps the picture, so a
-        ; closed band is copied back from it.
+        ; (SPRITE_BLIT, show.pic). A play row a band hides is kept when the
+        ; band opens (ROW_SLOT: 256 bytes from the top of the loop heap,
+        ; below VIEW_LOW, the drawn objects' saved backgrounds put in so it
+        ; holds the picture) and copied back when no band hides it any more.
+        ; A row not kept (no room) comes back from the compose buffer.
         ;
         ; The split list is built from the rows (SPLITS_BUILD) into the free
         ; one of two buffers; the interrupt takes it when it wraps at the
@@ -275,6 +278,7 @@ ROW_ENTRY:
 BAND_OPEN:
         ld      a, d
         ld      (BO_INK), a
+        call    BAND_SAVE
         VID_IN
         ld      a, b
 BO_HIDE:
@@ -377,8 +381,7 @@ BC_KEEP:
         dec     (hl)
         call    SPLITS_BUILD
         pop     bc
-        VID_IN                          ; then the picture back where nothing hides it
-        ld      a, b
+        ld      a, b                    ; then the picture back where nothing hides it
 BC_BACK:
         push    af
         ld      de, ROW_HIDEC
@@ -391,14 +394,340 @@ BC_BACK:
         cp      ROW_PLAY0
         jr      c, BC_STILL
         cp      ROW_PLAY1 + 1
-        call    c, ROW_RESTORE
+        call    c, ROW_BACK
 BC_STILL:
         pop     af
         inc     a
         cp      c
         jr      c, BC_BACK
+        ret
+
+        ;---------------------------------------------------------------------
+        ; The windows' saved rows. Each hidden play row has a slot of 256
+        ; bytes (ROW_SLOT[row], 0: not kept) taken from the top of the loop
+        ; heap: VIEW_LOW goes down as for a view (the heap is emptied if
+        ; loops are there), at most to LOOP_FLOOR (the room's largest loop
+        ; stays possible), or to the heap's start while the game waits
+        ; (SLOT_DEEP: a print, the item screen). VIEW_LOW comes back when
+        ; the last slot goes, if nothing was loaded below them meanwhile.
+        ; Copies between a slot (maybe in U2) and the video RAM go through
+        ; PRI_SPAN.
+SLOT_LIVE       db      0               ; slots taken
+SLOT_TOP        dw      0               ; VIEW_LOW before the first
+SLOT_BOTTOM     dw      0               ; the lowest
+SLOT_DEEP       db      0               ; the next band may take the whole heap (BAND_SAVE clears it)
+BS_ROWS         db      0
+
+        ; Rows B .. C - 1 that the band hides newly: kept if they all fit.
+        ; Keeps BC. Destroys: A, DE, HL
+BAND_SAVE:
+        push    bc
+        ld      e, 0                    ; E = rows to keep
+        ld      a, b
+BS_COUNT:
+        push    af
+        call    BS_NEW
+        pop     hl
+        jr      nz, BS_COUNT_NEXT
+        inc     e
+BS_COUNT_NEXT:
+        ld      a, h
+        inc     a
+        cp      c
+        jr      c, BS_COUNT
+        ld      a, e
+        ld      (BS_ROWS), a
+        or      a
+        jr      z, BS_DONE
+        call    SLOT_FLOOR              ; DE = floor
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jr      c, BS_DONE
+        ld      a, (BS_ROWS)            ; room for them all?
+        cp      h
+        jr      z, BS_ROOM
+        jr      nc, BS_DONE
+BS_ROOM:
+        pop     bc
+        push    bc
+        ld      a, b
+BS_ROW:
+        push    af
+        push    bc
+        call    BS_NEW
+        jr      nz, BS_ROW_NEXT
+        pop     bc
+        pop     af
+        push    af
+        push    bc
+        call    ROW_KEEP
+BS_ROW_NEXT:
+        pop     bc
+        pop     af
+        inc     a
+        cp      c
+        jr      c, BS_ROW
+BS_DONE:
+        xor     a
+        ld      (SLOT_DEEP), a
+        pop     bc
+        ret
+
+        ; Z if play row A is not hidden yet (the band hides it newly).
+        ; Destroys: A, HL (keeps DE, BC)
+BS_NEW:
+        cp      ROW_PLAY0
+        jr      c, BS_NOT
+        cp      ROW_PLAY1 + 1
+        jr      nc, BS_NOT
+        push    de
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        pop     de
+        ld      a, (hl)
+        or      a
+        ret
+BS_NOT:
+        or      1
+        ret
+
+        ; DE = how far down the slots may go. Destroys: A, BC, HL
+SLOT_FLOOR:
+        ld      a, (SLOT_DEEP)
+        or      a
+        jp      z, LOOP_FLOOR
+        ld      de, (HEAP_LOW)
+        ret
+
+        ; Play row A into a new slot (room checked: BAND_SAVE). Destroys: all but IX
+ROW_KEEP:
+        push    af
+        ld      hl, (VIEW_LOW)
+        ld      a, (SLOT_LIVE)
+        or      a
+        jr      nz, RK_TAKE
+        ld      (SLOT_TOP), hl
+RK_TAKE:
+        inc     a
+        ld      (SLOT_LIVE), a
+        dec     h
+        ld      (VIEW_LOW), hl
+        ld      (SLOT_BOTTOM), hl
+        ld      de, (HEAP_PTR)          ; loops up there: the heap is emptied
+        push    hl
+        or      a
+        sbc     hl, de
+        call    c, HEAP_FLUSH
+        pop     de                      ; DE = slot
+        pop     af
+        push    af
+        push    de
+        call    SLOT_ENTRY
+        ld      (hl), e
+        inc     hl
+        ld      (hl), d
+        pop     hl
+        pop     af
+        push    hl
+        push    af
+        call    ROW_VADDR               ; the row -> PRI_SPAN
+        ex      de, hl
+        ld      de, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        VID_IN
+        ldir
+        VID_OUT
+        pop     af
+        ifdef   GAME_OBJECTS
+        call    ROW_UNDER_OBJECTS
+        endif
+        pop     de                      ; PRI_SPAN -> the slot
+        ld      hl, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
+        ret
+
+        ; HL = ROW_SLOT's entry for row A. Destroys: A
+SLOT_ENTRY:
+        push    de
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        ld      hl, ROW_SLOT
+        add     hl, de
+        pop     de
+        ret
+
+        ; Play row A no longer hidden: its slot back onto the screen and
+        ; freed, else (not kept) the compose buffer's row. Keeps BC. Destroys: A, DE, HL
+ROW_BACK:
+        push    bc
+        call    RB_ROW
+        pop     bc
+        ret
+RB_ROW:
+        push    af
+        call    SLOT_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, d
+        or      e
+        jr      z, RB_COMPOSE
+        xor     a
+        ld      (hl), a
+        dec     hl
+        ld      (hl), a
+        ex      de, hl                  ; the slot -> PRI_SPAN -> the row
+        ld      de, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
+        pop     af
+        call    ROW_VADDR
+        ld      hl, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        VID_IN
+        ldir
+        VID_OUT
+        ld      hl, SLOT_LIVE           ; the last one: VIEW_LOW back up
+        dec     (hl)
+        ret     nz
+        ld      hl, (VIEW_LOW)
+        ld      de, (SLOT_BOTTOM)
+        or      a
+        sbc     hl, de
+        ret     nz
+        ld      hl, (SLOT_TOP)
+        ld      (VIEW_LOW), hl
+        ret
+RB_COMPOSE:
+        VID_IN                          ; (A: the paging)
+        pop     af
+        call    ROW_RESTORE
         VID_OUT
         ret
+
+        ; The slots are gone (new.room, restore: the heap is the new room's):
+        ; the hidden rows are not kept any more. Destroys: A, BC, HL
+SLOTS_DROP:
+        ld      hl, ROW_SLOT
+        ld      b, 2 * 48
+SD_CLEAR:
+        ld      (hl), 0
+        inc     hl
+        djnz    SD_CLEAR
+        xor     a
+        ld      (SLOT_LIVE), a
+        ret
+
+        ; The compose buffer's rows into the kept rows' slots (the picture
+        ; under the bands changed: show.pic, add.to.pic). Destroys: A, BC, DE, HL
+SLOTS_FROM_COMPOSE:
+        ld      a, (SLOT_LIVE)
+        or      a
+        ret     z
+        ld      a, ROW_PLAY0
+SFC_ROW:
+        push    af
+        call    SLOT_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, d
+        or      e
+        jr      z, SFC_NEXT
+        pop     af
+        push    af
+        push    de
+        sub     ROW_PLAY0
+        add     a, a
+        add     a, a
+        ld      c, 0
+        call    CADDR
+        pop     de
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
+SFC_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, SFC_ROW
+        ret
+
+        ifdef   GAME_OBJECTS
+        ; Play row A copied to PRI_SPAN: the drawn objects' saved
+        ; backgrounds over it, last drawn first, so it holds the picture.
+        ; Destroys: A, BC, DE, HL
+ROW_UNDER_OBJECTS:
+        push    ix
+        sub     ROW_PLAY0
+        add     a, a
+        add     a, a
+        ld      (RUO_Y0), a             ; the row's first play line
+        ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
+        ld      b, OBJ_MAX
+RUO_OBJ:
+        push    bc
+        push    hl
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        or      h
+        jr      z, RUO_NEXT
+        push    hl
+        pop     ix
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, RUO_NEXT
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, RUO_NEXT
+        ld      c, 0                    ; C = the object's line
+RUO_LINE:
+        ld      a, c
+        cp      (ix + O_OH)
+        jr      nc, RUO_NEXT
+        add     a, (ix + O_OY)          ; its play line
+        ld      hl, RUO_Y0
+        sub     (hl)
+        cp      4
+        jr      nc, RUO_LINE_NEXT       ; not in this row
+        rrca                            ; PRI_SPAN + 64 * (line in row) + OBX
+        rrca
+        add     a, (ix + O_OBX)
+        ld      e, a
+        ld      d, high(PRI_SPAN)
+        push    bc
+        push    de
+        ld      e, (ix + O_OBW)         ; the save buffer's line C
+        ld      a, c
+        call    MUL8                    ; HL = A * E
+        pop     de
+        ld      a, l
+        add     a, (ix + O_SAVE)
+        ld      l, a
+        ld      a, h
+        adc     a, (ix + O_SAVE + 1)
+        ld      h, a
+        ld      c, (ix + O_OBW)
+        ld      b, 0
+        ldir
+        pop     bc
+RUO_LINE_NEXT:
+        inc     c
+        jr      RUO_LINE
+RUO_NEXT:
+        pop     hl
+        dec     hl
+        dec     hl
+        pop     bc
+        djnz    RUO_OBJ
+        pop     ix
+        ret
+
+RUO_Y0          db      0
+        endif
 
         ifdef   GAME_OBJECTS
         ; Before band B .. C - 1 closes: if a drawn object meets its play
@@ -547,6 +876,13 @@ PRINT_MSG:
         pop     af
         call    MSG_TEXT
         ret     c
+        ld      a, F_PRINT_STAYS        ; it waits: its rows may take the whole heap
+        call    FLAG_TEST
+        ld      a, 1
+        jr      z, PM_DEEP
+        xor     a
+PM_DEEP:
+        ld      (SLOT_DEEP), a
         call    BOX_OPEN
         ret     z
 PRINT_HOLD:                             ; (the box is open: print.at too, engine/txt.a80)
