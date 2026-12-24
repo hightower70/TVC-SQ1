@@ -2300,11 +2300,14 @@ UP_PLACED:
         jr      nz, UP_OBJ_BORDER
         ld      a, c
         ld      (VARS + V_EGO_BORDER), a
-        jr      UP_NO_BORDER
+        jr      UP_BORDER_MOVE
 UP_OBJ_BORDER:
         ld      (VARS + V_OBJ_BORDER_NR), a
         ld      a, c
         ld      (VARS + V_OBJ_BORDER), a
+UP_BORDER_MOVE:
+        ; a move.obj ends at a border, ego's too (room 61: the airlock moves ego
+        ; to y 92, its horizon, and waits for the flag)
         ld      a, (ix + A_MOTION)
         cp      MT_MOVE
         call    z, MOVE_STOP

@@ -185,6 +185,18 @@ for (int index = 0; index < script.Length && !failed; index++)
         case "save":
             File.WriteAllBytes(rest, machine.Session.SaveState());
             break;
+        case "poke":
+        {
+            // poke SYMBOL|hex BYTE...: writes the RAM (an engine fix into an old state)
+            string[] d = rest.Split(' ');
+            int at = symbols.TryGetValue(d[0], out int pv) ? pv : Convert.ToInt32(d[0], 16);
+            for (int i = 1; i < d.Length; i++)
+            {
+                machine.Core.Memory.Poke(UserRam(at + i - 1), Convert.ToByte(d[i], 16));
+            }
+
+            break;
+        }
         case "keep":
         {
             // keep NAME VALUE: remembers a value now; conditions can name it (v124>had)

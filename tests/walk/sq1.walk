@@ -1180,3 +1180,252 @@ enter 13 3000
 wait 100
 expect score=153
 save space.st
+
+# --- Space: the asteroid field (rooms 41, 42) to the Deltaur (room 43). Jetpack on (it
+# fits only in room 43), out of the ship, and over to the airlock (room 45): its handle
+# (70..89 x 101..106) lets ego into the airlock (room 61), which seals behind him.
+enter 41 6000
+enter 42 9000
+enter 43 9000
+until v36=5 3000
+wait 20
+type wear jetpack
+wait 100
+expect f175=1
+type exit ship
+enter 45 3000
+wait 100
+key Right 10
+until x>=72 900
+halt
+key Up 10
+until y<=105 900
+halt
+type turn handle
+enter 61 1500
+wait 100
+
+# --- Room 61: a maintenance robot opens the inner door, walks down and back, and leaves
+# it open a while (v31=1). Wait beside the doorway, then in (the door's barrier lifts for
+# ego at 72..85 x 106..108 while it is open; +1).
+key Right 10
+until x>=88 900
+halt
+key Up 10
+until y<=109 900
+halt
+until v32=1 and v31=1 8000
+key Left 10
+until x<=76 300
+halt
+key Up 10
+enter 57 1500
+wait 50
+halt
+expect score=154
+save deltaur.st
+
+# --- Room 57: into the trunk (+3); the Sariens carry it to the laundry (room 53). Out once
+# they have gone, into the washer (+5), out after the cycle in a Sarien uniform, and out
+# of the door on the right (open at 120..132 x 108..121) into the corridor (room 54).
+key Up 10
+until y<=130 900
+halt
+key Left 10
+until x<=55 900
+halt
+type open trunk
+wait 50
+type climb into trunk
+enter 53 6000
+label trunk
+wait 100
+type open trunk
+wait 50
+if f148=1 then goto trunk
+key Right 10
+until x>=62 900
+halt
+key Up 10
+until y<=110 900
+halt
+type open machine
+wait 60
+type climb into machine
+until v72=5 6000
+wait 100
+type exit machine
+wait 200
+key Right 10
+until x>=124 900
+halt
+wait 60
+key Right 10
+enter 54 900
+wait 100
+halt
+expect score=162
+
+# --- The left elevator (64..71 x 88..93) to room 49, west to the lift (room 48): its doors
+# carry ego between the floors once both have shut behind him (lower 45..52 x 125..129).
+# The upper walkway east through room 50 to the armory (room 51).
+key Right 10
+until x>=66 900
+halt
+key Up 10
+enter 49 900
+wait 100
+key Down 10
+until y>=140 300
+key Left 10
+enter 48 900
+wait 100
+halt
+key Left 10
+until x<=48 900
+halt
+key Up 10
+until y<=128 300
+halt
+until y<=60 900
+wait 100
+key Down 10
+until y>=60 200
+key Right 10
+enter 49 900
+key Right 10
+enter 50 900
+key Right 10
+enter 51 3000
+wait 100
+
+# --- The armory: the pocket holds an ID card. Shown on the counter spot (all of ego's
+# baseline on the water strip: 103,126), the droid goes for a pulseray; meanwhile a gas
+# grenade off the counter (117..133 x 135..145, +1), and back to the spot for the gun (+3).
+type look in pocket
+wait 60
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+expect f0=1
+type show card
+wait 30
+key Down 10
+until y>=137 300
+halt
+key Right 10
+until x>=118 300
+halt
+type get grenade
+wait 60
+expect score=163
+wait 400
+key Left 10
+until x<=104 300
+halt
+key Up 10
+until y<=126 300
+halt
+wait 100
+expect score=166
+
+# --- Room 50 from the walkway: the grenade falls to the floor below ego's x, onto the
+# guard (77,153; +5). Down by the lift, search him for the remote (+3), the force field
+# off (+3), up the steps to the console (room 65).
+key Left 10
+enter 50 1500
+wait 100
+key Left 10
+until x<=75 900
+halt
+type drop grenade
+wait 300
+expect f171=1
+key Left 10
+enter 49 2000
+key Left 10
+enter 48 2000
+wait 60
+label lift
+key Left 10
+wait 30
+if x>=60 then goto lift
+key Left 10
+until x<=47 300
+halt
+key Up 10
+until y<=45 300
+halt
+until y>=130 600
+wait 100
+key Down 10
+until y>=140 300
+halt
+key Right 10
+enter 49 2000
+key Right 10
+enter 50 2000
+wait 100
+key Down 10
+until y>=158 900
+halt
+key Right 10
+until x>=73 900
+halt
+type search guard
+wait 60
+type press button
+wait 100
+expect score=177
+key Right 10
+until x>=88 300
+halt
+key Up 10
+until y<=142 300
+halt
+key Left 10
+until x<=76 300
+halt
+key Up 10
+until y<=122 400
+halt
+type look at console
+enter 65 1500
+wait 100
+
+# --- The keypad: the hand is ego; F6 presses the key under it. 6858, ENTER (+10).
+wait 50
+key Left 10
+until x<=93 300
+halt
+key Alt+6
+wait 30
+key Left 10
+until x<=81 300
+halt
+key Down 10
+until y>=140 300
+halt
+key Alt+6
+wait 30
+key Up 10
+until y<=125 300
+halt
+key Alt+6
+wait 30
+key Down 10
+until y>=140 300
+halt
+key Alt+6
+wait 30
+key Up 10
+until y<=86 300
+halt
+key Alt+6
+wait 100
+expect score=187
+save armed.st
