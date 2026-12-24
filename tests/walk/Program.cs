@@ -47,7 +47,7 @@ const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
 var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .Select(l => Regex.Match(l, @"^(\w+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
-int winOpen = symbols["WIN_OPEN"];
+int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"];
 bool autoOk = false;
 int oks = 0;
 long frame = 0;
@@ -93,6 +93,16 @@ for (int index = 0; index < script.Length && !failed; index++)
 
             machine.Session.TypeKeys([KeyboardText.ParseKey(k[0], 5)]);
             await Run(k.Length > 1 ? int.Parse(k[1]) : 10);
+
+            // an arrow: ego walks that way (v6); a press can be lost (or stop a walk the same way)
+            int wanted = k[0] switch { "Up" => 1, "Right" => 3, "Down" => 5, "Left" => 7, _ => 0 };
+            for (int tries = 0; wanted != 0 && tries < 3 && Read(Vars + 6) != wanted; tries++)
+            {
+                await ClearBoxes();
+                machine.Session.TypeKeys([KeyboardText.ParseKey(k[0], 5)]);
+                await Run(15);
+            }
+
             break;
         }
         case "until":
@@ -114,6 +124,25 @@ for (int index = 0; index < script.Length && !failed; index++)
 
             break;
         }
+        case "enter":
+        {
+            // until room N has been read and its first cycle has run (f5, new room, cleared)
+            string[] e = rest.Split(' ');
+            int room = int.Parse(e[0]), limit = e.Length > 1 ? int.Parse(e[1]) : 1500, waited = 0;
+            bool In() => Read(Vars) == room && Read(roomNow) == room && Value("f5") == 0;
+            while (!In() && waited < limit)
+            {
+                await Run(5);
+                waited += 5;
+            }
+
+            if (!In())
+            {
+                Fail($"enter {room}: not after {limit} frames");
+            }
+
+            break;
+        }
         case "expect":
             if (!Holds(rest))
             {
@@ -129,6 +158,52 @@ for (int index = 0; index < script.Length && !failed; index++)
             break;
         case "mark":
             break;
+        case "watch":
+        {
+            // watch SYMBOL|hex [LENGTH]: every write there goes to the debugger's log (log prints it)
+            string[] d = rest.Split(' ');
+            int at = symbols.TryGetValue(d[0].Split('+')[0], out int wv) ? wv + (d[0].Contains('+') ? int.Parse(d[0].Split('+')[1]) : 0) : Convert.ToInt32(d[0], 16);
+            machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.MemoryWrite,
+                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+                Length = d.Length > 1 ? int.Parse(d[1]) : 1,
+                Trace = true,
+            });
+            break;
+        }
+        case "when":
+        {
+            // when SYMBOL|hex CONDITION: logs each time the code there runs while the condition holds
+            // (the debugger's syntax: [address], [U2:0x0960], registers)
+            int sp = rest.IndexOf(' ');
+            string where = sp < 0 ? rest : rest[..sp];
+            int at = symbols.TryGetValue(where, out int xv) ? xv : Convert.ToInt32(where, 16);
+            machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.Execute,
+                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+                Condition = sp < 0 ? null : rest[(sp + 1)..],
+                LogMessage = where + " frame {frame:d} ret={w[SP]} ix={IX} x={[0x349]:d} y={[0x34A]:d}",
+            });
+            break;
+        }
+        case "log":
+            foreach (string l in machine.Debugger.Log.TakeLast(rest.Length > 0 ? int.Parse(rest) : 40))
+            {
+                Console.WriteLine("     " + l);
+            }
+
+            machine.Debugger.ClearLog();
+            break;
+        case "dump":
+        {
+            // dump SYMBOL|hex LENGTH FILE: memory as the CPU sees it now
+            string[] d = rest.Split(' ');
+            int dumpAt = symbols.TryGetValue(d[0], out int sv) ? sv : Convert.ToInt32(d[0], 16);
+            File.WriteAllBytes(d[2], Enumerable.Range(0, int.Parse(d[1])).Select(i => machine.Core.Memory.Peek(UserRam(dumpAt + i))).ToArray());
+            break;
+        }
         case "checkpoint":
             checkpoint = machine.Session.SaveState();
             (checkpointLine, checkpointAutoOk, checkpointFrame, attempts) = (index, autoOk, frame, 0);
@@ -203,6 +278,10 @@ if (saveAt != null && !failed)
 
 return failed ? 1 : 0;
 
+// the user RAM at a CPU address (U0..U3), whatever is paged in there now
+static YATE.Core.Emulation.Debugging.TvcAddress UserRam(int at) =>
+    new((ushort)(at & 0x3fff), (YATE.Core.Emulation.Debugging.TvcBank)((int)YATE.Core.Emulation.Debugging.TvcBank.U0 + ((at >> 14) & 3)));
+
 async Task Run(int frames)
 {
     if (!autoOk)
@@ -252,6 +331,7 @@ int Value(string name) => name switch
     "score" => Read(Vars + 3),
     _ when Regex.IsMatch(name, @"^[xy]\d+$") => Read(Ego + 64 * int.Parse(name[1..]) + (name[0] == 'x' ? 1 : 2)),
     _ when Regex.IsMatch(name, @"^b\d+$") => Read(Ego + 64 * int.Parse(name[1..])), // the object's first byte (flags)
+    _ when Regex.IsMatch(name, @"^m\d+$") => machine.Core.Memory.Peek(UserRam(int.Parse(name[1..]))), // a byte of the RAM
     _ when name.StartsWith('v') => Read(Vars + int.Parse(name[1..])),
     _ when name.StartsWith('f') => Read(Flags + int.Parse(name[1..]) / 8) >> (int.Parse(name[1..]) % 8) & 1,
     _ => throw new ArgumentException($"line {lineNo}: what is {name}?")

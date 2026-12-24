@@ -87,3 +87,174 @@ wait 100
 type get keycard
 wait 100
 save arcada2.st
+
+# --- Room 4's elevator down to the lower corridor, right into room 2 (a Sarien roll),
+# room 2's elevator up to room 5's level.
+checkpoint
+key Right 10
+until x>=34 300
+halt
+key Up 10
+until y>=140 900
+checkpoint
+key Right 10
+enter 2 1800
+require v64<30
+key Right 10
+until x>=27 300
+halt
+key Up 10
+enter 5 900
+halt
+
+# --- Room 5 along the bottom, right into room 6: the bay door button
+key Down 10
+until y>=145 300
+halt
+key Right 10
+enter 6 2400
+wait 20
+halt
+key Up 10
+until y<=131 300
+halt
+key Right 10
+until x>=100 900
+halt
+type press open bay door button
+wait 300
+expect score=10
+save arcada3.st
+
+# --- Right into room 7 (a Sarien roll); the keycard opens its elevator up to room 9.
+# The crewman's body (an add.to.pic with a barrier box) lies across the lower line.
+checkpoint
+key Right 10
+enter 7 2400
+require v64<30
+wait 20
+halt
+key Right 10
+until x>=85 900
+halt
+type use keycard
+wait 150
+expect score=12
+key Down 10
+until y>=135 300
+halt
+key Right 10
+until x>=102 900
+halt
+wait 80
+key Up 10
+enter 9 900
+wait 60
+halt
+
+# --- Room 9: out of the elevator, the right closet (flight suit) and the left one (gadget)
+key Down 10
+until y>=104 300
+halt
+key Left 10
+until x<=75 900
+halt
+type press right button
+wait 200
+type get suit
+wait 150
+type press left button
+wait 200
+key Left 10
+until x<=55 600
+halt
+type get gadget
+wait 150
+expect score=16
+
+# --- The airlock button at the bottom (54..97 x 142..159, all of ego inside), then the
+# airlock at the left. Columns 128.. are off the screen here: a sideways step there goes on
+# until ego is blocked, at an edge or back in view (the engine's HIDDEN_STRIP); route.py
+# knows. Behind the airlock: room 8, the shuttle bay.
+key Right 10
+until x>=65 300
+halt
+key Down 10
+until y>=118 300
+halt
+key Right 10
+until x>=140 900
+halt
+key Down 10
+until y>=151 900
+halt
+key Left 10
+until x<=80 900
+halt
+type press airlock button
+wait 150
+expect v36=3
+key Right 10
+until x>=153 900
+halt
+key Up 10
+until y<=143 900
+halt
+key Left 10
+until x<=129 900
+halt
+key Up 10
+until y<=118 900
+halt
+key Left 10
+until x<=34 900
+halt
+wait 20
+key Left 10
+enter 8 900
+wait 100
+halt
+
+# --- Room 8: the platform brings the escape pod up (its button: 109..125 x 139..147); into it (room 10)
+key Left 10
+until x<=112 900
+halt
+key Up 10
+until y<=144 300
+halt
+type press platform button
+wait 300
+expect score=17
+key Left 10
+until x<=53 900
+halt
+key Up 10
+until y<=102 900
+halt
+type board craft
+enter 10 1200
+wait 100
+save arcada4.st
+
+# --- The pod: door, belt, power, autonav (before the throttle, or it drifts), throttle.
+# Out through the bay into space; the monitor flashes; down on Kerona (room 30).
+type close door
+wait 100
+type buckle belt
+wait 100
+type press power button
+wait 300
+type press autonav button
+wait 300
+expect f81=1
+type move lever
+wait 300
+until room!=10 6000
+until room=10 6000
+wait 2600                       # until the monitor has flashed
+type read display
+wait 200
+until room=30 6000
+enter 30 3000
+expect score=34
+save kerona1.st
