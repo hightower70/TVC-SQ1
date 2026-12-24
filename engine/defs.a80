@@ -70,9 +70,10 @@ MODE_2          equ     0               ; 512 px, 2 colours (text bands)
 MODE_4          equ     1               ; 256 px, 4 colours (text bands with TEXT4)
 MODE_16         equ     2               ; 128 px, 16 colours (play field)
 
-; The text: TEXT4 (build.ps1 -Text4) draws it in the 4-colour mode (256 px)
-; with the same 8 x 8 font: 32 columns, AGI's columns 32..39 not drawn yet.
-; Without it: the 2-colour 512-pixel mode, 64 columns, AGI's 40 centred. A
+; The text: TEXT4 (build.ps1's default) draws it in the 4-colour mode (256 px)
+; with the 8 x 8 font: 32 columns (tools/layout32.py lays the display texts
+; out for them). Without it (build.ps1 -Text2): the 2-colour 512-pixel mode,
+; 64 columns, AGI's 40 centred. A
 ; text column is a byte column in the 2-colour mode, 2 bytes with TEXT4
 ; (text.a80: PUT_GLYPH takes line address + column either way).
         ifdef   TEXT4

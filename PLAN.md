@@ -2184,18 +2184,18 @@ underflow on the next room change).
   and the Sariens shoot on sight). It is the game's design; the corridor
   Sarien is then shot while he is still walking in.
 
-## 17. Text in the 4-colour mode (build option, 2026-12-24)
+## 17. Text in the 4-colour mode (the default since 2026-12-24)
 
-`build.ps1 -Text4` (also with `-AllRooms`) assembles with `TEXT4`: the text
-bands use the 4-colour mode (256 px across) with the same 8 x 8 font, two
-bytes a glyph row: 32 columns; the display texts are laid out for them
-at build time (below). Without the switch nothing changes: the
-2-colour 512 px mode, 64 columns, AGI's 40 centred (`TEXT_COL0` 12). The
-default build is byte-for-byte the same as before.
+`build.ps1` (also `-AllRooms`) assembles with `TEXT4`: the text bands use
+the 4-colour mode (256 px across) with the same 8 x 8 font, two bytes a
+glyph row: 32 columns; the display texts are laid out for them at build
+time (below). `build.ps1 -Text2` builds the old text instead: the
+2-colour 512 px mode, 64 columns, AGI's 40 centred (`TEXT_COL0` 12),
+byte-for-byte the build from before section 17.
 
 **Chosen (2026-12-24): the 4-colour text.** It looks better at 4:3. A
 6 x 8 font (42 columns) was tried first and dropped: the squeezed glyphs
-looked bad. The 2-colour build stays as it is, for comparison.
+looked bad. The 2-colour text stays as `-Text2`, for comparison.
 
 - **The screen at 4:3.** The CRTC's R0 is 99: a 64 us line of 100 bytes,
   80 ns a 512-mode pixel. YATE's 640 x 288 frame (51.2 us x one field) is
@@ -2253,12 +2253,15 @@ inserted, so the jumps stay as they are.
   texts with `%` variables. `print.at` moves 4 columns left too (at
   least 1, for the frame), its width kept inside the 32 columns.
 
-Checked in the emulator (`agi/allrooms4`, a copy of `allrooms` built with
-`-Text4`): the credits in `set.text.attribute` colours, the log-on screen,
+Checked in the emulator (then still built with a `-Text4` switch): the credits in `set.text.attribute` colours, the log-on screen,
 the status line, pop-ups, the input line; with the layout: the log-on
 screen, the Data Archive's screens (logic 1) and room 31's cartridge
-pages, all inside the 32 columns. The walkthrough plays to room 31 on it
-with the same score.
+pages, the inventory, all inside the 32 columns. The whole walkthrough
+plays on it to THE END, score 194 as with the 2-colour text (entering
+room 50 includes the walk across room 49: 910 frames against 798, so its
+limit is now 1500). The saved states in `tests/walk/full` were made again
+with the 4-colour build; `-Text2` builds need their own. `tests/regress.sh`
+builds with `-Text2`: its reference screenshots have the 2-colour text.
 
 ## Sources
 
