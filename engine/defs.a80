@@ -70,21 +70,15 @@ MODE_2          equ     0               ; 512 px, 2 colours (text bands)
 MODE_4          equ     1               ; 256 px, 4 colours (text bands with TEXT4)
 MODE_16         equ     2               ; 128 px, 16 colours (play field)
 
-; The text: TEXT4 (build.ps1 -Text4) draws it in the 4-colour mode with a 6 x 8
-; font (fonts/sq1_font6.txt): 42 columns, AGI's 40 centred. Without it: the
-; 2-colour 512-pixel mode with the 8 x 8 font, 64 columns. A text "column" is
-; a byte column in the 2-colour mode and a 6-pixel cell with TEXT4 (text.a80:
-; PUT_GLYPH takes line address + column either way).
+; The text: TEXT4 (build.ps1 -Text4) draws it in the 4-colour mode (256 px)
+; with the same 8 x 8 font: 32 columns, AGI's columns 32..39 not drawn yet.
+; Without it: the 2-colour 512-pixel mode, 64 columns, AGI's 40 centred. A
+; text column is a byte column in the 2-colour mode, 2 bytes with TEXT4
+; (text.a80: PUT_GLYPH takes line address + column either way).
         ifdef   TEXT4
 MODE_TEXT       equ     MODE_4
 TEXT_SOLID      equ     $f0             ; a byte of ink (colour 1: the band's PORT_PAL1)
-        ifdef   FONT8                   ; (-Font8: the 8 x 8 font, 32 columns, 2 bytes a glyph;
-TEXT_COLS       equ     32              ;  AGI's columns 32..39 are cut off: a look test)
-TEXT_X0         equ     0
-        else
-TEXT_COLS       equ     42
-TEXT_X0         equ     2               ; pixel of column 0 (AGI column 0 at 8)
-        endif
+TEXT_COLS       equ     32
         else
 MODE_TEXT       equ     MODE_2
 TEXT_COLS       equ     64

@@ -3,9 +3,6 @@
 8x8 glyphs, characters 32..126, 8 bytes each, MSB = left pixel: the byte
 format of the TVC 2-colour (512 px) mode, so a glyph row is one video byte.
 
-Also fonts/sq1_font6.txt (6 x 8, the 4-colour text of build.ps1 -Text4)
--> gen/font6.a80: the same layout, a row's 6 pixels in bits 7..2.
-
     python tools/font2tvc.py
 """
 import json
@@ -18,9 +15,6 @@ SRC = os.path.join(ROOT, GAME, '..', 'Fonts', 'sq1_font.txt')
 FIRST, LAST = 32, 126
 OPTIONAL = 123          # glyphs from here on only up to FONT_LAST
 SHORT_LAST = 124        # define FONT_SHORT: up to '|' (the game: SQ1 has no { } ~)
-
-
-SRC6 = os.path.join(ROOT, 'fonts', 'sq1_font6.txt')
 
 
 def read_font(path, width=8):
@@ -46,8 +40,6 @@ def read_font(path, width=8):
 
 def main():
     write(read_font(SRC), 'font.a80', 'Fonts/sq1_font.txt')
-    if os.path.exists(SRC6):
-        write(read_font(SRC6, 6), 'font6.a80', 'fonts/sq1_font6.txt')
 
 
 def write(glyphs, name, source):
