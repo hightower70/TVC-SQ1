@@ -28,3 +28,14 @@ sound card in slot 1 (port `$20`); `SNLOG=file` writes its chip's bytes, one `fr
 The Game Card's ROM opens its own menu at power-on: `LATE='300:!Escape*40;...'` leaves it.
 `profsum.py` / `proffile.py` sum a profile by routine / by engine file; `short_all.py` lists
 the rooms' memory margins of the full build.
+
+`walk/`: plays the game from a script on the full build (`walk/sq1.walk`, the walkthrough):
+`walk.exe FOLDER SCRIPT [--from state] [--save state] [--shot out.png]` (writes `last.st` after
+every run). Commands: `wait N`, `type TEXT`, `key NAME [N]`, `until COND [N]`, `enter ROOM [N]`,
+`expect COND`, `require COND` (else back to the last `checkpoint` and again, a little later),
+`halt`, `autook on|off` (dismiss message boxes), `show NAMES`, `shot FILE`, `save FILE`,
+`dump SYMBOL LEN FILE`, `watch SYMBOL[+N] [LEN]` / `when SYMBOL [CONDITION]` + `log` (memory writes
+and code runs, through the debugger). Names: `vN fN x y room score xN yN bN mN`.
+`route.py PIC X Y X0 Y0 X1 Y1` plans a walk over a picture's control lines (fewest turns, the hidden
+columns' slide); `logicwords.py ROOM` prints a logic's parser checks with the words; `pri3.py`
+and `prirow.py` print reference and engine priority rows. nsd's `FROM=state` starts from a state.

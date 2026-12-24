@@ -258,3 +258,132 @@ until room=30 6000
 enter 30 3000
 expect score=34
 save kerona1.st
+
+# --- Kerona. The crash: out of the pod with the survival kit, the glass beside it.
+until room!=30 3000
+enter 14 600
+wait 100
+type look under seat
+wait 150
+type get kit
+wait 150
+expect score=36
+type unbuckle belt
+wait 150
+type open door
+wait 150
+type disembark
+enter 30 900
+wait 100
+key Down 10
+until y>=112 300
+halt
+type get glass
+wait 150
+expect score=39
+
+# --- East through rooms 21 and 22 to room 23 (21 and 22: the edge only below y 129).
+# Not the hole in room 18's cliff: something in it eats you. Not rooms 81/82: lost in the desert.
+key Right 10
+enter 21 1500
+wait 10
+halt
+key Down 10
+until y>=129 900
+halt
+key Right 10
+enter 22 1500
+wait 10
+halt
+key Down 10
+until y>=132 900
+halt
+key Right 10
+enter 23 1500
+wait 10
+halt
+type get plant
+wait 150
+
+# --- Room 23's cliff path (23..49 x 130..132 starts it: f92, the mesa). On it a signal line
+# (flag 3) is a fall; up to room 20, west along y 51 to room 19, west again to room 18,
+# up to room 15, east to rooms 16 and 17. route.py --blocked 0,2 (0,1,2 where blocks count).
+key Right 10
+until x>=23 900
+halt
+key Up 10
+until y<=132 900
+halt
+expect f92=1
+key Right 10
+until x>=28 900
+halt
+key Up 10
+until y<=119 900
+halt
+key Right 10
+until x>=37 900
+halt
+key Up 10
+until y<=87 900
+halt
+key Right 10
+until x>=38 900
+halt
+key Up 10
+enter 20 1500
+wait 10
+halt
+key Up 10
+until y<=51 900
+halt
+key Left 10
+enter 19 1500
+wait 10
+halt
+key Up 10
+until y<=46 900
+halt
+key Left 10
+until x<=22 900
+halt
+key Down 10
+until y>=61 900
+halt
+key Left 10
+enter 18 1500
+wait 10
+halt
+key Left 10
+until x<=133 900
+halt
+key Up 10
+enter 15 1500
+wait 10
+halt
+key Left 10
+until x<=139 900
+halt
+key Up 10
+until y<=104 900
+halt
+key Right 10
+enter 16 1500
+wait 10
+halt
+key Up 10
+until y<=61 900
+halt
+key Right 10
+enter 17 1500
+wait 10
+halt
+
+# --- Between the halves of the arch, on its signal line (x 85..87, y 58): beamed down
+# through room 32 into the caves (room 25).
+key Right 10
+until x>=82 900
+halt
+enter 25 1500
+expect score=41
+save kerona2.st

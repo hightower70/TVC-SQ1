@@ -2108,6 +2108,35 @@ room is split by picture. Splitting room 24 by state (before and after
 the spider droid) would work, but the state-dependent views do the same
 without a second room file.
 
+## 16. Milestone 7 — the whole game, played (started 2026-12-24)
+
+A scripted walkthrough, `tests/walk/sq1.walk`, played by `tests/walk` (see
+tests/README.md) on the full build from the NanoSD card. It types, presses keys,
+waits for variables, flags, rooms and ego's place, checks the score, dismisses
+the message boxes and saves states, so each stretch can be replayed from the
+last one (`--from`). A random roll that goes against the player (a Sarien in
+the doorway) is tried again from a checkpoint, as a player would restore.
+
+**Progress:** Arcada (cartridge, keycard, elevators, bay door, flight suit,
+gadget, airlock, escape pod with autonav) and Kerona as far as the caves:
+score 41 (states arcada1..4, kerona1, kerona2).
+
+**Found and fixed on the way:**
+- `random` gave the same numbers in every game: the seed was fixed. It is
+  stirred with the frame counter at every call now (AGI seeds from the clock).
+
+**Not bugs, but worth knowing when playing the port:**
+- The screen shows 128 of AGI's 160 columns. While ego's centre is off the
+  screen and it walks sideways, the engine repeats its steps until it is back
+  in view, at an edge or blocked (`HIDDEN_STRIP`): ego cannot be stopped in
+  the hidden columns (room 9's airlock route goes through them).
+  `tests/walk/route.py` plans walks with that rule.
+- Priority data reaches over `$8000` in big rooms (room 9: 5238 bytes from
+  `$75BC`); it is read with U2 paged in, as it must be. A memory read from a
+  debugger at a frame boundary may see the video RAM there instead.
+- Decompiled logics label flag 3 `said_accepted`; it is AGI's "ego touches a
+  signal line" (control 2): Kerona's cliff path falls and the arch's beam.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

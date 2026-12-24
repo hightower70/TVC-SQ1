@@ -21,7 +21,8 @@ ap.add_argument('coords', type=int, nargs=6)
 ap.add_argument('--adds', default='')
 ap.add_argument('--width', type=int, default=7)
 ap.add_argument('--blocked', default='0,1')
-ap.add_argument('--horizon', type=int, default=36)
+ap.add_argument('--area', default=None, help='x0,y0,x1,y1: ego stays inside')
+ap.add_argument('--horizon', type=int, default=None, help='default: set.horizon in the room\'s logic, else 36')
 ap.add_argument('--offset', type=int, default=None, help='the screen shows columns offset..offset+127 (default: the build\'s)')
 a = ap.parse_args()
 x, y, x0, y0, x1, y1 = a.coords
@@ -31,6 +32,13 @@ for add in filter(None, a.adds.split(';')):
     v, l, c, ax, ay, p, m = map(int, add.split(','))
     P.add_to_pic(pri, agiread.decode_view(game.raw('VIEW', v))[l][c], ax, ay, p, m)
 blocked = set(int(b) for b in a.blocked.split(','))
+if a.horizon is None:
+    import re
+    try:
+        m = re.search(r'set\.horizon\((\d+)\)', open('D:/Projects/Retro/TVC/agi/AgiPlayer/sq1extract/logic/%d_logic.txt' % a.pic).read())
+        a.horizon = int(m.group(1)) if m else 36
+    except OSError:
+        a.horizon = 36
 W = a.width
 
 
@@ -58,7 +66,12 @@ def step(pos, d):
     return (nx, ny)
 
 
+AREA = tuple(map(int, a.area.split(','))) if a.area else (0, 0, 159, 167)
+
+
 def free(px, py):
+    if not (AREA[0] <= px and px + W - 1 <= AREA[2] and AREA[1] <= py <= AREA[3]):
+        return False
     if px < 0 or px + W > 160 or py <= a.horizon or py > 167:
         return False
     return not any(pri[py][i] in blocked for i in range(px, px + W))
