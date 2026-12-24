@@ -38,8 +38,7 @@ key Left 10
 until x<=122 200
 halt
 type look at man
-wait 300
-expect score=2
+until score=2 900
 
 # The console: 74..88, 104..108
 key Left 10
@@ -53,8 +52,7 @@ wait 100
 type astral body
 until f35=1 2500                # the arm has brought the cartridge
 type get cartridge
-wait 100
-expect score=7
+until score=7 900
 save arcada1.st
 
 # --- Room 4 by the archive's left door (x < 21, y < 120), then left into room 3 at the
@@ -125,8 +123,7 @@ key Right 10
 until x>=100 900
 halt
 type press open bay door button
-wait 300
-expect score=10
+until score=10 900
 save arcada3.st
 
 # --- Right into room 7 (a Sarien roll); the keycard opens its elevator up to room 9.
@@ -141,8 +138,7 @@ key Right 10
 until x>=85 900
 halt
 type use keycard
-wait 150
-expect score=12
+until score=12 900
 key Down 10
 until y>=135 300
 halt
@@ -172,8 +168,7 @@ key Left 10
 until x<=55 600
 halt
 type get gadget
-wait 150
-expect score=16
+until score=16 900
 
 # --- The airlock button at the bottom (54..97 x 142..159, all of ego inside), then the
 # airlock at the left. Columns 128.. are off the screen here: a sideways step there goes on
@@ -226,8 +221,7 @@ key Up 10
 until y<=144 300
 halt
 type press platform button
-wait 300
-expect score=17
+until score=17 900
 key Left 10
 until x<=53 900
 halt
@@ -269,8 +263,7 @@ wait 100
 type look under seat
 wait 150
 type get kit
-wait 150
-expect score=36
+until score=36 900
 type unbuckle belt
 wait 150
 type open door
@@ -282,8 +275,7 @@ key Down 10
 until y>=112 300
 halt
 type get glass
-wait 150
-expect score=39
+until score=39 900
 
 # --- East through rooms 21 and 22 to room 23 (21 and 22: the edge only below y 129).
 # Not the hole in room 18's cliff: something in it eats you. Not rooms 81/82: lost in the desert.
@@ -429,8 +421,7 @@ key Left 10
 until x<=30 900
 halt
 type put rock in geyser
-wait 200
-expect score=45
+until score=45 900
 key Up 10
 until y<=136 900
 halt
@@ -476,8 +467,7 @@ key Left 10
 until x<=66 900
 halt
 type use glass
-wait 400
-expect score=50
+until score=50 1200
 key Left 10
 until x<=50 900
 halt
@@ -643,15 +633,16 @@ halt
 
 # --- Room 24: Orat. The dehydrated water kills him (f38: he has come out).
 until f38=1 3000
+until control=1 1500
+wait 20
 type throw water
-wait 800
-expect score=63
+until score=63 2500             # (Orat eats it, rumbles and bursts: the time varies)
+wait 100
 key Right 10
 until x>=116 900
 halt
 type get part
-wait 200
-expect score=65
+until score=65 900
 key Left 10
 until x<=20 900
 halt
@@ -870,8 +861,7 @@ enter 29 1500
 # +10). Then "step forward": up to the hologram's signal line, into room 31.
 until f39=1 3000
 type drop part
-wait 300
-expect score=75
+until score=75 900
 key Up 10
 enter 31 1500
 wait 50
@@ -953,8 +943,7 @@ type no
 until v58=7 12000
 wait 30
 type yes
-wait 300
-expect score=115
+until score=115 900
 save flats.st
 
 # --- Into the bar (room 70): its door is a signal line at x 107, y 110..119.
@@ -988,8 +977,7 @@ until f41=1 3000
 type buy beer
 wait 50
 type drink beer
-wait 100
-expect score=120
+until score=120 900
 
 # --- The slot machine (its signal line: x 128..131, y 142; room 75). F8 (Alt+8 here)
 # bets 3; a losing spin is played again from before it, until 250 buckazoids (above
@@ -1007,6 +995,7 @@ keep had v124
 key Alt+8
 wait 30
 until f126=0 1000
+wait 20                         # (the winnings come a cycle after the reels stop)
 require v124>had
 checkpoint off
 goto spin
@@ -1050,8 +1039,7 @@ wait 50
 halt
 wait 100
 type buy ship
-wait 300
-expect score=124
+until score=124 900
 save ship.st
 
 # --- Back to the slot machine for the droid's price: Tiny's lots to the bar.
@@ -1075,7 +1063,10 @@ wait 50
 halt
 until f40=0 9000   # someone else is at the machine (and stands on its line)
 key Right 10
-until x>=123 900
+until x>=121 900                # (ego must be at 122..124: its line starts at x 128, and
+halt                            # from 125 on ego is in the hidden columns)
+if x<=121 then key Right 10
+if x<=121 then until x>=122 100
 halt
 key Down 10       # the barrier under the machine (y 143) stops ego on its line's row
 enter 75 1500
@@ -1087,6 +1078,7 @@ keep had v124
 key Alt+8
 wait 30
 until f126=0 1000
+wait 20                         # (the winnings come a cycle after the reels stop)
 require v124>had
 checkpoint off
 goto spin2
@@ -1135,8 +1127,7 @@ key Left 10
 until x<=110 900
 halt
 type buy droid
-wait 200
-expect score=128
+until score=128 900
 save droid.st
 
 # --- Out of the shop (its door: 61..86 at the bottom edge; the droid follows), west to the
@@ -1180,8 +1171,7 @@ until f34=1 2000
 wait 50
 type sector hh
 enter 13 3000
-wait 100
-expect score=153
+until score=153 900
 save space.st
 
 # --- Space: the asteroid field (rooms 41, 42) to the Deltaur (room 43). Jetpack on (it
@@ -1205,6 +1195,8 @@ key Up 10
 until y<=105 900
 halt
 type turn handle
+until f30=1 1500                # the door is open: up into it (70..81 x 98..100)
+key Up 10
 enter 61 1500
 wait 100
 
@@ -1292,8 +1284,10 @@ until y<=128 300
 halt
 until y<=60 900
 wait 100
+label liftout                   # (the lift's doors stop ego: pressed again until he is out)
 key Down 10
-until y>=60 200
+wait 30
+if y<60 then goto liftout
 key Right 10
 enter 49 900
 key Right 10
@@ -1324,8 +1318,7 @@ key Right 10
 until x>=118 300
 halt
 type get grenade
-wait 60
-expect score=163
+until score=163 900
 wait 400
 key Left 10
 until x<=104 300
@@ -1333,8 +1326,7 @@ halt
 key Up 10
 until y<=126 300
 halt
-wait 100
-expect score=166
+until score=166 900
 
 # --- Room 50 from the walkway: the grenade falls to the floor below ego's x, onto the
 # guard (77,153; +5). Down by the lift, search him for the remote (+3), the force field
@@ -1382,8 +1374,7 @@ halt
 type search guard
 wait 60
 type press button
-wait 100
-expect score=177
+until score=177 900
 key Right 10
 until x>=88 300
 halt
@@ -1429,8 +1420,7 @@ key Up 10
 until y<=86 300
 halt
 key Alt+6
-wait 100
-expect score=187
+until score=187 900
 save armed.st
 
 # --- The keypad gives up after 15 seconds of the game clock: back in room 50 on the
@@ -1481,6 +1471,7 @@ until y>=100 100
 halt
 key Alt+6
 wait 150
+require score=190               # (no Sarien this time, or a miss: entered again, for all 194 points)
 key Down 10
 until y>=104 100
 halt
@@ -1529,7 +1520,6 @@ type press button
 enter 43 3000
 enter 63 6000
 enter 64 6000
-wait 3000
-expect score=194
+until score=194 9000
 shot theend.png
 save theend.st

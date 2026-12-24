@@ -72,6 +72,15 @@ if (args.Contains("--resume") && from != null)
     }
 }
 
+foreach (string skipped in script.Take(start))   // the settings the skipped lines made
+{
+    string setting = skipped.Split('#')[0].Trim();
+    if (setting.StartsWith("autook "))
+    {
+        autoOk = setting == "autook on";
+    }
+}
+
 for (int index = start; index < script.Length && !failed; index++)
 {
     lineNo = index + 1;
@@ -319,14 +328,31 @@ for (int index = start; index < script.Length && !failed; index++)
         {
             // ego stops: its direction (v6: 1 up, 3 right, 5 down, 7 left) pressed again
             string[] arrows = ["", "Up", "Up", "Right", "Right", "Down", "Down", "Left", "Left"];
+            for (int f = 0; f < 600 && Read(symbols["PLAYER_CONTROL"]) == 0; f++)
+            {
+                await Run(1);           // the game walks ego (a room's entrance): the keys wait for it
+            }
+
             for (int tries = 0; tries < 6 && Read(Vars + 6) != 0; tries++)
             {
+                for (int f = 0; f < 600 && Read(Vars + 6) != 0 && Read(symbols["PLAYER_CONTROL"]) == 0; f++)
+                {
+                    await Run(1);       // the game walks ego (a room's entrance): the keys wait for it
+                }
+
+                if (Read(Vars + 6) == 0)
+                {
+                    break;
+                }
+
                 machine.Session.TypeKeys([KeyboardText.ParseKey(arrows[Read(Vars + 6)], 5)]);
                 for (int f = 0; f < 20 && Read(Vars + 6) != 0; f++)
                 {
                     await Run(1);
                 }
             }
+
+            await Run(6);               // a logic cycle or two see ego standing there
 
             if (Read(Vars + 6) != 0)
             {
@@ -408,6 +434,7 @@ int Value(string name) => name switch
     "score" => Read(Vars + 3),
     "pc" => machine.Core.Cpu.Registers.PC,
     "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
+    "typing" => machine.Session.IsTyping ? 1 : 0, // keys still queued
     _ when Regex.IsMatch(name, @"^c\d+$") => Read(int.Parse(name[1..])), // a byte as the CPU sees it now
     "sp" => machine.Core.Cpu.Registers.SP,
     _ when Regex.IsMatch(name, @"^[xy]\d+$") => Read(Ego + 64 * int.Parse(name[1..]) + (name[0] == 'x' ? 1 : 2)),
