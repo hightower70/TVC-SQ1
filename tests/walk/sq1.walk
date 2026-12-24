@@ -1,0 +1,89 @@
+# Space Quest I: a walkthrough of the port (walk.exe allrooms sq1.walk)
+# Rooms by number; ego's position x,y; messages are dismissed with Return (autook).
+
+# --- Start: credits, the log-on, the alarm
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+
+# --- Arcada, room 2: from the closet door left into the Data Archive (room 1)
+key Left 10
+until room=1 1500
+wait 30
+halt
+
+# The scientist only comes on the second visit: out to room 2 and back
+key Right 10
+until room=2 600
+wait 30
+halt
+key Left 10
+until room=1 600
+wait 30
+halt
+key Down 10                     # out of his way to the middle of the room
+until y>=118 200
+halt
+until v51=2 3000                # he has collapsed
+wait 50
+key Up 10                       # close to him: 98..130, 102..115
+until y<=111 200
+halt
+key Left 10
+until x<=122 200
+halt
+type look at man
+wait 300
+expect score=2
+
+# The console: 74..88, 104..108
+key Left 10
+until x<=84 300
+halt
+key Up 10
+until y<=106 200
+halt
+type look at screen
+wait 100
+type astral body
+until f35=1 2500                # the arm has brought the cartridge
+type get cartridge
+wait 100
+expect score=7
+save arcada1.st
+
+# --- Room 4 by the archive's left door (x < 21, y < 120), then left into room 3 at the
+# crewman's end of the corridor (a barrier at x 108..112 parts it from room 2's end).
+# Half the time a Sarien comes into room 4: back and try again a little later.
+key Left 10
+until x<=28 900
+halt
+key Down 10                     # the doorway is at y 112 and below
+until y>=112 200
+halt
+wait 60                         # the door opens
+checkpoint
+key Left 10
+until room=4 300
+until x>100 400                 # room 4 has started (ego at its right door)
+require v64<30
+wait 20
+halt
+key Down 10                     # below the elevator alcove's frame (y 51..63)
+until y>=66 200
+halt
+key Left 10
+until room=3 1800
+until x>100 400
+wait 20
+halt
+type search body
+wait 100
+type get keycard
+wait 100
+save arcada2.st

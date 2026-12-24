@@ -178,10 +178,20 @@ A_RANDOM:                               ; v = lo + random(hi - lo + 1)
         ld      (de), a
         jp      (hl)
 
-        ; A = random byte (xorshift). Keeps BC, DE
+        ; A = random byte (xorshift). The frame counter is stirred in first:
+        ; AGI seeds from the clock, so no two games roll the same (a fixed
+        ; seed made every game the same, a Sarien in the same doorway every
+        ; time). Keeps BC, DE
 RANDOM:
         push    hl
         ld      hl, (RANDOM_SEED)
+        ld      a, (FRAME_COUNT)
+        add     a, l
+        ld      l, a
+        or      h
+        jr      nz, RND_STEP
+        ld      hl, $a5c3               ; (0 would stay 0)
+RND_STEP:
         ld      a, h
         rra
         ld      a, l

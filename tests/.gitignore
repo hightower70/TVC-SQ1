@@ -8,3 +8,7 @@
 nsd/bin/
 nsd/obj/
 *.st
+walk/bin/
+walk/obj/
+walk/out/
+*.log

@@ -30,7 +30,12 @@ if (Environment.GetEnvironmentVariable("PORTLOG") is { } plp) { var pl = Convert
 machine.Core.ClockStretchingEnabled = true;
 machine.PowerOn();
 await machine.RunAsync(150);
-if (args.Length > 5 && args[5] == "folder")
+if (Environment.GetEnvironmentVariable("FROM") is { } fromState)
+{
+    // FROM=state: go on from a saved machine (as written by the state argument), nothing typed
+    machine.Session.LoadState(File.ReadAllBytes(fromState));
+}
+else if (args.Length > 5 && args[5] == "folder")
 {
     machine.Core.Memory.LoadProgram(PortableTvcProgramFileLoader.Load(Path.Combine(folder, "AGI.CAS")));
     machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
