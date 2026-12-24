@@ -3,8 +3,10 @@
 #        .\build.ps1 -Game              the game (agi.a80 -> AGI.CAS, R<room>.CAS: the room units)
 #        .\build.ps1 -AllRooms          the whole game, every room, in allrooms\ (a copy of the sources;
 #                                      the manifest's room list here stays as it is)
+#        -Text4                        text in the 4-colour mode with the 6-pixel font (42 columns);
+#                                      without it the 2-colour 512-pixel mode, 8-pixel font
 param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1, [switch]$MsgTest, [switch]$WinTest,
-      [switch]$AllRooms)
+      [switch]$AllRooms, [switch]$Text4)
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
 
@@ -15,7 +17,7 @@ if ($AllRooms) {
     if ($LASTEXITCODE -ge 8) { throw "copying the sources failed" }
     & python tools\allrooms.py manifest.json "$out\manifest.json"
     if ($LASTEXITCODE -ne 0) { throw "allrooms failed" }
-    & "$out\build.ps1" -Game
+    & "$out\build.ps1" -Game -Text4:$Text4
     Write-Host "The whole game is in $out"
     return
 }
@@ -44,6 +46,7 @@ if ($Game) {
     if ($StartPic -ge 0) { $defs += "-DSTART_PIC=$StartPic" }
     if ($AutoWalk) { $defs += "-DAUTO_WALK" }
 }
+if ($Text4) { $defs += "-DTEXT4" }
 $inc = @()
 $raw = @("--raw=$src.bin")
 if ($Game) { $raw = @() }                       # agi.a80 writes agi.bin and the R*.CAS files itself

@@ -84,7 +84,7 @@ SH_WAIT:
 DRAW_STATUS:
         ld      a, STATUS_LINE
         ld      b, 8
-        ld      c, $ff
+        ld      c, TEXT_SOLID
         call    FILL_LINES
         ld      a, $ff
         ld      (TEXT_INVERSE), a

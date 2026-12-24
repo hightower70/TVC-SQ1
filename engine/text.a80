@@ -1,5 +1,6 @@
         ;*********************************************************************
-        ; Text in the 2-colour (512 px) bands: 8x8 font, one byte a glyph row.
+        ; Text in the 2-colour (512 px) bands: 8x8 font, one byte a glyph row;
+        ; with TEXT4 in the 4-colour (256 px) bands: 6x8 font, 42 columns.
         ; Video RAM must be paged in at $8000; the font is below $8000.
         ;*********************************************************************
 
@@ -64,6 +65,181 @@ PA_CHAR:
         inc     c
         jr      PA_CHAR
 
+        ifdef   TEXT4
+        ; A - character, DE - line address + text column (0..41): the glyph,
+        ; 6 x 8 in ink (colour 1) on black, at pixel 6 * column + TEXT_X0 of
+        ; the 4-colour line. Pixel n of a byte: bit 7 - n (colour bit 0) and
+        ; bit 3 - n (colour bit 1); a glyph starts at pixel 0 or 2 of a byte
+        ; and the 2 pixels of the next byte beyond it are kept.
+        ; Destroys: A, B, DE, HL
+PUT_GLYPH:
+        sub     FONT_FIRST
+        cp      FONT_LAST - FONT_FIRST + 1
+        jr      c, PG_OK
+        ld      a, '?' - FONT_FIRST
+PG_OK:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        push    bc
+        ld      bc, FONT_DATA
+        add     hl, bc
+        ld      a, e                    ; x = 6 * column + TEXT_X0
+        and     $3f
+        ld      b, a
+        add     a, a
+        add     a, b
+        add     a, a
+        add     a, TEXT_X0
+        ld      c, a
+        ld      a, e
+        and     $c0
+        ld      e, a
+        ld      a, c
+        rrca
+        rrca
+        and     $3f
+        or      e
+        ld      e, a                    ; DE = the byte of pixel x
+        ld      a, (TEXT_DIM)
+        ld      (PG_MASK + 1), a
+        ld      (PG_MASK2 + 1), a
+        bit     1, c
+        ld      a, (TEXT_INVERSE)
+        ld      c, a
+        ld      b, 8
+        jr      nz, PG_HALF
+PG_ROW:                                 ; from pixel 0: a whole byte, 2 pixels of the next
+        ld      a, (hl)
+PG_MASK:
+        and     $ff                     ; (TEXT_DIM)
+        xor     c
+        push    af
+        and     $f0
+        ld      (de), a
+        inc     de
+        pop     af
+        rlca
+        rlca
+        rlca
+        rlca
+        and     $c0
+        ex      de, hl
+        push    af
+        ld      a, (hl)
+        and     $33
+        ld      (hl), a
+        pop     af
+        or      (hl)
+        ld      (hl), a
+        ex      de, hl
+        dec     de
+        call    PG_DOWN
+        djnz    PG_ROW
+        pop     bc
+        ret
+PG_HALF:                                ; from pixel 2: 2 pixels kept, then a whole byte
+        ld      a, (hl)
+PG_MASK2:
+        and     $ff
+        xor     c
+        push    af
+        rrca
+        rrca
+        and     $30
+        ex      de, hl
+        push    af
+        ld      a, (hl)
+        and     $cc
+        ld      (hl), a
+        pop     af
+        or      (hl)
+        ld      (hl), a
+        ex      de, hl
+        inc     de
+        pop     af
+        rlca
+        rlca
+        and     $f0
+        ld      (de), a
+        dec     de
+        call    PG_DOWN
+        djnz    PG_HALF
+        pop     bc
+        ret
+        ;---------------------------------------------------------------------
+        ; A run of pixels in a 4-colour line. Input: A - line, C - first pixel
+        ; (0..255), B - pixels (1..255), L - ink: TEXT_SOLID or 0 (black).
+        ; Destroys: A, BC, DE, HL
+SPAN4:
+        push    hl
+        push    bc
+        ld      b, a
+        ld      a, c
+        rrca
+        rrca
+        and     $3f
+        ld      c, a
+        ld      a, b
+        call    LINE_ADDR
+        pop     bc
+        pop     hl
+        ex      de, hl                  ; HL - byte, E - ink
+        ld      a, c
+        and     3
+        ld      d, $88                  ; the pixel's 2 bits
+        jr      z, SP_PIX
+SP_SHIFT:
+        srl     d
+        dec     a
+        jr      nz, SP_SHIFT
+SP_PIX:
+        ld      a, d
+        cp      $88
+        jr      nz, SP_ONE
+        ld      a, b                    ; a whole byte
+        cp      4
+        jr      c, SP_ONE
+        ld      (hl), e
+        inc     hl
+        sub     4
+        ld      b, a
+        ret     z
+        jr      SP_PIX
+SP_ONE:
+        ld      a, d
+        cpl
+        and     (hl)
+        ld      c, a
+        ld      a, e
+        and     d
+        or      c
+        ld      (hl), a
+        srl     d
+        ld      a, d
+        cp      $08
+        jr      nz, SP_NEXT
+        ld      d, $88
+        inc     hl
+SP_NEXT:
+        djnz    SP_PIX
+        ret
+
+PG_DOWN:                                ; the next font row and video line
+        ld      a, (PG_MASK + 1)        ; (TEXT_DIM turned each row: a dither)
+        rrca
+        ld      (PG_MASK + 1), a
+        ld      (PG_MASK2 + 1), a
+        inc     hl
+        ld      a, e
+        add     a, SCREEN_WIDTH
+        ld      e, a
+        ret     nc
+        inc     d
+        ret
+        else
         ; A - character, DE - video address. Destroys: A, B, DE, HL
 PUT_GLYPH:
         sub     FONT_FIRST
@@ -103,6 +279,7 @@ PG_NEXT:
         djnz    PG_ROW
         pop     bc
         ret
+        endif
 
         ;---------------------------------------------------------------------
         ; Prints A as 3 decimal digits (leading spaces). Input: A - value,

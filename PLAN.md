@@ -2184,6 +2184,45 @@ underflow on the next room change).
   and the Sariens shoot on sight). It is the game's design; the corridor
   Sarien is then shot while he is still walking in.
 
+## 17. Text in the 4-colour mode (build option, 2026-12-24)
+
+`build.ps1 -Text4` (also with `-AllRooms`) assembles with `TEXT4`: the text
+bands use the 4-colour mode (256 px across) and a 6 x 8 font,
+`fonts/sq1_font6.txt`. That gives 42 columns, with AGI's 40 centred in
+them (`TEXT_COL0` 1). Without the switch nothing changes: the 2-colour
+512 px mode and the 8 x 8 font, 64 columns (`TEXT_COL0` 12). The default
+build is byte-for-byte the same as before.
+
+Why 42 columns: 84 of the 212 placed `display` / `print.at` texts in SQ1
+reach past column 32, up to column 40 (logics 31, 92, 8, 1, 57, 37 and
+others). An 8-pixel font in the 4-colour mode would give only 32 columns.
+
+- **Font.** `tools/font6.py` drew the 6-pixel font once from the 8-pixel
+  one: drop a duplicate column nearest the middle, otherwise merge the
+  least different pair. Edit `fonts/sq1_font6.txt` by hand from now on
+  (font6.py keeps it unless given `--force`). `font2tvc.py` writes
+  `gen/font6.a80` beside `gen/font.a80`.
+- **Glyphs** (`text.a80`, `PUT_GLYPH`). A text column is a 6-pixel cell,
+  at pixel `6 * column + 2`. Callers still pass line address + column, as
+  for the 2-colour bytes. A cell starts at pixel 0 or 2 of a byte; the
+  2 pixels of the neighbouring byte outside the cell are kept. Only
+  colour 1 is used (bit 0: the high nibble), so a band's ink is still
+  `PORT_PAL1`. The interrupt and the split list are unchanged apart
+  from `MODE_TEXT`.
+- **Pop-ups.** 38 columns of text (50 in the 2-colour mode), centred in
+  42. The frame is drawn with pixel spans (`SPAN4`): its edges fall
+  inside bytes. Long messages wrap to more lines, so their boxes are
+  taller.
+- Solid fills (the status bar) use `TEXT_SOLID` ($f0 instead of $ff).
+
+Checked in the emulator (`allrooms4`, a copy of `allrooms` built with
+`-Text4`): the credits in `set.text.attribute` colours, the log-on text
+screen, the status line, pop-ups of one and two lines, the input line,
+and room 31's cartridge pages (all 40 columns fit). The walkthrough plays
+to room 31 on it with the same score. Glyphs draw a little slower (shift
+and mask instead of a byte a row): a full page of room 31 takes a little
+over 40 frames, under 40 in the 2-colour mode.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

@@ -29,7 +29,7 @@ SPLIT_LIST:
         dw      SPLIT_TO_TEXT
         db      0
         ; end of the play field: input band, vertical blank, status band
-        db      MODE_2, PAL_WHITE
+        db      MODE_TEXT, PAL_WHITE
         dw      SPLIT_TO_PLAY
         db      1
         db      $ff

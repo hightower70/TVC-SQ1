@@ -67,7 +67,24 @@ P_U0_U1_VID_U3  equ     $90
 
 ; Video modes (port $06 bits 0-1)
 MODE_2          equ     0               ; 512 px, 2 colours (text bands)
+MODE_4          equ     1               ; 256 px, 4 colours (text bands with TEXT4)
 MODE_16         equ     2               ; 128 px, 16 colours (play field)
+
+; The text: TEXT4 (build.ps1 -Text4) draws it in the 4-colour mode with a 6 x 8
+; font (fonts/sq1_font6.txt): 42 columns, AGI's 40 centred. Without it: the
+; 2-colour 512-pixel mode with the 8 x 8 font, 64 columns. A text "column" is
+; a byte column in the 2-colour mode and a 6-pixel cell with TEXT4 (text.a80:
+; PUT_GLYPH takes line address + column either way).
+        ifdef   TEXT4
+MODE_TEXT       equ     MODE_4
+TEXT_COLS       equ     42
+TEXT_SOLID      equ     $f0             ; a byte of ink (colour 1: the band's PORT_PAL1)
+TEXT_X0         equ     2               ; pixel of column 0 (AGI column 0 at 8)
+        else
+MODE_TEXT       equ     MODE_2
+TEXT_COLS       equ     64
+TEXT_SOLID      equ     $ff
+        endif
 
 ; Palette values (I G R B in bits 6, 4, 2, 0)
 PAL_BLACK       equ     $00
@@ -82,7 +99,7 @@ STATUS_LINE     equ     0               ; status band: lines 0-7 (rows 0-1)
 PLAY_LINE       equ     12              ; play field: lines 12-179 (rows 3-44)
 PLAY_HEIGHT     equ     168
 PROMPT_LINE     equ     184             ; input band: lines 184-191 (rows 46-47)
-TEXT_COL0       equ     12              ; AGI column 0 in the centred 40-column area
+TEXT_COL0       equ     (TEXT_COLS - 40) / 2  ; AGI column 0 in the centred 40-column area
 
 ; Raster splits: the cursor interrupt comes on line 3 of the cursor's
 ; character row (R10 = 3), at its column. Column 63 is the right edge, so the

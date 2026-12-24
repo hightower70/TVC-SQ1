@@ -26,7 +26,11 @@
         ; band; 23 and 24 (below AGI's input line) go over play rows 20, 21.
         ;*********************************************************************
 
+        ifdef   TEXT4
+PRINT_WIDTH     equ     38              ; popup text: columns (AGI: 30; the box + frame in 42)
+        else
 PRINT_WIDTH     equ     50              ; popup text: columns (AGI: 30; wider boxes cover less)
+        endif
 PRINT_LINES     equ     19              ; most lines (the band then fills the play field)
 MAX_SPLITS      equ     16
 ROW_PLAY0       equ     3               ; CRTC rows of the play field: 3..44
@@ -151,7 +155,7 @@ SB_ENTRY:
         or      a
         ld      b, MODE_16
         jr      z, SB_MODE
-        ld      b, MODE_2
+        ld      b, MODE_TEXT
 SB_MODE:
         ld      (hl), b
         inc     hl
@@ -1034,7 +1038,7 @@ BOX_OPEN:
         add     a, 2
         ld      (BOX_W), a
         ld      b, a
-        ld      a, SCREEN_WIDTH
+        ld      a, TEXT_COLS
         sub     b
         srl     a
         ld      (BOX_C0), a
@@ -1155,6 +1159,81 @@ DRAW_BOX:
         add     a, a
         dec     a
         ld      (DB_BOT), a             ; last line
+        ifdef   TEXT4
+        ld      a, (BOX_C0)             ; x0 = 6 * BOX_C0 + TEXT_X0, width 6 * BOX_W
+        ld      b, a
+        add     a, a
+        add     a, b
+        add     a, a
+        add     a, TEXT_X0
+        ld      (DB_X0), a
+        ld      a, (BOX_W)
+        ld      b, a
+        add     a, a
+        add     a, b
+        add     a, a
+        ld      (DB_XW), a
+        ld      a, (DB_TOP)
+DBX_LINE:                               ; (the same box as in the 2-colour mode:
+        ld      (DB_Y), a               ; white, a black frame 2 pixels in)
+        ld      hl, DB_TOP
+        cp      (hl)
+        jr      z, DBX_OUTER
+        ld      hl, DB_BOT
+        cp      (hl)
+        jr      z, DBX_OUTER
+        ld      a, (DB_TOP)
+        inc     a
+        ld      b, a
+        ld      a, (DB_Y)
+        cp      b
+        jr      z, DBX_FRAME
+        ld      a, (DB_BOT)
+        dec     a
+        ld      b, a
+        ld      a, (DB_Y)
+        cp      b
+        jr      z, DBX_FRAME
+        ld      l, TEXT_SOLID           ; the frame's sides
+        call    DBX_WHOLE
+        ld      a, (DB_X0)
+        add     a, 2
+        ld      c, a
+        ld      l, 0
+        call    DBX_2
+        ld      a, (DB_X0)
+        ld      hl, DB_XW
+        add     a, (hl)
+        sub     4
+        ld      c, a
+        ld      l, 0
+        call    DBX_2
+        jr      DBX_NEXT
+DBX_FRAME:                              ; the frame's top and bottom
+        ld      l, 0
+        call    DBX_WHOLE
+        ld      a, (DB_X0)
+        ld      c, a
+        ld      l, TEXT_SOLID
+        call    DBX_2
+        ld      a, (DB_X0)
+        ld      hl, DB_XW
+        add     a, (hl)
+        sub     2
+        ld      c, a
+        ld      l, TEXT_SOLID
+        call    DBX_2
+        jr      DBX_NEXT
+DBX_OUTER:
+        ld      l, TEXT_SOLID
+        call    DBX_WHOLE
+DBX_NEXT:
+        ld      a, (DB_Y)
+        ld      hl, DB_BOT
+        cp      (hl)
+        inc     a
+        jp      c, DBX_LINE             ; (C from the cp: inc keeps it)
+        else
         ld      a, (DB_TOP)
 DBX_LINE:
         ld      (DB_Y), a
@@ -1217,6 +1296,7 @@ DBX_MID:
         cp      (hl)
         inc     a
         jp      c, DBX_LINE             ; (C from the cp: inc keeps it)
+        endif
         ld      a, $ff                  ; the text: black on white
         ld      (TEXT_INVERSE), a
         ld      ix, LINES
@@ -1258,6 +1338,22 @@ DB_Y            db      0
 DB_L            db      0
 DB_M            db      0
 DB_R            db      0
+        ifdef   TEXT4
+DB_X0           db      0
+DB_XW           db      0
+
+DBX_WHOLE:                              ; L - ink: the box's width on line DB_Y
+        ld      a, (DB_XW)
+        ld      b, a
+        ld      a, (DB_X0)
+        ld      c, a
+        jr      DBX_SPAN
+DBX_2:                                  ; 2 pixels from C
+        ld      b, 2
+DBX_SPAN:
+        ld      a, (DB_Y)
+        jp      SPAN4
+        endif
 
         ; B characters from HL at video address DE (glyph by glyph).
         ; Destroys: A, B, DE, HL
@@ -1654,7 +1750,7 @@ STU_DRAW:
         VID_IN
         ld      a, STATUS_LINE
         ld      b, 8
-        ld      c, $ff
+        ld      c, TEXT_SOLID
         call    FILL_LINES
         ld      a, $ff
         ld      (TEXT_INVERSE), a
