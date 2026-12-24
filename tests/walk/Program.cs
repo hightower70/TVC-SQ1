@@ -15,6 +15,8 @@ using YATE.Expansion.NanoSD;
 //   key NAME [N]           press a key (Up, Left, F1, Escape, Return, ...), then run N frames (default 10)
 //   until COND [N]         run until COND holds, at most N frames (default 1500); fails if it does not
 //   expect COND            fails if COND does not hold now
+//   checkpoint [off]       a state to go back to; require COND [tries N]: if COND does not hold, back
+//                          to the checkpoint and on a little later, at most N times (default 40)
 //   shot FILE              screenshot
 //   save FILE              machine state
 //   mark TEXT              print TEXT with the frame and the game's state
@@ -153,16 +155,23 @@ for (int index = start; index < script.Length && !failed; index++)
                 await ClearBoxes();
             }
 
-            machine.Session.TypeKeys([KeyboardText.ParseKey(k[0], 5)]);
-            await Run(k.Length > 1 ? int.Parse(k[1]) : 10);
-
-            // an arrow: ego walks that way (v6); a press can be lost (or stop a walk the same way)
+            // an arrow: ego walks that way (v6); a press can be lost (or stop a walk the same way:
+            // so none while ego already goes that way under the keys' control)
             int wanted = k[0] switch { "Up" => 1, "Right" => 3, "Down" => 5, "Left" => 7, _ => 0 };
+            if (wanted == 0 || Read(Vars + 6) != wanted || Read(symbols["PLAYER_CONTROL"]) == 0)
+            {
+                machine.Session.TypeKeys([KeyboardText.ParseKey(k[0], 5)]);
+            }
+
+            await Run(k.Length > 1 ? int.Parse(k[1]) : 10);
+            await ArrowTaken(wanted);
+
             for (int tries = 0; wanted != 0 && tries < 3 && Read(Vars + 6) != wanted; tries++)
             {
                 await ClearBoxes();
                 machine.Session.TypeKeys([KeyboardText.ParseKey(k[0], 5)]);
                 await Run(15);
+                await ArrowTaken(wanted);
             }
 
             break;
@@ -304,9 +313,16 @@ for (int index = start; index < script.Length && !failed; index++)
             (checkpointLine, checkpointAutoOk, checkpointFrame, attempts) = (index, autoOk, frame, 0);
             break;
         case "require":
+            // require COND [tries N]: at most N goes again from the checkpoint (default 40)
+            Match rq = Regex.Match(rest, @"^(.*?)\s+tries\s+(\d+)$");
+            if (rq.Success)
+            {
+                rest = rq.Groups[1].Value;
+            }
+
             if (!Holds(rest))
             {
-                if (checkpoint == null || attempts >= 40)
+                if (checkpoint == null || attempts >= (rq.Success ? int.Parse(rq.Groups[2].Value) : 40))
                 {
                     Fail($"require {rest}" + (checkpoint == null ? "" : $": not in {attempts + 1} tries"));
                     break;
@@ -419,6 +435,16 @@ async Task Run(int frames)
 }
 
 // with autook: a box still up would take the next key for itself
+// An arrow tap is kept (CURSOR_DOWN) until a cycle takes it: wait for that before looking
+// at v6, or a press again would stop the walk the first one started
+async Task ArrowTaken(int wanted)
+{
+    for (int f = 0; wanted != 0 && f < 40 && (machine.Session.IsTyping || Read(symbols["CURSOR_DOWN"]) != 0); f++)
+    {
+        await Run(1);
+    }
+}
+
 async Task ClearBoxes()
 {
     for (int tries = 0; autoOk && tries < 10 && Read(winOpen) != 0; tries++)

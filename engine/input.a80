@@ -88,6 +88,20 @@ KS_ROW_NEXT:
         inc     de
         bit     6, c
         jr      z, KS_ROW
+        ; The cursor keys (row 8) are not queued: those that went down are
+        ; kept for READ_INPUT (cycle.a80), so a tap shorter than a cycle
+        ; still steers the ego
+        ld      hl, KEY_PREV_CUR
+        ld      a, (hl)
+        cpl
+        ld      b, a
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)
+        ld      (hl), a
+        and     b
+        and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
+        inc     hl                      ; CURSOR_DOWN
+        or      (hl)
+        ld      (hl), a
         ret
 
         ; C = key index (row * 8 + bit): its code into the queue
@@ -188,11 +202,18 @@ KEY_GET:
 KEY_FLUSH:
         di
         ld      hl, KEY_PREV
-        ld      b, 8 + 2                ; KEY_PREV, KEY_HEAD, KEY_TAIL
+        ld      b, 8
 KF_ZERO:
         ld      (hl), 0
         inc     hl
         djnz    KF_ZERO
+        ld      a, (KEY_NOW + KEY_ROW_CURSOR)   ; a cursor key held down is not a new one
+        ld      (hl), a                 ; KEY_PREV_CUR
+        inc     hl
+        ld      (hl), 0                 ; CURSOR_DOWN
+        xor     a
+        ld      (KEY_HEAD), a
+        ld      (KEY_TAIL), a
         ei
         ret
 

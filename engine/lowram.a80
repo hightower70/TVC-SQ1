@@ -59,6 +59,8 @@ STAT_BUF        ds      24
         ; input.a80
 KEY_NOW         ds      10              ; rows 0-9, 1 = down
 KEY_PREV        ds      8
+KEY_PREV_CUR    ds      1               ; row 8 (the cursor keys) as last scanned
+CURSOR_DOWN     ds      1               ; the cursor keys that went down since READ_INPUT
 KEY_BUF         ds      2 * KEY_QUEUE
 INPUT_LINE      ds      INPUT_MAX + 1
 LAST_LINE       ds      INPUT_MAX + 1

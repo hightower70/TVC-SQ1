@@ -263,17 +263,29 @@ A_PLAYER_CONTROL:
         ;---------------------------------------------------------------------
         ; Keys: a cursor key pressed (not held) sets v6 to its direction, or
         ; stops the ego if it already goes that way (as on the PC); two
-        ; keys together give the diagonals
+        ; keys together give the diagonals. A key that went down since the
+        ; last cycle counts even if it is up again (CURSOR_DOWN, input.a80)
 READ_INPUT:
+        ld      hl, CURSOR_DOWN
+        di
+        ld      a, (hl)
+        ld      (hl), 0
+        ei
+        ld      hl, KEYS_HELD
+        or      a
+        jr      nz, RI_DOWN             ; went down (again): a press even if held before
         ld      a, (KEY_NOW + KEY_ROW_CURSOR)   ; (the interrupt's scan, input.a80)
         and     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
-        ld      hl, KEYS_HELD
         ld      b, (hl)
         ld      (hl), a
         cp      b
         ret     z                       ; no change
         or      a
         ret     z                       ; released: keep going
+        jr      RI_PRESS
+RI_DOWN:
+        ld      (hl), a
+RI_PRESS:
         ld      a, (PLAYER_CONTROL)
         or      a
         ret     z
