@@ -1918,6 +1918,59 @@ screens differ only in the animated objects. Sweep of all rooms: no
 crash, the screens looked right (room 99 ends in the game's restart as
 before).
 
+**Steps 7 to 9: the room file carries the messages and views
+(2026-12-24).** With the compose buffer gone every room had at least
+2.6 KB spare below $C000 and 3 KB in U3, so the measurements changed
+the plan:
+
+- **Kept from 15.7:** one file per room, read in one pass at the room
+  change; picture 80 left out of room 8 (manifest "skip_pictures").
+- **Changed:** the file stays a buffered CAS file (tape, NanoSD and disk
+  all read it; YATE reads plain files too, but nothing gains from it).
+  The packed priority data stays with the picture in U3, not first in
+  the file (U3 has room for it; draw.pic unpacks it from there). Room
+  27's pictures (5,611 bytes) overflow U3: its priority data goes to the
+  low part. The SN streams stay in their S file, read at the room change
+  into the heap (no room is short of heap now); the video RAM place for
+  them is not needed.
+- **Logic 0's messages** (3,488 bytes) live in U3 from start (L0_MSGS,
+  PIC_STORE's start; copied from an image in AGI.CAS). A room file's U3
+  part follows them (ROOM_U3, 5,216 bytes).
+- **The file:** words and sounds, then the U3 part (read into PRI_BUF,
+  copied up between two ROM calls with the paging put back:
+  ROOM_U3_PART), then the unit. The U3 part is assembled for ROOM_U3
+  (disp): no relocation at the load.
+- **What a room carries** (roomunits.py, the order is the priority):
+  its pictures; then its own logic's messages, the other logics'
+  messages (smallest first), the shared logics' views loaded during
+  play (outside an isset(f5) block), the shared views loaded at entry.
+  Each goes to U3 while it fits (python counts), else below the heap
+  where the heap keeps LOOP_NEED + 512 (the assembler decides there:
+  only it knows the logics' size), else stays in its M or V file. The
+  unit's lists say where (RH_MSGS, new: db logic, dw address; address 0:
+  the file); MF_FIND copies a message from memory, MSG_LOAD reads the
+  file as before; VIEW_ADDR goes to the files for an address 0.
+- **Ego's view** is still read from its V file when the room lacks it,
+  at the room change (OBJECTS_NEW_ROOM gives ego its view again).
+  Carrying every view ego may wear (EGO_VIEWS: the alien uniforms) into
+  every room was tried and dropped: it bloats each file for views
+  rarely worn.
+
+The full build: 251 of 252 message blocks in memory (room 70 leaves its
+own, 2.1 KB, in M070); the shared views left in files are in rooms 19,
+24, 34, 49, 50, 53, 55 and 57, mostly the alien views logic 119 loads at
+entry (room 53 still reads view 169 during play).
+
+Checked: the 2-room tests unchanged; the sweep of all rooms (no crash,
+the screens as before); NanoSD in slot 1 (rooms 1, 2, 3, 24, 53, 27);
+the SN card. A probe on MSG_LOAD and on VIEW_LOAD's file open over the
+whole sweep: messages read from files only in the intro (before the
+first room) and in room 70; every view read is at a room change (the
+read follows the room file's, which takes about 100 frames on the
+card). The slot machine (room 75) shows the play field in the 2-colour
+mode for single frames, in the build before this step too: a split
+interrupt arriving late, to look at separately.
+
 ### 15.6 Risks
 
 - **Room 24 has 22 bytes spare** (budget.py; roomparts.py, counting the

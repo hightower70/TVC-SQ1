@@ -14,12 +14,14 @@
         ;   +10 dw  end of the unit: the loop heap starts there
         ;   +12 dw  views loaded from files (VIEW_LOAD) leave the loop heap
         ;           at least PIC_DATA + this
-        ;   +14 dw  the packed pictures, the last part: copied to PIC_STORE
-        ;           (U3) at the load, the loop heap starts there
+        ;   +14 dw  PIC_DATA: the unit's end, the loop heap starts there
+        ;           (the U3 part, before the unit in the file: ROOM_U3_PART)
+        ;   +16 dw  messages: db count, then db logic, dw address (0: in its
+        ;           M file) each (message.a80)
         ;
-        ; The room's word list is a file of its own ("W001" ...): read
-        ; into PRI_BUF before the unit (nothing is there yet) and copied
-        ; into the video RAM (WORDS_VADDR, parser.a80).
+        ; The file: dw length, the room's word list and sounds (read into
+        ; PRI_BUF, copied into the video RAM: WORDS_VADDR, parser.a80);
+        ; dw length, the U3 part (ROOM_U3_PART); dw load address, the unit.
         ; The unit is loaded after the priority data (PRI_BUF, at the start
         ; of the transient area), so its address depends on the room.
         ;
@@ -39,6 +41,7 @@ RH_NPICS        equ     9
 RH_END          equ     10
 RH_LOOP_NEED    equ     12
 RH_PIC_DATA     equ     14
+RH_MSGS         equ     16
 
 OS_CAS_BKIN     equ     $d2
 OS_CAS_OPEN     equ     $d3
@@ -77,6 +80,9 @@ ROOM_LOAD:
         or      a
         jp      nz, RL_FAIL
         call    ROOM_WORDS              ; the file starts with them
+        or      a
+        jp      nz, RL_FAIL_CLOSE
+        call    ROOM_U3_PART            ; then the U3 part
         or      a
         jp      nz, RL_FAIL_CLOSE
         ld      de, LD_ADDR             ; where the unit goes
@@ -126,92 +132,54 @@ RL_READ:
         ld      (ROOM_HDR), hl
         ld      a, c
         ld      (ROOM_NOW), a
-        call    PICS_UP
+        ld      hl, (ROOM_HDR)          ; the heap starts after the unit
+        ld      de, RH_PIC_DATA
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
         ld      (HEAP_BASE), hl
         ld      (HEAP_LOW), hl
         ld      (HEAP_PTR), hl
         scf
         ret
 
-        ; The unit's packed pictures (its last part, PIC_DATA .. the end)
-        ; to PIC_STORE in U3, where show.pic unpacks them into the video
-        ; RAM (not from U2: the video RAM pages in over it); their entries
-        ; moved with them. Output: HL = PIC_DATA (the loop heap starts
-        ; there). Destroys: A, BC, DE
-PICS_UP:
-        ld      hl, (ROOM_HDR)
-        ld      de, RH_END
-        add     hl, de
-        ld      c, (hl)
-        inc     hl
-        ld      b, (hl)                 ; BC = the end
-        inc     hl
-        inc     hl
-        inc     hl
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)                 ; DE = PIC_DATA (RH_PIC_DATA)
-        push    de
-        ld      h, b
-        ld      l, c
+        ; The room file is open, the words read: its second part, dw length,
+        ; the U3 part (pictures, messages, views: assembled for ROOM_U3),
+        ; read into PRI_BUF (free: the unit is read next) and copied up at
+        ; once, with the paging put back between the ROM's calls (it pages
+        ; out U3). Output: A = 0, or the ROM's error. Destroys: BC, DE, HL
+ROOM_U3_PART:
+        ld      de, LD_ADDR             ; (its length, for now)
+        ld      bc, 2
+        rst     $30
+        db      OS_CAS_BKIN
         or      a
-        sbc     hl, de
-        ld      b, h
-        ld      c, l                    ; BC = their bytes
-        ex      de, hl
-        ld      de, PIC_STORE
+        ret     nz
+        ld      bc, (LD_ADDR)
         ld      a, b
         or      c
-        jr      z, PU_MOVED
-        ldir
-PU_MOVED:
-        pop     de                      ; DE = PIC_DATA
-        push    de
-        ld      hl, PIC_STORE
+        ret     z
+        ld      de, PRI_BUF
+        rst     $30
+        db      OS_CAS_BKIN
         or      a
-        sbc     hl, de
-        ld      (PU_DELTA), hl
-        ld      hl, (ROOM_HDR)
-        ld      de, RH_NPICS
-        add     hl, de
-        ld      b, (hl)                 ; B = entries
-        dec     hl
-        ld      a, (hl)
-        dec     hl
-        ld      l, (hl)
-        ld      h, a                    ; HL = the first (RH_PICS)
-        inc     b
-        dec     b
-        jr      z, PU_DONE
-PU_ENTRY:
-        call    PU_WORD                 ; visual
-        call    PU_WORD                 ; priority
-        ld      de, PIC_ENTRY - 4
-        add     hl, de
-        djnz    PU_ENTRY
-PU_DONE:
-        pop     hl                      ; HL = PIC_DATA
+        ret     nz
+        ld      a, (P_SAVE)             ; the ROM's paging, kept
+        push    af
+        ld      a, (ROM_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ld      hl, PRI_BUF
+        ld      de, ROOM_U3
+        ld      bc, (LD_ADDR)
+        ldir
+        pop     af
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        xor     a
         ret
-PU_WORD:
-        push    hl
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        ex      de, hl
-        push    bc
-        ld      bc, (PU_DELTA)
-        add     hl, bc
-        pop     bc
-        ex      de, hl
-        ld      (hl), d
-        dec     hl
-        ld      (hl), e
-        pop     hl
-        inc     hl
-        inc     hl
-        ret
-
-PU_DELTA        dw      0
 
         ; The room file is open: its first part, dw length, the word list
         ; and sounds, into the video RAM through PRI_BUF (free: the

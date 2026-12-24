@@ -563,7 +563,11 @@ VIEW_ADDR:
         ld      e, RH_VIEWS
         call    ROOM_FIND
         ex      de, hl
-        jr      c, VA_DONE
+        jr      nc, VA_FILES
+        ld      a, h                    ; (0: the room file left it in its own)
+        or      l
+        jr      nz, VA_DONE
+VA_FILES:
         ld      a, (VL_NUM)             ; loaded from its file?
         ld      c, a
         ld      a, (DV_COUNT)
@@ -698,8 +702,9 @@ VL_ROOM:
         call    LOOP_FLOOR
         jr      VR_FLOOR
 
-        ; DE = the lowest address the top of the heap may come down to: the
-        ; unit's end or PIC_DATA + LOOP_NEED, the higher. Destroys: A, BC, HL
+        ; DE = the lowest address the top of the heap may come down to:
+        ; PIC_DATA (the heap's start: the U3 part went up) + LOOP_NEED.
+        ; Destroys: A, BC, HL
 LOOP_FLOOR:
         ld      hl, (ROOM_HDR)
         ld      de, RH_PIC_DATA
@@ -715,21 +720,6 @@ LOOP_FLOOR:
         ld      h, (hl)
         ld      l, a
         add     hl, de
-        push    hl
-        ld      hl, (ROOM_HDR)
-        ld      bc, RH_END
-        add     hl, bc
-        ld      a, (hl)
-        inc     hl
-        ld      h, (hl)
-        ld      l, a
-        pop     de
-        or      a                       ; the higher of the two
-        sbc     hl, de
-        add     hl, de
-        jr      nc, LF_HIGH
-        ex      de, hl
-LF_HIGH:
         ex      de, hl                  ; DE = the floor
         ret
 VR_FLOOR:

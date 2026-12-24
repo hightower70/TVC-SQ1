@@ -7,9 +7,11 @@
         ;   %m<n>   message n of the same logic (nests up to MSG_DEPTH)
         ;
         ; The packed messages of a logic are in its file M<nnn> (each
-        ; 0-terminated); a print reads the one it needs into MSG_BUF
-        ; (MSG_LOAD: the file is read up to it, the operating system has no
-        ; seek). The logic keeps its table: db count, db logic number, then
+        ; 0-terminated), and in memory: logic 0's in U3 (L0_MSGS, from
+        ; start), the room's logics' in the room file where they fit (its
+        ; RH_MSGS list). A print copies the one it needs into MSG_BUF, or
+        ; reads it from the file (MSG_LOAD: the file is read up to it, the
+        ; operating system has no seek). The logic keeps its table: db count, db logic number, then
         ; count + 1 dw offsets in the file (message i is bytes
         ; offset[i - 1] .. offset[i]; none if equal). The table's address is
         ; the running logic's CUR_MSGS; a table below $1000 is in the free
@@ -273,6 +275,52 @@ MF_RAM:
         jr      c, MF_NONE
         ld      b, h
         ld      c, l
+        ld      a, (MF_LOGIC)           ; in memory? (logic 0's in U3, the room
+        or      a                       ; file's in its list)
+        ld      hl, L0_MSGS
+        jr      z, MF_HELD
+        push    bc
+        push    de
+        ld      b, a
+        ld      hl, (ROOM_HDR)
+        ld      a, h
+        or      l
+        jr      z, MF_FILE
+        ld      de, RH_MSGS
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        call    LIST_FIND
+        jr      nc, MF_FILE
+        ld      a, d
+        or      e
+        jr      z, MF_FILE              ; (left in its file)
+        ex      de, hl
+        pop     de
+        pop     bc
+MF_HELD:
+        add     hl, de                  ; HL = the message: BC bytes to MSG_TOP
+        push    hl
+        ld      hl, (MSG_TOP)
+        add     hl, bc
+        ld      de, MSG_BUF + MSG_BUF_SIZE + 1
+        or      a
+        sbc     hl, de
+        pop     hl
+        ccf
+        ret     c                       ; (no room)
+        ld      de, (MSG_TOP)
+        push    de
+        ldir
+        ld      (MSG_TOP), de
+        pop     hl
+        or      a
+        ret
+MF_FILE:
+        pop     de
+        pop     bc
         ld      a, (MF_LOGIC)
         jp      MSG_LOAD
 MF_NONE:

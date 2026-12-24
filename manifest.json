@@ -331,6 +331,9 @@
     "vram_messages": [
       0
     ],
+    "skip_pictures": {
+      "8": [80]
+    },
     "disk_views": {
       "1": [
         3,

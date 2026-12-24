@@ -67,8 +67,8 @@ PIC_NEED        equ     PIC.PIC_FREE + PIC.PS_PIECE_SIZE - PIC.PIC_START   ; AGI
 ; U3 (RAM at $C000 all the time)
 GROUP_BUF       equ     $c000           ; sprite.a80's group buffer (64-aligned: no line of a stride <= 64 crosses a page)
 GROUP_SIZE      equ     2048
-PIC_STORE       equ     GROUP_BUF + GROUP_SIZE  ; the room's packed pictures (loader.a80: PICS_UP)
-PIC_STORE_SIZE  equ     PRI_SPAN - PIC_STORE
+PIC_STORE       equ     GROUP_BUF + GROUP_SIZE  ; logic 0's messages (L0_MSGS), then a room file's U3
+                                        ; part (ROOM_U3: pictures, messages, views; build/rooms.a80)
 PRI_SPAN        equ     $ea00           ; 256-aligned
 COLOUR16        equ     $eb00           ; 256-aligned
 BYTE_MASKS      equ     $f800           ; byte cels' mask tables (up to 3)
@@ -124,6 +124,10 @@ START:
         ld      de, ITEM_VNAMES
         ld      bc, ITEM_NAMES_SIZE
         call    COPY_TO_VRAM
+        ld      hl, L0_IMAGE            ; logic 0's messages to U3 (message.a80)
+        ld      de, L0_MSGS
+        ld      bc, L0_MSG_SIZE         ; (not 0: asserted)
+        ldir
         call    CTRL_INIT
         call    ITEMS_INIT
         ifdef   MSG_TEST
@@ -180,6 +184,11 @@ VMSG_SIZE       equ     $
 ITEM_NAMES_IMAGE:                       ; the item names (ITEM_VNAMES), transient too
         include "build/objnames.a80"
         assert  ITEM_NAMES_IMAGE + ITEM_NAMES_SIZE <= HEAP_END
+L0_IMAGE:                               ; logic 0's messages (its M file), copied to U3 at start
+        incbin  "M000.CAS", 128
+        assert  $ - L0_IMAGE == L0_MSG_SIZE
+        assert  L0_MSG_SIZE > 0
+        assert  $ <= HEAP_END
         assert  PROGRAM_END <= VIDEOMEM
         assert  VMSG_IMAGE + VMSG_SIZE <= HEAP_END
         outend

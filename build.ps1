@@ -29,10 +29,10 @@ if ($LASTEXITCODE -ne 0) { throw "view2tvc failed" }
 
 $defs = @()
 if ($Game) {
-    & python tools\roomunits.py
-    if ($LASTEXITCODE -ne 0) { throw "roomunits failed" }
     & python tools\logic2z80.py
     if ($LASTEXITCODE -ne 0) { throw "logic2z80 failed" }
+    & python tools\roomunits.py                 # (after logic2z80: the room files carry the M files' messages)
+    if ($LASTEXITCODE -ne 0) { throw "roomunits failed" }
     & python tools\objects.py
     if ($LASTEXITCODE -ne 0) { throw "objects failed" }
     $src = "agi"; $cas = "AGI.CAS"
