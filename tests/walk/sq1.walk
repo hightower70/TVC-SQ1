@@ -937,3 +937,201 @@ enter 35 100
 wait 50
 expect v42=0
 save r35.st
+
+# --- Room 35, Ulence Flats: off the skimmer (and stop: ego keeps the skimmer's way).
+# A dealer offers 30 buckazoids; refused, he comes back later with a jetpack as well (+5).
+wait 400
+type exit skimmer
+halt
+wait 20
+until v58=4 3000
+wait 30
+type no
+until v58=7 12000
+wait 30
+type yes
+wait 300
+expect score=115
+save flats.st
+
+# --- Into the bar (room 70): its door is a signal line at x 107, y 110..119.
+key Up 10
+until y<=118 900
+halt
+key Right 10
+enter 70 1500
+wait 50
+halt
+
+# --- At the counter (101..108 x 147..167) three beers (2 buckazoids each); over the third
+# ego overhears a story (+5).
+key Right 10
+until x>=102 900
+halt
+key Down 10
+until y>=148 900
+halt
+until f41=1 3000
+type buy beer
+wait 50
+type drink beer
+wait 100
+until f41=1 3000
+type buy beer
+wait 50
+type drink beer
+wait 100
+until f41=1 3000
+type buy beer
+wait 50
+type drink beer
+wait 100
+expect score=120
+
+# --- The slot machine (its signal line: x 128..131, y 142; room 75). F8 (Alt+8 here)
+# bets 3; a losing spin is played again from before it, until 250 buckazoids (above
+# 249 the machine is "out of order").
+key Up 10
+until y<=142 900
+halt
+key Right 10
+enter 75 1500
+wait 100
+label spin
+if v124>=250 then goto rich
+checkpoint
+keep had v124
+key Alt+8
+wait 30
+until f126=0 1000
+require v124>had
+checkpoint off
+goto spin
+label rich
+save rich.st
+
+# --- Out of the machine (F10) and the bar (its left edge), across Ulence Flats to Tiny's
+# lot (room 34). His cheap ship (99; 81..143 x 130..155) breaks down when boarded, and he
+# credits 70 towards the one on his other lot (room 37, up): 144 then (+4).
+key Alt+0
+enter 70 1500
+wait 50
+key Down 10
+until y>=143 900
+halt
+key Left 10
+enter 35 1500
+wait 20
+halt
+key Left 10
+enter 34 1500
+wait 20
+halt
+key Down 10
+until y>=135 900
+halt
+key Left 10
+until x<=110 900
+halt
+wait 50
+type buy ship
+wait 300
+expect v124=151
+type enter ship
+until f66=1 3000
+wait 100
+expect v71=70
+key Up 10
+enter 37 1500
+wait 50
+halt
+wait 100
+type buy ship
+wait 300
+expect score=124
+save ship.st
+
+# --- Back to the slot machine for the droid's price: Tiny's lots to the bar.
+key Down 10
+enter 34 1500
+wait 50
+halt
+key Right 10
+enter 35 1500
+wait 20
+halt
+key Right 10
+until x>=62 900
+halt
+key Down 10
+until y>=112 900
+halt
+key Right 10
+enter 70 1500
+wait 50
+halt
+until f40=0 9000   # someone else is at the machine (and stands on its line)
+key Right 10
+until x>=123 900
+halt
+key Down 10       # the barrier under the machine (y 143) stops ego on its line's row
+enter 75 1500
+wait 100
+label spin2
+if v124>=45 then goto paid
+checkpoint
+keep had v124
+key Alt+8
+wait 30
+until f126=0 1000
+require v124>had
+checkpoint off
+goto spin2
+label paid
+key Alt+0
+enter 70 1500
+wait 50
+
+# --- Out of the bar again, up past room 38 to room 39, and into Droids-B-Us (room 71; its
+# door: 28..90 x 125..138 at room 39's horizon). The sale droids are on the balcony; the
+# flight-systems one (93..114 x 65..69) is the pilot (36 with the coupon; +4).
+wait 50
+key Up 10
+until y<=131 900
+halt
+key Left 10
+enter 35 1500
+wait 20
+halt
+key Left 10
+until x<=48 900
+halt
+key Up 10
+enter 38 1500
+wait 20
+halt
+key Right 10
+enter 39 1500
+wait 20
+halt
+key Right 10
+until x>=36 900
+halt
+key Up 10
+enter 71 1500
+wait 50
+halt
+wait 200
+key Right 10
+until x>=121 900
+halt
+key Up 10
+until y<=69 900
+halt
+key Left 10
+until x<=110 900
+halt
+type buy droid
+wait 200
+expect score=128
+save droid.st

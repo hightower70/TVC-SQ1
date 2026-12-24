@@ -54,6 +54,7 @@ long frame = 0;
 int lineNo = 0;
 bool failed = false;
 byte[] checkpoint = null;
+Dictionary<string, int> kept = [];
 int checkpointLine = 0, attempts = 0;
 bool checkpointAutoOk = false;
 long checkpointFrame = 0;
@@ -184,6 +185,13 @@ for (int index = 0; index < script.Length && !failed; index++)
         case "save":
             File.WriteAllBytes(rest, machine.Session.SaveState());
             break;
+        case "keep":
+        {
+            // keep NAME VALUE: remembers a value now; conditions can name it (v124>had)
+            string[] k = rest.Split(' ');
+            kept[k[0]] = Value(k[1]);
+            break;
+        }
         case "mark":
             break;
         case "watch":
@@ -242,7 +250,7 @@ for (int index = 0; index < script.Length && !failed; index++)
         case "require":
             if (!Holds(rest))
             {
-                if (checkpoint == null || attempts >= 20)
+                if (checkpoint == null || attempts >= 40)
                 {
                     Fail($"require {rest}" + (checkpoint == null ? "" : $": not in {attempts + 1} tries"));
                     break;
@@ -253,7 +261,7 @@ for (int index = 0; index < script.Length && !failed; index++)
                 machine.Session.LoadState(checkpoint);
                 (autoOk, frame) = (checkpointAutoOk, checkpointFrame);
                 Console.WriteLine($"     require {rest}: no, try {attempts + 1} from line {checkpointLine + 1}");
-                await Run(7 * attempts);
+                await Run(7 * attempts * attempts % 997 + attempts);   // spread out: nearby frames can roll alike
                 index = checkpointLine;
                 continue;
             }
@@ -356,6 +364,7 @@ byte Read(int address) => machine.Core.Memory.Read((ushort)address);
 
 int Value(string name) => name switch
 {
+    _ when kept.ContainsKey(name) => kept[name],
     "x" => Read(Ego + 1),
     "y" => Read(Ego + 2),
     "room" => Read(Vars),
@@ -372,13 +381,13 @@ bool Holds(string cond)
 {
     foreach (string part in Regex.Split(cond, @"\s+and\s+"))
     {
-        Match m = Regex.Match(part.Trim(), @"^(\w+)\s*(<=|>=|!=|=|<|>)\s*(\d+)$");
+        Match m = Regex.Match(part.Trim(), @"^(\w+)\s*(<=|>=|!=|=|<|>)\s*(\w+)$");
         if (!m.Success)
         {
             throw new ArgumentException($"line {lineNo}: cannot read {part}");
         }
 
-        int a = Value(m.Groups[1].Value), b = int.Parse(m.Groups[3].Value);
+        int a = Value(m.Groups[1].Value), b = int.TryParse(m.Groups[3].Value, out int n) ? n : Value(m.Groups[3].Value);
         bool ok = m.Groups[2].Value switch
         {
             "=" => a == b, "!=" => a != b, "<" => a < b, ">" => a > b, "<=" => a <= b, _ => a >= b
