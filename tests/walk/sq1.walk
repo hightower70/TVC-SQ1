@@ -564,8 +564,352 @@ halt
 key Up 10
 until y<=47 900
 halt
+
+# --- Room 19: from the mesa, push the rock off the bridge onto the spider droid below,
+# which has followed ego since the landing (f97). Done now, on the way east: the
+# natural bridge (x 75..76) wears with each crossing (v112) and gives way on the fifth.
+key Right 10
+until x>=41 900
+halt
+key Down 10
+until y>=59 900
+halt
+checkpoint
+typeword push rock
+until x16>=40 and x16<=50 and y16>=140 and y16<=148 3000
+key Return
+wait 400
+require f165=1
+checkpoint off
+expect score=58
+key Up 10
+until y<=47 900
+halt
 key Right 10
 enter 20 2500
 wait 10
 halt
 save r20.st
+
+# --- Down the cliff path: room 20's mesa to room 23, where the foot of the path
+# (14..48 x 133) takes ego off the mesa (f92).
+key Right 10
+until x>=26 900   # 25..27 lead straight down
+halt
+key Down 10
+enter 23 1500
+wait 20
+halt
+key Down 10
+until y>=101 900
+halt
+key Left 10
+until x<=34 900   # 33..34 lead straight down
+halt
+key Down 10
+until y>=131 900
+halt
+key Left 10
+until x<=28 900
+halt
+key Down 10
+until y>=134 900
+halt
+wait 10
+expect f92=0
+
+# --- Room 23's horizon leads to room 20's floor. Orat's cave mouth: ego at x 148..150,
+# y 117..130 on any edge but the right (logic 20). Picture 20 is shown from AGI x 24.
+key Down 10
+until y>=136 900
+halt
+key Right 10
+until x>=62 900
+halt
+key Up 10
+enter 20 1500
+wait 20
+halt
+key Up 10
+until y<=124 900
+halt
+key Right 10
+enter 24 1500
+wait 20
+halt
+
+# --- Room 24: Orat. The dehydrated water kills him (f38: he has come out).
+until f38=1 3000
+type throw water
+wait 800
+expect score=63
+key Right 10
+until x>=116 900
+halt
+type get part
+wait 200
+expect score=65
+key Left 10
+until x<=20 900
+halt
+key Up 10      # the way out: a signal line, x 1..26 y 128
+enter 20 1500
+wait 20
+halt
+
+# --- Back up the cliff path (its box 23..49 x 130..132 puts ego on the mesa).
+key Left 10
+until x<=100 900
+halt
+key Down 10
+enter 23 1500
+wait 10
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=28 900
+halt
+key Up 10
+until y<=131 900
+halt
+expect f92=1
+key Right 10
+until x>=33 900
+halt
+key Up 10
+until y<=101 900
+halt
+key Right 10
+until x>=39 900
+halt
+key Up 10
+enter 20 1500
+wait 10
+halt
+key Up 10
+until y<=60 900
+halt
+key Left 10
+enter 19 1500
+wait 10
+halt
+
+# --- Over the bridge for the third time, and round the mesa to the arch again.
+key Up 10
+until y<=59 900
+halt
+key Left 10
+until x<=13 900
+halt
+key Down 10
+until y>=61 900
+halt
+key Left 10
+enter 18 1500
+wait 10
+halt
+key Left 10
+until x<=133 900
+halt
+key Up 10
+enter 15 1500
+wait 10
+halt
+key Left 10
+until x<=139 900
+halt
+key Up 10
+until y<=104 900
+halt
+key Right 10
+enter 16 1500
+wait 10
+halt
+key Up 10
+until y<=61 900
+halt
+key Right 10
+enter 17 1500
+wait 10
+halt
+key Right 10
+until x>=82 900
+halt
+enter 25 1500
+save kerona4.st
+
+# --- Back to the hologram (room 29) the way the first trip went, without its errands.
+
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+key Left 10
+enter 26 1500
+wait 10
+halt
+
+key Left 10
+until x<=66 900
+halt
+key Up 10
+until y<=131 900
+halt
+key Left 10
+until x<=45 900
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=30 900
+halt
+key Up 10
+until y<=136 900
+halt
+key Left 10
+until x<=16 900
+halt
+key Up 10
+enter 27 1500
+wait 50
+halt
+
+key Right 10
+until x>=101 900
+halt
+key Up 10
+until y<=125 900
+halt
+key Left 10
+until x<=61 900
+halt
+key Up 10
+until y<=108 900
+halt
+key Left 10
+until x<=54 900
+halt
+key Up 10
+until y<=106 900
+halt
+key Left 10
+key Left 10
+enter 28 1500
+wait 20
+halt
+
+key Down 10
+until y>=128 900
+halt
+key Left 10
+until x<=66 900
+halt
+key Left 10
+until x<=50 900
+halt
+key Up 10
+until y<=122 900
+halt
+key Left 10
+until x<=29 900
+halt
+key Up 10
+until y<=80 900
+halt
+key Right 10
+until x>=69 900
+halt
+key Up 10
+until y<=62 900
+halt
+key Right 10
+until x>=91 900
+halt
+key Up 10
+until y<=57 900
+halt
+key Right 10
+enter 27 1500
+wait 20
+halt
+
+key Right 10
+until x>=74 900
+halt
+until v31>=25 900
+key Right 10
+until x>=92 300
+halt
+until v32>=22 and v33>=28 2000
+key Right 10
+until x>=145 600
+enter 26 900
+wait 20
+halt
+
+key Right 10
+until x>=49 900
+halt
+key Down 10
+until y>=69 900
+halt
+key Right 10
+enter 29 1500
+
+# --- Room 29: the proof of Orat's defeat, dropped when the hologram asks for it (f39;
+# +10). Then "step forward": up to the hologram's signal line, into room 31.
+until f39=1 3000
+type drop part
+wait 300
+expect score=75
+key Up 10
+enter 31 1500
+wait 50
+save r31.st
+
+# --- Room 31, the Keronians' generator room: the cartridge in the console (75..98 x 114..127;
+# +5; its pages wait for a key; the self-destruct code is 6858), then back out (+5).
+# Aboard the skimmer (107..149 x 122..146) and away: room 78.
+until v39=10 3000
+wait 20
+key Right 10
+until x>=78 900
+halt
+key Up 10
+until y<=125 900
+halt
+type put cartridge in slot
+wait 300
+key Return
+wait 40
+key Return
+wait 40
+key Return
+wait 40
+key Return
+wait 40
+key Return
+wait 40
+until v31=0 3000
+wait 20
+type get cartridge
+wait 100
+key Down 10
+until y>=130 900
+halt
+key Right 10
+until x>=108 900
+halt
+type board skimmer
+wait 50
+type turn key
+enter 78 1500
+wait 50
+save r78.st

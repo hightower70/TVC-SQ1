@@ -86,8 +86,8 @@
       "why": "analysis.json room 19: conflict, to decide (cut/pan)"
     },
     "20": {
-      "offset": 16,
-      "why": "analysis.json room 20: conflict, to decide (cut/pan)"
+      "offset": 24,
+      "why": "24: the mesa path (x 25..41) and Orat's cave mouth (ego at x 148..150, logic 20) both in view"
     },
     "21": {
       "offset": 16,

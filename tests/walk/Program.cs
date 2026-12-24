@@ -74,8 +74,9 @@ for (int index = 0; index < script.Length && !failed; index++)
             await Run(int.Parse(rest));
             break;
         case "type":
+        case "typeword":                // without Enter: `key Return` sends it when the time is right
             await ClearBoxes();
-            machine.Session.TypeKeys(KeyboardText.Parse(rest + "\n"));
+            machine.Session.TypeKeys(KeyboardText.Parse(w[0] == "type" ? rest + "\n" : rest));
             while (machine.Session.IsTyping)
             {
                 await Run(5);
