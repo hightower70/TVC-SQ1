@@ -411,7 +411,10 @@ halt
 # (39..73 x 129..131: it shows ego in view 57, 10 wide), then up the back-wall path
 # (barriers count until ego is in 9..22 x 120..122) into room 27.
 key Left 10
-until x<=66 900
+until x<=67 900
+halt
+if x<=64 then key Right 10     # (a halt may overshoot onto the grate's signal box, x <= 64)
+if x<=64 then wait 3
 halt
 key Up 10
 until y<=131 900
@@ -439,7 +442,7 @@ enter 27 1500
 wait 50
 halt
 
-# --- Room 27 along the bottom to its left edge, room 28.
+# --- Room 27 along the bottom to its left edge, room 28 (the way up needs x >= 61).
 key Right 10
 until x>=101 900
 halt
@@ -447,7 +450,7 @@ key Up 10
 until y<=125 900
 halt
 key Left 10
-until x<=61 900
+until x<=62 900
 halt
 key Up 10
 until y<=108 900

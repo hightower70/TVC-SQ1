@@ -60,7 +60,19 @@ Dictionary<string, int> kept = [];
 int checkpointLine = 0, attempts = 0;
 bool checkpointAutoOk = false;
 long checkpointFrame = 0;
-for (int index = 0; index < script.Length && !failed; index++)
+// --resume (with --from STATE): on after the script's `save STATE` line, the one that made it
+int start = 0;
+if (args.Contains("--resume") && from != null)
+{
+    start = Array.FindIndex(script, s => s.Split('#')[0].Trim() == "save " + Path.GetFileName(from)) + 1;
+    if (start == 0)
+    {
+        Console.WriteLine($"--resume: no `save {Path.GetFileName(from)}` in the script");
+        return 1;
+    }
+}
+
+for (int index = start; index < script.Length && !failed; index++)
 {
     lineNo = index + 1;
     string line = script[index].Split('#')[0].Trim();
@@ -152,8 +164,8 @@ for (int index = 0; index < script.Length && !failed; index++)
             int waited = 0;
             while (!Holds(cond) && waited < limit)
             {
-                await Run(5);
-                waited += 5;
+                await Run(1);           // every frame: ego is stopped where the condition first holds
+                waited += 1;
             }
 
             if (!Holds(cond))
@@ -310,7 +322,10 @@ for (int index = 0; index < script.Length && !failed; index++)
             for (int tries = 0; tries < 6 && Read(Vars + 6) != 0; tries++)
             {
                 machine.Session.TypeKeys([KeyboardText.ParseKey(arrows[Read(Vars + 6)], 5)]);
-                await Run(20);
+                for (int f = 0; f < 20 && Read(Vars + 6) != 0; f++)
+                {
+                    await Run(1);
+                }
             }
 
             if (Read(Vars + 6) != 0)

@@ -2117,13 +2117,39 @@ the message boxes and saves states, so each stretch can be replayed from the
 last one (`--from`). A random roll that goes against the player (a Sarien in
 the doorway) is tried again from a checkpoint, as a player would restore.
 
-**Progress:** Arcada (cartridge, keycard, elevators, bay door, flight suit,
-gadget, airlock, escape pod with autonav) and Kerona as far as the caves:
-score 41 (states arcada1..4, kerona1, kerona2).
+**Progress:** the whole game, start to "THE END", 194 of 202, in stretches
+replayed from saved states: Arcada; Kerona (the caves, Orat, the skimmer, the
+boulders); Ulence Flats (the bar, the slot machine, the ship and the droid);
+space (sector HH, the asteroids, the jetpack to the Deltaur); the Deltaur
+(trunk, laundry, uniform, armory, the guard gassed from the walkway, the
+self-destruct code, the escape). A replay of the whole script from boot on
+the final engine is the check still to pass.
+
+Harness features grown on the way: `label`/`goto`/`if COND then CMD` (with a
+guard against a loop that never ends), `keep NAME VALUE` and named sides in
+conditions, `typeword` (typed, Enter later), checkpoint/`require` with
+spread-out retry delays, `poke` (an engine fix into an old state), and the
+values `control`, `pc`, `sp`, `cN` (a byte as the CPU sees it), `mN`, `bN`.
 
 **Found and fixed on the way:**
 - `random` gave the same numbers in every game: the seed was fixed. It is
   stirred with the frame counter at every call now (AGI seeds from the clock).
+- Loops are fetched lazily (CEL_PTR at draw time, cel sizes for placement
+  from the view tables); AS_NEW carries the background over when a drawn
+  object gets a bigger save buffer.
+- Room 20's picture offset is 24: Orat's cave mouth (ego x 148..150) was in
+  the hidden columns. `tests/walk/hiddenscan.py` checks every room's ego
+  position tests against its hidden columns; room 20 was the only one.
+- A `move.obj` ends at a border for ego too, not only for other objects
+  (room 61's airlock moves ego up to its horizon and waits for the flag).
+- The game clock (v11 seconds .. v14 days) was never counted; room 65's
+  keypad waits 15 seconds by it. Counted from the frame counter now.
+
+**Testing note:** a saved state holds the engine it was made with, but the
+room files are read from the build folder: after a rebuild, an old state
+must run with the old build's files (a worktree of that commit), or the
+room code calls the new engine's addresses and crashes (seen as a stack
+underflow on the next room change).
 
 **Not bugs, but worth knowing when playing the port:**
 - The screen shows 128 of AGI's 160 columns. While ego's centre is off the
@@ -2136,6 +2162,12 @@ score 41 (states arcada1..4, kerona1, kerona2).
   debugger at a frame boundary may see the video RAM there instead.
 - Decompiled logics label flag 3 `said_accepted`; it is AGI's "ego touches a
   signal line" (control 2): Kerona's cliff path falls and the arch's beam.
+  The decompiler also shows some `||` as `&&` and nests code wrongly at its
+  "stray FE" marks; `gen/logic/logic_NNN.a80` shows what really runs.
+- Room 48 (the Deltaur's lift): 20 cycles after entering, walking left on
+  the upper floor with the pulseray always trips Roger (he loses the helmet
+  and the Sariens shoot on sight). It is the game's design; the corridor
+  Sarien is then shot while he is still walking in.
 
 ## Sources
 
