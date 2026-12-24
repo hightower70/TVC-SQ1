@@ -26,7 +26,7 @@ if (args.Length > 5 && (args[5] == "folder" || args[5] == "bare")) { machine.Cor
 machine.Core.Expansions.SetInstalledExpansions([exp, .. cards]);
 if (snLog != null) machine.Core.Ports.AddPortWriter((ushort)(0x10 * (1 + int.Parse(Environment.GetEnvironmentVariable("CARDSLOT") ?? "1"))), (a, d) => snLog.WriteLine($"{frameNow} {d:X2}"));
 // PORTLOG=port: its writes, "frame PC byte" per line, to stdout as P lines
-if (Environment.GetEnvironmentVariable("PORTLOG") is { } plp) { var pl = Convert.ToUInt16(plp, 16); machine.Core.Ports.AddPortWriter(pl, (a, d) => { var r = machine.Core.Cpu.Registers; Console.WriteLine($"P {frameNow} {r.PC:X4} {d:X2} SP={r.SP:X4} " + string.Join(" ", Enumerable.Range(0, 8).Select(i => (machine.Core.Memory.Read((ushort)(r.SP + 2 * i)) | machine.Core.Memory.Read((ushort)(r.SP + 2 * i + 1)) << 8).ToString("X4")))); }); }
+if (Environment.GetEnvironmentVariable("PORTLOG") is { } plp) { var pl = Convert.ToUInt16(plp, 16); machine.Core.Ports.AddPortWriter(pl, (a, d) => { var r = machine.Core.Cpu.Registers; Console.WriteLine($"P {frameNow} {machine.Core.Diagnostics.TotalFrames} L{machine.Core.Beam.Line} {r.PC:X4} {d:X2} SP={r.SP:X4} " + string.Join(" ", Enumerable.Range(0, 8).Select(i => (machine.Core.Memory.Read((ushort)(r.SP + 2 * i)) | machine.Core.Memory.Read((ushort)(r.SP + 2 * i + 1)) << 8).ToString("X4")))); }); }
 machine.Core.ClockStretchingEnabled = true;
 machine.PowerOn();
 await machine.RunAsync(150);
@@ -111,7 +111,7 @@ for (int f = 0; f < frames; f += step)
     if (Environment.GetEnvironmentVariable("PROF") is { } pf && int.Parse(pf) == f + step) { machine.Debugger.Profiler.Clear(); machine.Debugger.IsProfiling = true; }
     if (Environment.GetEnvironmentVariable("RESET") is { } rs && int.Parse(rs) == f + step) machine.Reset();
     if (Environment.GetEnvironmentVariable("SHOTS") is { } sh && (f + step) % int.Parse(sh) == 0)
-        File.WriteAllBytes($"shot_{f + step}.png", Screenshot.Take(machine.Core).ToPng());
+        File.WriteAllBytes($"shot_{f + step}.png", YATE.Automation.Capture.PngWriter.Write(machine.Core.Video.GetCompletedFrame().Int32Pixels, Screenshot.Width, Screenshot.Height)); // the last whole frame, also when a run stopped just past its end
     Console.WriteLine($"{f + step}: PC={machine.Core.Cpu.Registers.PC:X4} IFF={machine.Core.Cpu.IFF1} P2={machine.Core.Memory.Read(3):X2} irq={machine.Core.Interrupt.IsInterruptActive()} req={machine.Core.Interrupt.TotalRequests}");
 }
 foreach (var a in Environment.GetEnvironmentVariable("DUMP")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [])

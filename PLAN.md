@@ -1967,9 +1967,12 @@ the SN card. A probe on MSG_LOAD and on VIEW_LOAD's file open over the
 whole sweep: messages read from files only in the intro (before the
 first room) and in room 70; every view read is at a room change (the
 read follows the room file's, which takes about 100 frames on the
-card). The slot machine (room 75) shows the play field in the 2-colour
-mode for single frames, in the build before this step too: a split
-interrupt arriving late, to look at separately.
+card). The 2-colour play field seen in single frames of the slot
+machine (room 75) was not the game: those screenshots were taken one
+instruction past the end of a frame, where YATE's Screenshot.Take draws
+the video RAM in the mode set at that moment. The mode writes (PORTLOG
+with the beam line) are at the right lines in every frame. The test
+harness now saves the last completed frame.
 
 ### 15.6 Risks
 
