@@ -11,35 +11,35 @@
   "pictures": {
     "1": {
       "offset": 16,
-      "why": "analysis.json room 1: conflict, to decide (cut/pan)"
+      "why": "16: o6 at x 10 (2 px hidden), the right edge's o5: offset 16 (tools/colcheck.py)"
     },
     "2": {
       "offset": 16,
-      "why": "analysis.json room 2: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrances at x 2..8 (the hidden strip), the Sarien walking out at x 131..155"
     },
     "3": {
-      "offset": 16,
-      "why": "analysis.json room 3: conflict, to decide (cut/pan)"
+      "offset": 22,
+      "why": "22: the add.to.pic at x 126..149 (logic 3) (tools/colcheck.py)"
     },
     "4": {
-      "offset": 16,
-      "why": "analysis.json room 4: conflict, to decide (cut/pan)"
+      "offset": 26,
+      "why": "26: the Sarien walking out at x 131 and o3 at x 152 (logic 4, 108) (tools/colcheck.py)"
     },
     "5": {
-      "offset": 32,
-      "why": "analysis.json room 5: crop_left_32"
+      "offset": 22,
+      "why": "22: the door at x 22..37 and ego placed at x 27 (logic 5) (tools/colcheck.py)"
     },
     "6": {
-      "offset": 16,
-      "why": "analysis.json room 6: conflict, to decide (cut/pan)"
+      "offset": 26,
+      "why": "26: o5 at x 130..152 (logic 6) (tools/colcheck.py)"
     },
     "7": {
       "offset": 0,
       "why": "analysis.json room 7: crop_right_32"
     },
     "8": {
-      "offset": 32,
-      "why": "analysis.json room 8: crop_left_32"
+      "offset": 26,
+      "why": "26: ego's walk to x 26 (logic 8); picture 80 the same (tools/colcheck.py)"
     },
     "9": {
       "offset": 0,
@@ -71,19 +71,19 @@
     },
     "16": {
       "offset": 16,
-      "why": "analysis.json room 16: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrance from the right at x 151 (the hidden strip)"
     },
     "17": {
       "offset": 16,
-      "why": "analysis.json room 17: conflict, to decide (cut/pan)"
+      "why": "16: the droid at x 3 (from room 16) and ego's entrances on the right (the hidden strip)"
     },
     "18": {
       "offset": 16,
-      "why": "analysis.json room 18: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrance from the right at x 150 (the hidden strip)"
     },
     "19": {
       "offset": 16,
-      "why": "analysis.json room 19: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrance from the right at x 145 (the hidden strip)"
     },
     "20": {
       "offset": 24,
@@ -91,15 +91,15 @@
     },
     "21": {
       "offset": 16,
-      "why": "analysis.json room 21: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "22": {
       "offset": 16,
-      "why": "analysis.json room 22: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "23": {
       "offset": 16,
-      "why": "analysis.json room 23: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrance from the right at x 149 (the hidden strip)"
     },
     "24": {
       "offset": 16,
@@ -111,27 +111,27 @@
     },
     "26": {
       "offset": 16,
-      "why": "analysis.json room 26: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrances on both sides (the hidden strip)"
     },
     "27": {
-      "offset": 16,
-      "why": "analysis.json room 27: conflict, to decide (cut/pan)"
+      "offset": 26,
+      "why": "26: the acid drip (o1, x 146) into the pool (o5, x 137..153) (logic 27) (tools/colcheck.py)"
     },
     "28": {
       "offset": 32,
       "why": "analysis.json room 28: crop_left_32"
     },
     "29": {
-      "offset": 0,
-      "why": "analysis.json room 29: crop_right_32"
+      "offset": 10,
+      "why": "10: o5, 44 wide at x 106 (logic 29): 12 px hidden instead of 22 (tools/colcheck.py)"
     },
     "30": {
       "offset": 16,
-      "why": "analysis.json room 30: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "31": {
-      "offset": 0,
-      "why": "analysis.json room 31: crop_right_32"
+      "offset": 26,
+      "why": "26: o2, o4, o5 at x 124..153 (logic 31) (tools/colcheck.py)"
     },
     "32": {
       "offset": 16,
@@ -147,7 +147,7 @@
     },
     "35": {
       "offset": 16,
-      "why": "analysis.json room 35: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "36": {
       "offset": 0,
@@ -159,7 +159,7 @@
     },
     "38": {
       "offset": 16,
-      "why": "analysis.json room 38: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "39": {
       "offset": 0,
@@ -170,12 +170,12 @@
       "why": "analysis.json room 41: crop_both_16"
     },
     "42": {
-      "offset": 0,
-      "why": "analysis.json room 42: crop_right_32"
+      "offset": 28,
+      "why": "28: space: room 42's objects fly to x 142, room 63's debris to x 61..153; rooms 64/67's scenes at x 45..94 (tools/colcheck.py)"
     },
     "43": {
-      "offset": 16,
-      "why": "analysis.json room 43: crop_both_16"
+      "offset": 18,
+      "why": "18: ego's walk to x 141 and o1 at x 14 (logic 43) (tools/colcheck.py)"
     },
     "45": {
       "offset": 16,
@@ -191,35 +191,35 @@
     },
     "49": {
       "offset": 16,
-      "why": "analysis.json room 49: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrances from the right at x 144..147 (the hidden strip)"
     },
     "50": {
       "offset": 16,
-      "why": "analysis.json room 50: conflict, to decide (cut/pan)"
+      "why": "16: ego's entrances on both sides (the hidden strip)"
     },
     "51": {
-      "offset": 0,
-      "why": "analysis.json room 51: crop_right_32"
+      "offset": 14,
+      "why": "14: o1 at x 131..140 and the panel on the right wall (logic 51) (tools/colcheck.py)"
     },
     "53": {
-      "offset": 32,
-      "why": "analysis.json room 53: crop_left_32"
+      "offset": 26,
+      "why": "26: o5, o6 and ego placed at x 25..37 (logic 121), o10 at x 137 (logic 53) (tools/colcheck.py)"
     },
     "54": {
-      "offset": 32,
-      "why": "analysis.json room 54: crop_left_32"
+      "offset": 28,
+      "why": "28: o3 at x 28 (logic 54) (tools/colcheck.py)"
     },
     "55": {
       "offset": 0,
       "why": "analysis.json room 55: crop_right_32"
     },
     "57": {
-      "offset": 32,
-      "why": "analysis.json room 57: crop_left_32"
+      "offset": 24,
+      "why": "24: ego placed at x 27, its posn box x 26..30, o5/o6 at x 25..37 (logics 57, 121) (tools/colcheck.py)"
     },
     "58": {
-      "offset": 16,
-      "why": "analysis.json room 58: conflict, to decide (cut/pan)"
+      "offset": 4,
+      "why": "4: o2 at x 4 and ego placed at x 5 (logic 58) (tools/colcheck.py)"
     },
     "59": {
       "offset": 0,
@@ -234,16 +234,16 @@
       "why": "analysis.json room 62: crop_right_32"
     },
     "64": {
-      "offset": 0,
-      "why": "analysis.json room 64: crop_right_32"
+      "offset": 6,
+      "why": "6: the add.to.pic cels at x 6..54 and 106..154 (logic 64): the most of both (tools/colcheck.py)"
     },
     "65": {
-      "offset": 0,
-      "why": "analysis.json room 65: crop_right_32"
+      "offset": 26,
+      "why": "26: the keypad's digits (reposition.to x 113, logic 65) (tools/colcheck.py)"
     },
     "67": {
-      "offset": 16,
-      "why": "analysis.json room 67: crop_both_16"
+      "offset": 22,
+      "why": "22: o2 and o5, the title's wide parts (logic 67) (tools/colcheck.py)"
     },
     "70": {
       "offset": 0,
@@ -254,8 +254,8 @@
       "why": "analysis.json room 71: crop_both_16"
     },
     "73": {
-      "offset": 16,
-      "why": "analysis.json room 73: crop_both_16"
+      "offset": 30,
+      "why": "30: o2 at x 115..156 (logic 73) (tools/colcheck.py)"
     },
     "75": {
       "offset": 16,
@@ -266,12 +266,12 @@
       "why": "analysis.json room 77: crop_both_16"
     },
     "80": {
-      "offset": 32,
-      "why": "analysis.json room 8: crop_left_32"
+      "offset": 26,
+      "why": "26: as picture 8 (room 8's other picture) (tools/colcheck.py)"
     },
     "81": {
       "offset": 16,
-      "why": "analysis.json room 81: conflict, to decide (cut/pan)"
+      "why": "16: nothing outside x 16..143 (tools/colcheck.py)"
     },
     "82": {
       "offset": 16,

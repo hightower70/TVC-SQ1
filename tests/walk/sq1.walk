@@ -72,6 +72,9 @@ until x>100 400                 # room 4 has started (ego at its right door)
 require v64<30
 wait 20
 halt
+key Left 10                     # (in view at x 147 with offset 26: past the frame's
+until x<=138 200                # right post first; offset 16 hid it and the strip did)
+halt
 key Down 10                     # below the elevator alcove's frame (y 51..63)
 until y>=66 200
 halt
@@ -122,6 +125,9 @@ wait 20
 halt
 key Up 10
 until y<=131 300
+halt
+if y<129 then key Down 10       # (the hidden strip leaves ego at x 14..24 by the offset;
+if y<129 then until y>=129 100  # walked up from there it may stop above the button's line)
 halt
 key Right 10
 until x>=100 900
@@ -410,7 +416,7 @@ halt
 # (39..73 x 129..131: it shows ego in view 57, 10 wide), then up the back-wall path
 # (barriers count until ego is in 9..22 x 120..122) into room 27.
 key Left 10
-until x<=67 900
+until x<=70 900                 # (with a margin: a halt can run 3..5 px on)
 halt
 if x<=64 then key Right 10     # (a halt may overshoot onto the grate's signal box, x <= 64)
 if x<=64 then wait 3
@@ -921,6 +927,7 @@ type turn key
 enter 78 1500
 wait 50
 save r78.st
+checkpoint                      # (a hit: tried again from here, the rocks roll by the time)
 
 # --- Room 78: the skimmer surfaces; room 33: the boulder field. Rocks fall in two streams,
 # x 20..70 (o3) and 80..136 (o2), and hit within (x-8, x+20) of the skimmer at y 125..129;
@@ -931,6 +938,7 @@ wait 50
 key Left 10
 label boulders
 if room=35 then goto flats
+require v42=0 tries 200
 if f36=1 and x3<=29 and y3<=129 then goto dodge
 if x>10 and v6!=7 then key Left 2
 wait 2
@@ -941,6 +949,7 @@ if x>=38 and v6=3 then halt
 wait 2
 goto boulders
 label flats
+checkpoint off
 enter 35 100
 wait 50
 expect v42=0
@@ -990,6 +999,9 @@ until score=120 900
 # --- The slot machine (its signal line: x 128..131, y 142; room 75). F8 (Alt+8 here)
 # bets 3; a losing spin is played again from before it, until 250 buckazoids (above
 # 249 the machine is "out of order").
+until f40=0 9000                 # (a patron may be at the machine: room 75 opens once he has gone;
+                                # waited at the bar, out of his way back at x 104, y 141..146)
+wait 200
 key Up 10
 until y<=142 900
 halt
@@ -1004,7 +1016,7 @@ key Alt+8
 wait 30
 until f126=0 1000
 wait 20                         # (the winnings come a cycle after the reels stop)
-require v124>had
+require v124>had tries 200        # (few spins win: about one in 15)
 checkpoint off
 goto spin
 label rich
@@ -1091,7 +1103,7 @@ key Alt+8
 wait 30
 until f126=0 1000
 wait 20                         # (the winnings come a cycle after the reels stop)
-require v124>had
+require v124>had tries 200        # (few spins win: about one in 15)
 checkpoint off
 goto spin2
 label paid
@@ -1284,6 +1296,7 @@ enter 49 900
 wait 100
 key Down 10
 until y>=140 300
+checkpoint                      # (room 48's droid may stand in the way at the lift: tried again)
 key Left 10
 enter 48 900
 wait 100
@@ -1291,6 +1304,7 @@ halt
 key Left 10
 until x<=48 900
 halt
+checkpoint off
 key Up 10
 until y<=128 300
 halt

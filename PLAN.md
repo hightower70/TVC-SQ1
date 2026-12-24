@@ -500,7 +500,7 @@ Tests:
 5. **Rest of the semantics**: all motion types, cycling, `add.to.pic`,
    inventory, save/restore, `shake.screen`.
 6. **Sound**: internal and SN76489.
-7. **Whole game**: planner budget green for all 86 rooms, column maps
+7. **Whole game**: planner budget green for all 86 rooms, column maps (done, section 18)
    checked, walkthrough passes, timing.
 8. **MegaCart build**.
 
@@ -538,6 +538,7 @@ Files:
 | `tools/agiread.py` | directories, VOL resources, picture renderer (AGI specs line algorithm, ScummVM fill/pen rules) |
 | `tools/zx7.py` | optimal ZX7 packer (numpy; ~0.2 s a picture) + decoder for round trips |
 | `tools/pic2tvc.py` | column map, EGA → IGRB (dark grey dithered), TVC 16-colour bytes, ZX7, priority RLE, previews, `gen/pics.a80` |
+| `tools/colcheck.py` | the column maps against the logics: what each room must show (positions, moves, `add.to.pic`, `posn` boxes, by `v0` conditions), the offsets that show it, `--room N`, `--sheet out.png` (section 18) |
 | `tools/font2tvc.py` | `Fonts/sq1_font.txt` → `gen/font.a80` |
 | `manifest.json` | default column map + one per picture from `analysis.json` (conflict rooms: offset 16 for now) |
 | `backup/skeleton/` | the original skeleton sources |
@@ -2270,6 +2271,72 @@ game. The compose buffer there holds a new picture only until it is on
 the screen, so the visual data is unpacked first, then the priority data
 over it. It ends at $7046 now. Its input-band line has 32-column places
 with TEXT4.
+
+## 18. The column maps checked (2026-12-24)
+
+The 22 rooms the analysis left as "conflict, to decide (cut/pan)" had
+offset 16 as a placeholder, and the others had analysis.json's crop
+guess. `tools/colcheck.py` checks every picture against what its room's
+logics need to show, in AGI x:
+- `position` / `reposition.to` / `move.obj`: the object's columns, as
+  wide as the widest view the room gives it (ego: view 0, not its
+  deaths); a miss is "hard" when over half of it is hidden;
+- `add.to.pic`: the cel's columns;
+- `posn` / `obj.in.box` / `center.posn` / `right.posn`: hard when no
+  place in the box shows the whole object (the player must be able to
+  stand there in view).
+
+A command counts only in the rooms its enclosing ifs allow (`v0 == N`:
+logic 110, Kerona's droid, places it per room), and a room's needs count
+against its own picture (rooms 8, 10, 64, 67 also draw a scene's
+backdrop: checked by hand). Needs at the picture's edges (x <= 1 or
+>= 158) are left out: the hidden strip walks ego through them.
+
+What it found, and what was done (each picture's `why` in manifest.json):
+- Moved where something was cut that another offset shows: 3, 5 → 22
+  (room 5's door and ego placed at x 27), 4, 6, 8 + 80, 27, 31, 53, 65 →
+  26 (room 27's acid drip at x 146 was wholly hidden; room 65's keypad
+  digits), 29 → 10, 42 → 28 (space: room 42's flights to x 142, room
+  63's debris), 43 → 18, 51 → 14 (the wall panel), 54 → 28, 57 → 24,
+  58 → 4, 64 → 6, 67 → 22, 73 → 30. A before/after sheet of the full
+  pictures showed no scenery lost that the rooms use.
+- Kept: ego's entrances at the far edges (16, 18, 19, 23, 26, 49, 50,
+  2), objects that walk out at an edge (1, 2, 10, 17, 24), misses of 1–3
+  px (9, 11, 37, 47, 52, 55, 56, 60), the symmetric cockpit (41), and the
+  hand-chosen 20 (the mesa path and Orat's cave) and 70 (the walkthrough's
+  slot-machine stop, x 122..124).
+- No room needs a `cut` or `pan`: in none does a thing the player must
+  see or reach lie hidden at the best offset.
+
+Values from variables (`position.v`, `move.obj.v`) are not seen by the
+checker; the walkthrough plays them.
+
+The walkthrough, played again, needed these of its steps changed: room 4
+(ego now in view at x 147: it walks left past the frame's post before
+going down), room 6 (the hidden strip leaves ego at another x, so the
+walk up to the button may end above its line: it steps back down), room
+26 (a margin on the signal box stop). Room 33 then failed every time:
+the offsets change the timing before it, so the rocks fall elsewhere,
+and the dodge's tap on Right was lost, because the cursor keys were read
+only at the start of a cycle (about 9 frames there) and a 5-frame tap
+fell between two reads. The frame interrupt now keeps the cursor keys
+that went down (`CURSOR_DOWN`, input.a80) and `READ_INPUT` takes them, so
+no tap is lost; the walk also tries room 33 again from a checkpoint after
+a hit. `KEY_FLUSH` emptied the key queue no more since the memory
+redesign moved `KEY_PREV` to low RAM (it zeroed two bytes of the buffer
+instead of the head and tail): fixed with it.
+
+With no tap lost, the harness changed too: `key` gives no press when ego
+already walks that way (it would stop it, as on the PC: the old script
+leant on that press being lost), and it waits until a cycle has taken
+the tap before it looks at v6 and tries again. `require COND tries N`
+sets how many goes a checkpoint gets: 200 for room 33 (about one go in
+twenty passes without a hit) and the slot machine (about one spin in
+fifteen wins). Room 70 now waits at the bar for the patron at the slot
+machine to leave (f40) before ego walks up to it: ego standing at the
+machine blocked his way back, and he never left. Room 48 (the
+Deltaur's lift) is tried again from a checkpoint when its droid stands
+between ego and the lift.
 
 ## Sources
 
