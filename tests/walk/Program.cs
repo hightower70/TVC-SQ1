@@ -44,6 +44,8 @@ else
 }
 
 const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
+string loopLabel = "";                  // the label jumped to last, and how often in a row
+int loopJumps = 0;                      // (a runaway loop fails)
 var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .Select(l => Regex.Match(l, @"^(\w+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
@@ -92,6 +94,14 @@ for (int index = 0; index < script.Length && !failed; index++)
             if (to < 0)
             {
                 Fail($"goto {rest}: no such label");
+                break;
+            }
+
+            loopJumps = rest == loopLabel ? loopJumps + 1 : 1;
+            loopLabel = rest;
+            if (loopJumps > 3000)       // a loop whose way out never comes
+            {
+                Fail($"goto {rest}: 3000 times in a row");
                 break;
             }
 
@@ -381,6 +391,10 @@ int Value(string name) => name switch
     "y" => Read(Ego + 2),
     "room" => Read(Vars),
     "score" => Read(Vars + 3),
+    "pc" => machine.Core.Cpu.Registers.PC,
+    "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
+    _ when Regex.IsMatch(name, @"^c\d+$") => Read(int.Parse(name[1..])), // a byte as the CPU sees it now
+    "sp" => machine.Core.Cpu.Registers.SP,
     _ when Regex.IsMatch(name, @"^[xy]\d+$") => Read(Ego + 64 * int.Parse(name[1..]) + (name[0] == 'x' ? 1 : 2)),
     _ when Regex.IsMatch(name, @"^b\d+$") => Read(Ego + 64 * int.Parse(name[1..])), // the object's first byte (flags)
     _ when Regex.IsMatch(name, @"^m\d+$") => machine.Core.Memory.Peek(UserRam(int.Parse(name[1..]))), // a byte of the RAM

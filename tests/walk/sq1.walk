@@ -1429,3 +1429,104 @@ key Alt+6
 wait 100
 expect score=187
 save armed.st
+
+# --- The keypad gives up after 15 seconds of the game clock: back in room 50 on the
+# platform. Down the steps, round the guard's body (71..85 x 143..155), west along y 157
+# and out at y 138 to room 49, the elevator to the corridor (room 54).
+# (On the way down by the lift, room 48 tripped ego: 20 cycles in, walking left upstairs
+# with the pulseray, he loses his helmet, v81=4, and the Sariens shoot on sight.)
+until room=50 1500
+wait 100
+key Down 10
+until y>=141 400
+halt
+key Right 10
+until x>=88 300
+halt
+key Down 10
+until y>=157 300
+halt
+key Left 10
+until x<=40 900
+halt
+key Up 10
+until y<=138 300
+halt
+key Left 10
+enter 49 2000
+wait 60
+key Left 10
+until x<=62 900
+halt
+key Up 10
+until y<=136 300
+halt
+wait 100
+
+# --- Room 54: a Sarien may walk in (v160, rolled on entry: 1) from x 139 to 120 and shoots
+# once there if ego is out of the elevator doorways (63..75 / 88..100 x 87..99). Step out
+# at once and fire (F6) while he is still walking (+3); then the right elevator to the
+# shuttle bay (room 62).
+checkpoint
+key Up 10
+enter 54 1500
+label ready54
+wait 2
+if control=0 then goto ready54
+key Down 10
+until y>=100 100
+halt
+key Alt+6
+wait 150
+key Down 10
+until y>=104 100
+halt
+key Right 10
+until x>=91 300
+halt
+key Up 10
+enter 62 1500
+label ready62
+wait 2
+if control=0 then goto ready62
+require v130=0
+checkpoint off
+
+# --- Room 62: down to the shuttle without touching the edge of the launch track (the
+# signal line at y 124, only 0..24 x 120..124 is the shuttle; ego is 8 wide and steps
+# 2), in, and launch (+3). The Deltaur blows up behind it: the end (rooms 43, 63, 64).
+key Down 10
+until y>=83 900
+halt
+key Right 10
+until x>=64 900
+halt
+key Down 10
+until y>=87 300
+halt
+key Right 10
+until x>=70 300
+halt
+key Down 10
+until y>=93 300
+halt
+key Right 10
+until x>=72 300
+halt
+key Down 10
+until y>=120 900
+halt
+key Left 10
+until x<=16 900
+halt
+type enter ship
+wait 100
+expect f35=1
+type press button
+enter 43 3000
+enter 63 6000
+enter 64 6000
+wait 3000
+expect score=194
+shot theend.png
+save theend.st

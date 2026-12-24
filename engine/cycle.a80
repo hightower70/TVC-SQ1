@@ -35,6 +35,52 @@ DRAW_SKIP       db      0               ; 1: this cycle leaves the sprites (obje
 PLAYER_CONTROL  db      0               ; 1: the keys steer the ego (v6)
 KEYS_HELD       db      0
 
+CLOCK_LAST      db      0               ; FRAME_COUNT the clock last saw
+CLOCK_FRAMES    db      0               ; frames into the current second
+
+        ;---------------------------------------------------------------------
+        ; The game clock, real time: v11 seconds, v12 minutes, v13 hours, v14
+        ; days (room 65's keypad gives up after 15 seconds by it). Counted from
+        ; the frames, so it runs on through loads (up to 5 s between passes).
+CLOCK_TICK:
+        ld      a, (FRAME_COUNT)
+        ld      hl, CLOCK_LAST
+        ld      c, (hl)
+        ld      (hl), a
+        sub     c
+        ret     z
+        ld      hl, CLOCK_FRAMES
+        add     a, (hl)
+        jr      c, CT_LONG              ; (over 255: count one second)
+        cp      50
+        jr      nc, CT_SECOND
+        ld      (hl), a
+        ret
+CT_LONG:
+        ld      a, 50
+CT_SECOND:
+        sub     50
+        ld      (hl), a
+        ld      hl, VARS + 11
+        ld      b, 60                   ; seconds, minutes: 60; hours: 24
+        call    CT_DIGIT
+        ret     nz
+        call    CT_DIGIT
+        ret     nz
+        ld      b, 24
+        call    CT_DIGIT
+        ret     nz
+        inc     (hl)                    ; days
+        ret
+CT_DIGIT:                               ; (HL) += 1 mod B; NZ: no carry on
+        inc     (hl)
+        ld      a, (hl)
+        sub     b
+        ret     nz
+        ld      (hl), a
+        inc     hl
+        ret
+
         ;---------------------------------------------------------------------
 AGI_START:
         call    AGI_RESET
@@ -64,6 +110,7 @@ CL_WAIT:
         call    WAIT_FRAME
         call    FRAME_WORK              ; blit (objects module)
 CYCLE_LOOP:                             ; (a cycle already due does not wait for
+        call    CLOCK_TICK
         ld      a, (VARS + V_DELAY)     ; a frame) time for a cycle? (2 per frame, 5 per v10)
         or      a
         jr      nz, CL_DELAY
