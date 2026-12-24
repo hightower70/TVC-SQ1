@@ -1135,3 +1135,48 @@ type buy droid
 wait 200
 expect score=128
 save droid.st
+
+# --- Out of the shop (its door: 61..86 at the bottom edge; the droid follows), west to the
+# ship (room 37), up its ladder (107..111 x 132..133). Inside, a button loads the droid,
+# which asks for a sector: the Deltaur waits in sector HH (+25 on the way).
+key Right 10
+until x>=121 900
+halt
+key Down 10
+until y>=155 900
+halt
+key Left 10
+until x<=72 900
+halt
+key Down 10
+enter 39 1500
+wait 30
+halt
+key Down 10
+until y>=137 900
+halt
+key Left 10
+enter 38 1500
+wait 20
+halt
+key Left 10
+enter 37 1500
+wait 30
+halt
+key Up 10
+until y<=133 900
+halt
+key Left 10
+until x<=110 900
+halt
+type enter ship
+until f117=1 3000
+wait 200
+type press button
+until f34=1 2000
+wait 50
+type sector hh
+enter 13 3000
+wait 100
+expect score=153
+save space.st
