@@ -3,11 +3,11 @@
         ; addToPic; tools/pic2tvc.py add_to_pic does the same on the raw
         ; priority screen, for the build's room checks).
         ;
-        ; The visual: the drawn objects' backgrounds go back into the
-        ; compose buffer, the cel is drawn there by DRAW_CEL (a pixel where
-        ; its priority >= the picture's) and, once the picture is on the
-        ; screen, both are blitted; the objects are drawn again at the
-        ; cycle's update.
+        ; The visual: once the picture is on the screen, the drawn objects
+        ; go off it and the cel is drawn onto it (DRAW_CEL: a pixel where its
+        ; priority >= the picture's) through the group buffer; the objects
+        ; are drawn again at the cycle's update. show.pic draws the cels
+        ; again from the picture script (ADD_REPLAY).
         ; The priority data: an opaque cel pixel writes the priority where
         ; the picture holds 3..p (control lines 0-2 stay); margin 0-3 adds
         ; the outline of a box of that control line at the cel's base. The
@@ -110,6 +110,32 @@ ADD_TO_PIC:
         ld      a, (PIC_LOADED)
         or      a
         ret     z
+        call    ADD_SETUP
+        ret     z
+        ld      hl, (HEAP_PTR)          ; room for the overlay after the loop?
+        ld      de, PIC_NEED
+        add     hl, de
+        ex      de, hl
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jr      nc, ATP_LOAD
+        call    HEAP_FLUSH              ; no: the loop alone in the heap
+        ld      ix, ADD_OBJ
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        call    ATP_LOOP
+        ret     z
+ATP_LOAD:
+        ld      hl, (HEAP_PTR)
+        ld      de, PIC_NAME
+        xor     a
+        jp      OVL_LOAD                ; (OVL_LOAD fails quietly if it does not fit)
+
+        ; ADD_ARGS -> ADD_OBJ: its view, loop, cel, place and priority, its
+        ; loop unpacked. NZ: there (IX = ADD_OBJ)
+ADD_SETUP:
         ld      hl, ADD_OBJ
         ld      de, ADD_OBJ + 1
         ld      bc, OBJ_SIZE - 1
@@ -149,28 +175,7 @@ ATP_VIEW:
         call    PRIORITY_OF_Y
 ATP_PRI:
         ld      (ix + O_PRI), a
-        call    ATP_LOOP
-        ret     z
-        ld      hl, (HEAP_PTR)          ; room for the overlay after the loop?
-        ld      de, PIC_NEED
-        add     hl, de
-        ex      de, hl
-        ld      hl, (VIEW_LOW)
-        or      a
-        sbc     hl, de
-        jr      nc, ATP_LOAD
-        call    HEAP_FLUSH              ; no: the loop alone in the heap
-        ld      ix, ADD_OBJ
-        xor     a
-        ld      (ix + O_LOOPP), a
-        ld      (ix + O_LOOPP + 1), a
-        call    ATP_LOOP
-        ret     z
-ATP_LOAD:
-        ld      hl, (HEAP_PTR)
-        ld      de, PIC_NAME
-        xor     a
-        jp      OVL_LOAD                ; (OVL_LOAD fails quietly if it does not fit)
+        jp      ATP_LOOP
 
         ; ADD_OBJ's loop and cel. NZ: there
 ATP_LOOP:
@@ -183,3 +188,89 @@ ATP_LOOP:
         inc     hl
         bit     7, (hl)                 ; a byte cel (the game's views: all; AGIPIC draws only these)
         ret
+
+        ; ADD_OBJ's cel onto the screen (the picture is shown): the objects
+        ; off it first; the rows bands hide that have a slot get it too.
+        ; Destroys: A, BC, DE, HL, IX
+ADD_ONTO_SCREEN:
+        call    ERASE_ALL
+        call    HIDDEN_OUT
+        ld      ix, ADD_OBJ
+        call    CEL_TO_SCREEN
+        jp      HIDDEN_IN
+
+        ; The add.to.pic cels of the picture script (after its draw.pic)
+        ; drawn onto the screen again (PIC_REDRAW: the objects are off it,
+        ; the hidden rows out). Each cel's odd-x rows go after its loop in
+        ; the heap. Destroys: A, BC, DE, HL, IX
+ADD_REPLAY:
+        ld      hl, PIC_SCRIPT
+        ld      e, (hl)
+        ld      d, 0
+        inc     hl
+        push    hl
+        add     hl, de
+        ld      (AR_END), hl
+        pop     hl
+AR_LOOP:
+        ld      de, (AR_END)
+        or      a
+        sbc     hl, de
+        add     hl, de
+        ret     nc
+        ld      a, (hl)
+        inc     hl
+        cp      SCR_ADD
+        jr      z, AR_ADD
+        inc     hl                      ; (draw.pic: its picture)
+        jr      AR_LOOP
+AR_ADD:
+        ld      de, ADD_ARGS
+        ld      bc, 7
+        ldir
+        ld      (AR_PTR), hl
+        call    ADD_SETUP
+        jr      z, AR_NEXT
+        call    AR_ODD
+        jr      nc, AR_NEXT
+        ld      ix, ADD_OBJ
+        call    CEL_TO_SCREEN
+AR_NEXT:
+        ld      hl, (AR_PTR)
+        jr      AR_LOOP
+
+        ; ADD_OBJ's odd-x rows after its loop (the heap emptied if need be).
+        ; Carry: room
+AR_ODD:
+        call    AR_ODD_ROOM
+        ret     c
+        call    HEAP_FLUSH
+        ld      ix, ADD_OBJ
+        xor     a
+        ld      (ix + O_LOOPP), a
+        ld      (ix + O_LOOPP + 1), a
+        call    ATP_LOOP
+        jr      nz, AR_ODD_ROOM
+        or      a                       ; (no room for the loop)
+        ret
+AR_ODD_ROOM:
+        ld      ix, ADD_OBJ
+        ld      a, (ix + O_W)           ; h * (w / 2 + 1) bytes
+        srl     a
+        inc     a
+        ld      e, a
+        ld      a, (ix + O_NH)
+        call    MUL8
+        ld      de, (HEAP_PTR)
+        ld      (ix + A_ODDBUF), e
+        ld      (ix + A_ODDBUF + 1), d
+        add     hl, de
+        ex      de, hl
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        ccf
+        ret
+
+AR_END          dw      0
+AR_PTR          dw      0

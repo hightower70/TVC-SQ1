@@ -46,6 +46,7 @@ ROW_TEXTC       ds      48
 ROW_HIDEC       ds      48
 ROW_INK         ds      48
 ROW_SLOT        ds      2 * 48          ; a hidden play row's picture (0: not kept)
+HIDE_SAVE       ds      48              ; ROW_HIDEC while HIDDEN_OUT has the rows out
 SPLITS_A        ds      2 + 5 * MAX_SPLITS + 1
 SPLITS_B        ds      2 + 5 * MAX_SPLITS + 1
 TRANS_K         ds      MAX_SPLITS      ; transitions: first row of the new mode

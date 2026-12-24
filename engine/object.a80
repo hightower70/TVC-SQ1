@@ -201,6 +201,8 @@ ONR_LOOP:
         ld      (PIC_SCRIPT), a
         ld      (PIC_LOADED), a
         ld      (BLIT_COUNT), a
+        ld      (PIC_VISUAL), a
+        ld      (PIC_VISUAL + 1), a
         ld      a, 36
         ld      (HORIZON), a
         ld      ix, OBJ_TABLE           ; ego keeps its view: find it in the new unit
@@ -2355,8 +2357,9 @@ ADD_SIGNED:
 
         ;---------------------------------------------------------------------
         ; Pictures
-        ; draw.pic(v): the picture into the compose buffer and its
-        ; priority data into PRI_BUF; the objects are drawn again over it
+        ; draw.pic(v): its priority data into PRI_BUF; the visual is noted
+        ; (PIC_VISUAL: packed in U3) for show.pic, which unpacks it onto
+        ; the screen; until then the screen keeps the old picture
 A_DRAW_PIC:
         pop     hl
         ARG_VAR
@@ -2369,28 +2372,11 @@ A_DRAW_PIC:
         ld      (hl), a
         ; A = picture
 DRAW_PIC:
-        push    af
+        ld      c, a
         ld      hl, (ROOM_HDR)          ; the pictures of the room unit
         ld      a, h
         or      l
-        jr      z, DP_NONE
-        ld      de, RH_END              ; the heap may have gone over them: read the unit again
-        add     hl, de                  ; (the same bytes: the logic that runs stays as it is)
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        ld      hl, (HEAP_BASE)
-        or      a
-        sbc     hl, de
-        jr      z, DP_THERE
-        ld      a, (ROOM_NOW)
-        ld      hl, ROOM_NOW
-        ld      (hl), $ff
-        call    ROOM_LOAD
-        call    HEAP_FLUSH
-DP_THERE:
-        pop     af
-        ld      c, a
+        ret     z
         ld      hl, (ROOM_HDR)
         ld      de, RH_NPICS
         add     hl, de
@@ -2422,7 +2408,7 @@ DP_FOUND:
         inc     hl
         ld      d, (hl)
         inc     hl
-        push    de
+        ld      (PIC_VISUAL), de
         ld      e, (hl)                 ; priority
         inc     hl
         ld      d, (hl)
@@ -2433,48 +2419,22 @@ DP_FOUND:
         ex      de, hl
         ld      de, PRI_BUF
         call    dzx7_turbo
-        pop     hl
-        ld      de, COMPOSE
-        call    dzx7_turbo
         ld      a, 1
         ld      (PIC_LOADED), a
         xor     a
         ld      (PIC_SHOWN), a          ; (addpic.a80)
-        ld      hl, (ROOM_HDR)          ; the packed pictures are free now
-        ld      de, RH_PIC_DATA
-        add     hl, de
-        ld      a, (hl)
-        inc     hl
-        ld      h, (hl)
-        ld      l, a
-        ld      (HEAP_LOW), hl          ; (taken at the next flush: loops may sit above it now)
         jp      SPRITE_FORGET
-DP_NONE:
-        pop     af
-        ret
 
-        ; show.pic: the compose buffer onto the screen
+PIC_VISUAL      dw      0               ; draw.pic's visual, packed (U3; 0: none)
+
+        ; show.pic: the picture onto the screen (window.a80: PIC_REDRAW)
 A_SHOW_PIC:
+        xor     a
+        ld      (PIC_SHOWN), a          ; (closing bands draw nothing)
         call    WIN_PLAY_CLEAR          ; the popup and display's text go
         ld      a, 1
         ld      (PIC_SHOWN), a
-        VID_IN
-        ld      a, (BAND_COUNT)
-        or      a
-        jr      z, SP_ALL
-        call    SHOW_VISIBLE            ; (rows 23, 24 keep their bands)
-        VID_OUT
-        call    SLOTS_FROM_COMPOSE      ; (and under them the new picture)
-        VID_IN
-        jr      SP_DONE
-SP_ALL:
-        ld      hl, COMPOSE
-        ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
-        ld      bc, PLAY_HEIGHT * SCREEN_WIDTH
-        ldir
-SP_DONE:
-        VID_OUT
-        jp      SPRITE_FORGET           ; (the objects: drawn again at the next update)
+        jp      PIC_REDRAW              ; (the objects: drawn again at the next update)
 
         ;---------------------------------------------------------------------
         ; Object commands

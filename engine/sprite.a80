@@ -92,7 +92,7 @@ D_Y1            db      0
 D_BX0           db      0
 D_BX1           db      0
 BLIT_COUNT      db      0               ; rectangles for SPRITE_BLIT
-GBASE           dw      COMPOSE         ; the drawing target: play line GY0, byte GBX0 is at
+GBASE           dw      GROUP_BUF       ; the drawing target: play line GY0, byte GBX0 is at
 GSTRIDE         dw      SCREEN_WIDTH    ; GBASE (256-aligned), GSTRIDE bytes a line (8..64,
 GSHIFT          db      6               ; 1 << GSHIFT)
 GY0             db      0
@@ -393,30 +393,7 @@ SU_COMPOSE:
         ; 1. the group's stride: the smallest of 8, 16, 32, 64 bytes that
         ; holds its width (a line never crosses a 256-byte page); the lines
         ; the buffer holds at that stride; a taller group goes in strips
-        call    DIRTY_SIZE                      ; A = bytes, B = rows
-        ld      c, a
-        ld      de, 8 * 256 + 3                 ; D = stride, E = shift
-SU_STRIDE:
-        ld      a, d
-        cp      c
-        jr      nc, SU_STRIDE_OK
-        add     a, a
-        ld      d, a
-        inc     e
-        jr      SU_STRIDE
-SU_STRIDE_OK:
-        ld      a, d
-        ld      (GSTRIDE), a
-        ld      a, e
-        ld      (GSHIFT), a
-        ld      hl, GROUP_SIZE
-SU_LINES:
-        srl     h
-        rr      l
-        dec     e
-        jr      nz, SU_LINES
-        ld      a, l                            ; (16 at stride 64)
-        ld      (STRIP_MAX), a
+        call    GROUP_STRIDE
         ld      a, (D_Y0)
         ld      (STRIP_Y0), a
         ld      b, a                            ; a group in strips anyway: its
@@ -475,32 +452,7 @@ SU_STRIP_SET:
         call    SPRITE_BLIT
         call    GB_TAKE
 SU_SPACE:
-        ld      (GBASE), hl
-        ld      a, (CLIP_Y0)
-        ld      (GY0), a
-        ld      a, (D_BX0)
-        ld      (GBX0), a
-        ; the screen's rectangle into it
-        ld      c, a
-        ld      a, (CLIP_Y0)
-        call    VADDR                           ; DE = screen
-        ex      de, hl
-        ld      de, (GBASE)
-        call    GROUP_STEPS_IN
-        ld      a, (CLIP_Y0)
-        ld      b, a
-        ld      a, (CLIP_Y1)
-        sub     b
-        inc     a
-        ld      b, a                            ; B = lines
-        push    bc
-        call    DIRTY_SIZE                      ; A = bytes
-        pop     bc
-        push    af
-        VID_IN
-        pop     af
-        call    RECT_COPY
-        VID_OUT
+        call    GROUP_FILL
 
         ; 2. saved backgrounds back, last drawn first
         ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
@@ -629,6 +581,93 @@ SU_HIDDEN:
 
 SU_GROUP_DONE:
         ; 4. the strip for SPRITE_BLIT: from the group buffer
+        call    GROUP_QUEUE
+        ld      a, (STRIP_LAST)
+        or      a
+        jr      nz, SU_GROUP_END
+        call    FOR_OBJECTS_START               ; the next strip: the members again
+SU_AGAIN:
+        res     OF_DONE, (ix + O_FLAGS)
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SU_AGAIN
+        ld      a, (CLIP_Y1)
+        inc     a
+        ld      (STRIP_Y0), a
+        jp      SU_STRIP
+SU_GROUP_END:
+        call    TARGET_RESET
+        jp      SU_GROUP
+
+        ; The group's stride (GSTRIDE, GSHIFT): the smallest of 8, 16, 32,
+        ; 64 bytes that holds its width (a line never crosses a 256-byte
+        ; page); STRIP_MAX: the lines the buffer holds at it (at most 255).
+        ; Destroys: A, BC, DE, HL
+GROUP_STRIDE:
+        call    DIRTY_SIZE                      ; A = bytes
+        ld      c, a
+        ld      de, 8 * 256 + 3                 ; D = stride, E = shift
+GS_STRIDE:
+        ld      a, d
+        cp      c
+        jr      nc, GS_OK
+        add     a, a
+        ld      d, a
+        inc     e
+        jr      GS_STRIDE
+GS_OK:
+        ld      a, d
+        ld      (GSTRIDE), a
+        ld      a, e
+        ld      (GSHIFT), a
+        ld      hl, GROUP_SIZE
+GS_LINES:
+        srl     h
+        rr      l
+        dec     e
+        jr      nz, GS_LINES
+        ld      a, h
+        or      a
+        ld      a, l
+        jr      z, GS_MAX
+        ld      a, 255
+GS_MAX:
+        ld      (STRIP_MAX), a
+        ret
+
+        ; HL = the strip's place in the group buffer: the target there, and
+        ; the screen's rectangle (CLIP_Y0..CLIP_Y1, D_BX0..D_BX1) copied in.
+        ; Destroys: A, BC, DE, HL
+GROUP_FILL:
+        ld      (GBASE), hl
+        ld      a, (CLIP_Y0)
+        ld      (GY0), a
+        ld      a, (D_BX0)
+        ld      (GBX0), a
+        ld      c, a
+        ld      a, (CLIP_Y0)
+        call    VADDR                           ; DE = screen
+        ex      de, hl
+        ld      de, (GBASE)
+        call    GROUP_STEPS_IN
+        ld      a, (CLIP_Y0)
+        ld      b, a
+        ld      a, (CLIP_Y1)
+        sub     b
+        inc     a
+        ld      b, a                            ; B = lines
+        push    bc
+        call    DIRTY_SIZE                      ; A = bytes
+        pop     bc
+        push    af
+        VID_IN
+        pop     af
+        call    RECT_COPY
+        VID_OUT
+        ret
+
+        ; The strip in the group buffer listed for SPRITE_BLIT; the buffer's
+        ; next free byte after it. Destroys: A, BC, DE, HL
+GROUP_QUEUE:
         ld      a, (CLIP_Y0)
         ld      b, a
         ld      a, (CLIP_Y1)
@@ -647,22 +686,65 @@ SU_USED:
         ld      (GB_NEXT), hl
         ex      de, hl                          ; HL = GBASE
         ld      a, (GSHIFT)
-        call    BLIT_ADD
-        ld      a, (STRIP_LAST)
+        jp      BLIT_ADD
+
+        ; IX = an object placed (SPRITE_PLACE, its odd-x buffer given): its
+        ; cel drawn onto the screen with the priority test, through the
+        ; group buffer in strips (add.to.pic, show.obj; the objects are
+        ; off the screen). Destroys: A, BC, DE, HL
+CEL_TO_SCREEN:
+        call    SPRITE_BLIT                     ; (the buffer empty)
+        ld      a, (ix + O_NBW)
         or      a
-        jr      nz, SU_GROUP_END
-        call    FOR_OBJECTS_START               ; the next strip: the members again
-SU_AGAIN:
-        res     OF_DONE, (ix + O_FLAGS)
-        call    FOR_OBJECTS_NEXT
-        jr      nz, SU_AGAIN
+        ret     z
+        ld      a, (ix + O_NY)
+        ld      (D_Y0), a
+        add     a, (ix + O_NH)
+        dec     a
+        ld      (D_Y1), a
+        ld      a, (ix + O_NBX)
+        ld      (D_BX0), a
+        add     a, (ix + O_NBW)
+        dec     a
+        ld      (D_BX1), a
+        call    GROUP_STRIDE
+        ld      a, (D_Y0)
+        ld      (STRIP_Y0), a
+CTS_STRIP:
+        ld      a, (STRIP_MAX)
+        dec     a
+        ld      b, a
+        ld      a, (STRIP_Y0)
+        ld      (CLIP_Y0), a
+        add     a, b
+        jr      c, CTS_LAST
+        ld      b, a
+        ld      a, (D_Y1)
+        cp      b
+        jr      c, CTS_LAST
+        ld      a, b
+        jr      CTS_SET
+CTS_LAST:
+        ld      a, (D_Y1)
+CTS_SET:
+        ld      (CLIP_Y1), a
+        call    GB_TAKE
+        call    GROUP_FILL
+        push    ix
+        call    DRAW_CEL
+        pop     ix
+        call    GROUP_QUEUE
+        call    SPRITE_BLIT
+        ld      a, (D_Y1)
+        ld      b, a
         ld      a, (CLIP_Y1)
+        cp      b
+        jr      nc, CTS_DONE
         inc     a
         ld      (STRIP_Y0), a
-        jp      SU_STRIP
-SU_GROUP_END:
-        call    TARGET_COMPOSE
-        jp      SU_GROUP
+        jr      CTS_STRIP
+CTS_DONE:
+        jp      TARGET_RESET
 
         ; Member IX is not on the screen any more
 SU_UNDRAWN:
@@ -857,21 +939,6 @@ DIRTY_SIZE:
         ret
 
         ;---------------------------------------------------------------------
-        ; Compose buffer address. A - play field line, C - byte
-        ; Output: HL. Destroys: A
-CADDR:
-        rrca
-        rrca
-        ld      h, a
-        and     $c0
-        or      c
-        ld      l, a
-        ld      a, h
-        and     $3f
-        add     a, high(COMPOSE)
-        ld      h, a
-        ret
-
         ; Screen address. A - play field line, C - byte. Output: DE. Destroys: A
 VADDR:
         add     a, PLAY_LINE
@@ -1058,20 +1125,6 @@ BLIT_ADD:
         inc     (hl)
         ret
 
-        ; Lists the compose buffer's rectangle D_Y0..D_Y1, D_BX0..D_BX1
-        ; for SPRITE_BLIT (add.to.pic, show.obj). Destroys: A, BC, DE, HL
-BLIT_ADD_COMPOSE:
-        ld      a, (D_BX0)
-        ld      c, a
-        ld      a, (D_Y0)
-        call    CADDR
-        ld      a, (D_Y0)
-        ld      b, a
-        ld      a, (D_Y1)
-        ld      c, a
-        ld      a, 6
-        jp      BLIT_ADD
-
         ifdef   GAME_OBJECTS
         ; A band over play lines B .. C closes: if a drawn object meets them,
         ; every drawn object off the screen (ERASE_ALL). Destroys: A, BC, DE, HL, IX
@@ -1171,9 +1224,10 @@ EA_NEXT:
         jp      SPRITE_FORGET
         endif
 
-        ; The drawing target back to the compose buffer. Destroys: A, HL
-TARGET_COMPOSE:
-        ld      hl, COMPOSE
+        ; The drawing target back to its rest: the group buffer at stride
+        ; 64, no clipping. Destroys: A, HL
+TARGET_RESET:
+        ld      hl, GROUP_BUF
         ld      (GBASE), hl
         ld      a, SCREEN_WIDTH
         ld      (GSTRIDE), a
@@ -1244,6 +1298,36 @@ LDI_ENTRY:
         adc     a, 0
         ld      b, a
         pop     af
+        ret
+
+        ; Object IX's new rectangle on the screen -> packed at HL (show.obj).
+        ; Destroys: A, BC, DE, HL
+RECT_SAVE:
+        push    hl
+        ld      a, (ix + O_NY)
+        ld      c, (ix + O_NBX)
+        call    VADDR
+        ex      de, hl                  ; HL = the screen
+        pop     de
+        ld      b, (ix + O_NH)
+        VID_IN
+        ld      a, (ix + O_NBW)
+        call    COPY_TO_LINEAR
+        VID_OUT
+        ret
+
+        ; Packed at HL -> object IX's new rectangle on the screen. Destroys: A, BC, DE, HL
+RECT_RESTORE:
+        push    hl
+        ld      a, (ix + O_NY)
+        ld      c, (ix + O_NBX)
+        call    VADDR                   ; DE = the screen
+        pop     hl
+        ld      b, (ix + O_NH)
+        VID_IN
+        ld      a, (ix + O_NBW)
+        call    COPY_FROM_LINEAR
+        VID_OUT
         ret
 
         ; Stride 64 -> packed. HL - source, DE - destination, A - width, B - rows

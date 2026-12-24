@@ -4,6 +4,9 @@
         ; change of the priority data (engine/addpic.a80 has the command and
         ; gives ADD_OBJ its cel).
         ;
+        ; It runs from the loop heap, maybe in U2: it never pages the video
+        ; RAM in itself (the main program's routines do).
+        ;
         ; Assembled at $4000 inside module PIC (the relocation table
         ; sjasmplus writes holds the entries of both overlays: the loader
         ; takes those inside the file): dw size without the table, dw
@@ -69,19 +72,9 @@ PIC_ADD:
         call    ADD_NO_ROOM             ; no room: not drawn (roomunits.py: ADD_NEED)
         jr      ATP_PRIORITY
 ATP_ROOM:
-        call    ERASE_DRAWN
-        ld      ix, ADD_OBJ
-        call    DRAW_CEL
-        ld      ix, ADD_OBJ
-        ld      a, (PIC_SHOWN)
+        ld      a, (PIC_SHOWN)          ; (before show.pic: it draws it, from the script)
         or      a
-        jr      z, ATP_PRIORITY
-        ld      a, (ix + O_NY)
-        ld      b, (ix + O_NH)
-        ld      c, (ix + O_NBX)
-        ld      e, (ix + O_NBW)
-        call    BLIT_ONE
-        call    SLOTS_FROM_COMPOSE      ; (the rows under the bands too)
+        call    nz, ADD_ONTO_SCREEN
 
 ATP_PRIORITY:
         ld      ix, ADD_OBJ
@@ -588,46 +581,15 @@ PA_BOX_AT:
         ld      (hl), c
         ret
 
-        ; The drawn objects off the screen once the picture is there (their
-        ; saved backgrounds back, sprite.a80's ERASE_ALL), and forgotten:
-        ; drawn again at the next update. Destroys: A, BC, DE, HL, IX
-ERASE_DRAWN:
-        ld      a, (PIC_SHOWN)          ; (the compose buffer holds no objects)
-        or      a
-        jp      nz, ERASE_ALL
-        jp      SPRITE_FORGET
-
-        ; The compose buffer's rectangle onto the screen now: A - top line,
-        ; B - rows, C - first byte (even), E - bytes (even). Destroys: A, BC, DE, HL
-BLIT_ONE:
-        push    af
-        push    bc
-        push    de
-        call    SPRITE_BLIT             ; (what is pending first)
-        pop     de
-        pop     bc
-        pop     af
-        ld      (D_Y0), a
-        add     a, b
-        dec     a
-        ld      (D_Y1), a
-        ld      a, c
-        ld      (D_BX0), a
-        add     a, e
-        dec     a
-        ld      (D_BX1), a
-        call    BLIT_ADD_COMPOSE
-        jp      SPRITE_BLIT
         ;---------------------------------------------------------------------
         ; show.obj (AGI: ScummVM's showObject): loop 0's cel 0 of the view
         ; at the bottom, in the middle, priority 15; its description in a
-        ; box until a key; then the picture as it was. The file O<nnn>
+        ; box until a key; then the screen as it was. The file O<nnn>
         ; (SHOW_NAME) goes to the save pool, free while this runs: the drawn
-        ; objects' backgrounds are put back into the compose buffer first
-        ; (only there: the screen keeps them until the next update draws
-        ; them again). The ROM reads below U3 only: PS_PIECE_SIZE bytes at
-        ; a time through a buffer after the code. Then in the pool: the file,
-        ; DRAW_CEL's odd-x rows, the compose buffer under the cel.
+        ; objects go off the screen first (drawn again at the next update).
+        ; The ROM reads below U3 only: PS_PIECE_SIZE bytes at a time through
+        ; a buffer after the code. Then in the pool: the file, DRAW_CEL's
+        ; odd-x rows, the screen under the cel.
 PS_PIECE_SIZE   equ     128
 PS_LEN          dw      0
 PS_LEFT         dw      0
@@ -636,13 +598,7 @@ PS_OK           db      0
 
 PIC_SHOW:
         call    WIN_CLOSE
-        ld      hl, PIC_SHOWN
-        ld      a, (hl)
-        push    af
-        ld      (hl), 0
-        call    ERASE_DRAWN             ; (compose only)
-        pop     af
-        ld      (PIC_SHOWN), a
+        call    ERASE_ALL
         xor     a
         ld      (PS_OK), a
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
@@ -743,7 +699,7 @@ PS_TEXT:
         ld      a, (ix + O_NBW)
         or      a
         jr      z, PS_BOX
-        ld      hl, (PS_AT)             ; odd-x rows, then the compose buffer under it
+        ld      hl, (PS_AT)             ; odd-x rows, then the screen under it
         ld      (ix + A_ODDBUF), l
         ld      (ix + A_ODDBUF + 1), h
         ld      a, (ix + O_W)
@@ -755,16 +711,9 @@ PS_TEXT:
         ld      de, (PS_AT)
         add     hl, de
         ld      (PS_AT), hl
-        ex      de, hl
-        ld      a, (ix + O_NY)
-        ld      c, (ix + O_NBX)
-        call    CADDR
-        ld      a, (ix + O_NBW)
-        ld      b, (ix + O_NH)
-        call    COPY_TO_LINEAR
-        ld      ix, ADD_OBJ
-        call    DRAW_CEL
-        call    PS_BLIT
+        ld      hl, (PS_AT)             ; (in the main program: this code may be in U2)
+        call    RECT_SAVE
+        call    ADD_ONTO_SCREEN
 PS_BOX:
         ld      a, (TEXT_BUF)
         or      a
@@ -774,26 +723,12 @@ PS_BOX:
         call    PRINT_WAIT
         call    WIN_CLOSE
 PS_BACKGROUND:
-        ld      ix, ADD_OBJ             ; the compose buffer as it was, all of
-        ld      a, (ix + O_NBW)         ; it onto the screen (the objects' old
-        or      a                       ; places too: drawn again at the update)
-        jp      z, A_SHOW_PIC
-        ld      a, (ix + O_NY)
-        ld      c, (ix + O_NBX)
-        call    CADDR
-        ex      de, hl
-        ld      hl, (PS_AT)
+        ld      ix, ADD_OBJ             ; the screen under the cel as it was
         ld      a, (ix + O_NBW)
-        ld      b, (ix + O_NH)
-        call    COPY_FROM_LINEAR
-        jp      A_SHOW_PIC
-PS_BLIT:
-        ld      ix, ADD_OBJ
-        ld      a, (ix + O_NY)
-        ld      b, (ix + O_NH)
-        ld      c, (ix + O_NBX)
-        ld      e, (ix + O_NBW)
-        jp      BLIT_ONE
+        or      a
+        ret     z
+        ld      hl, (PS_AT)
+        jp      RECT_RESTORE
 
 PIC_FREE:                               ; (from here on free once relocated)
         RELOCATE_END

@@ -13,7 +13,8 @@
         ; band opens (ROW_SLOT: 256 bytes from the top of the loop heap,
         ; below VIEW_LOW, the drawn objects' saved backgrounds put in so it
         ; holds the picture) and copied back when no band hides it any more.
-        ; A row not kept (no room) comes back from the compose buffer.
+        ; A row not kept (no room) comes back with the whole picture drawn
+        ; again (PIC_REDRAW).
         ;
         ; The split list is built from the rows (SPLITS_BUILD) into the free
         ; one of two buffers; the interrupt takes it when it wraps at the
@@ -248,23 +249,6 @@ ROW_BLANK:
         pop     bc
         ret
 
-        ; Copies play row A (CRTC row) from the compose buffer (paged in).
-        ; Destroys: A, BC, DE, HL
-ROW_RESTORE:
-        push    bc
-        push    af
-        call    ROW_VADDR
-        pop     af
-        sub     ROW_PLAY0
-        add     a, a
-        add     a, a                    ; play line
-        ld      c, 0
-        call    CADDR
-        ld      bc, 4 * SCREEN_WIDTH
-        ldir
-        pop     bc
-        ret
-
         ; Points HL at table DE's entry for row A. Destroys: A
 ROW_ENTRY:
         ld      l, a
@@ -400,6 +384,17 @@ BC_STILL:
         inc     a
         cp      c
         jr      c, BC_BACK
+        ld      hl, BC_REDRAW
+        ld      a, (hl)
+        ld      (hl), 0
+        or      a
+        ret     z
+        ld      a, (PIC_SHOWN)          ; (before show.pic the rows stay blank)
+        or      a
+        ret     z
+        push    ix
+        call    PIC_REDRAW
+        pop     ix
         ret
 
         ;---------------------------------------------------------------------
@@ -560,7 +555,7 @@ SLOT_ENTRY:
         ret
 
         ; Play row A no longer hidden: its slot back onto the screen and
-        ; freed, else (not kept) the compose buffer's row. Keeps BC. Destroys: A, DE, HL
+        ; freed, else (not kept) BC_REDRAW is set. Keeps BC. Destroys: A, DE, HL
 ROW_BACK:
         push    bc
         call    RB_ROW
@@ -602,10 +597,198 @@ RB_ROW:
         ld      (VIEW_LOW), hl
         ret
 RB_COMPOSE:
-        VID_IN                          ; (A: the paging)
         pop     af
-        call    ROW_RESTORE
+        ld      a, 1
+        ld      (BC_REDRAW), a
+        ret
+
+BC_REDRAW       db      0               ; a row came back without its slot
+
+        ;---------------------------------------------------------------------
+        ; The picture onto the screen: unpacked from U3 (PIC_VISUAL) into
+        ; the video RAM, the add.to.pic cels drawn again from the picture
+        ; script; the objects forgotten (drawn at the next update). The rows
+        ; bands hide keep their text; their slots get the new picture (a
+        ; hidden row without one gets one if there is room, else it stays
+        ; blank). Not on the text screen: graphics draws it.
+        ; Destroys: A, BC, DE, HL, IX
+PIC_REDRAW:
+        ld      a, (TEXT_MODE)
+        or      a
+        ret     nz
+        ld      hl, (PIC_VISUAL)
+        ld      a, h
+        or      l
+        ret     z
+        call    SPRITE_BLIT             ; (nothing pending into the old picture)
+        call    SPRITE_FORGET
+        call    SLOTS_ENSURE
+        call    HIDDEN_OUT              ; the hidden rows' text into their slots
+        VID_IN
+        ld      hl, (PIC_VISUAL)
+        ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
+        call    dzx7_turbo
         VID_OUT
+        call    ADD_REPLAY
+        call    HIDDEN_IN               ; the text back, the picture into the slots
+        ld      a, ROW_PLAY0            ; hidden without a slot: blank
+PR_BLANK:
+        push    af
+        call    ROW_SHOWN
+        jr      z, PR_BLANK_NEXT
+        pop     af
+        push    af
+        call    SLOT_ENTRY
+        ld      a, (hl)
+        inc     hl
+        or      (hl)
+        jr      nz, PR_BLANK_NEXT
+        VID_IN
+        pop     af
+        push    af
+        call    ROW_BLANK
+        VID_OUT
+PR_BLANK_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, PR_BLANK
+        ret
+
+        ; The hidden play rows without a slot get one, if there is room.
+        ; Destroys: A, BC, DE, HL
+SLOTS_ENSURE:
+        ld      a, ROW_PLAY0
+SE_ROW:
+        push    af
+        call    ROW_SHOWN
+        jr      z, SE_NEXT
+        pop     af
+        push    af
+        call    SLOT_ENTRY
+        ld      a, (hl)
+        inc     hl
+        or      (hl)
+        jr      nz, SE_NEXT
+        call    SLOT_FLOOR
+        ld      hl, (VIEW_LOW)
+        or      a
+        sbc     hl, de
+        jr      c, SE_NEXT
+        ld      a, h
+        or      a
+        jr      z, SE_NEXT              ; (less than 256 bytes)
+        pop     af
+        push    af
+        call    ROW_KEEP
+SE_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, SE_ROW
+        ret
+
+        ; The rows bands hide that have a slot: the screen's row and the
+        ; slot swapped (out: the slot's picture on the screen, the text in
+        ; the slot) and the row counted as shown, so blits reach it; HIDDEN_IN
+        ; swaps them back. Through PRI_SPAN and the group buffer (nothing
+        ; pending in it). Destroys: A, BC, DE, HL
+HIDDEN_OUT:
+        ld      a, ROW_PLAY0
+HO_ROW:
+        push    af
+        call    ROW_SHOWN
+        jr      z, HO_NEXT
+        pop     af
+        push    af
+        call    SLOT_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ld      a, d
+        or      e
+        jr      z, HO_NEXT
+        pop     af
+        push    af
+        call    ROW_SWAP
+        pop     af
+        push    af
+        ld      de, ROW_HIDEC           ; counted as shown meanwhile
+        call    ROW_ENTRY
+        ld      c, (hl)
+        ld      (hl), 0
+        ld      de, HIDE_SAVE
+        pop     af
+        push    af
+        call    ROW_ENTRY
+        ld      (hl), c
+HO_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, HO_ROW
+        ret
+
+HIDDEN_IN:
+        ld      a, ROW_PLAY0
+HI_ROW:
+        push    af
+        ld      de, HIDE_SAVE
+        call    ROW_ENTRY
+        ld      a, (hl)
+        or      a
+        jr      z, HI_NEXT
+        ld      c, a
+        ld      (hl), 0
+        pop     af
+        push    af
+        ld      de, ROW_HIDEC
+        call    ROW_ENTRY
+        ld      (hl), c
+        pop     af
+        push    af
+        call    SLOT_ENTRY
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        pop     af
+        push    af
+        call    ROW_SWAP
+HI_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, HI_ROW
+        ret
+
+        ; Play row A and the slot at DE swapped. Destroys: A, BC, DE, HL
+ROW_SWAP:
+        push    de
+        call    ROW_VADDR               ; DE = the row
+        push    de
+        ex      de, hl                  ; the row -> PRI_SPAN
+        ld      de, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        VID_IN
+        ldir
+        VID_OUT
+        pop     de
+        pop     hl
+        push    hl
+        push    de
+        ld      de, GROUP_BUF           ; the slot -> the group buffer
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
+        pop     de                      ; the group buffer -> the row
+        ld      hl, GROUP_BUF
+        ld      bc, 4 * SCREEN_WIDTH
+        VID_IN
+        ldir
+        VID_OUT
+        pop     de                      ; PRI_SPAN -> the slot
+        ld      hl, PRI_SPAN
+        ld      bc, 4 * SCREEN_WIDTH
+        ldir
         ret
 
         ; The slots are gone (new.room, restore: the heap is the new room's):
@@ -619,40 +802,6 @@ SD_CLEAR:
         djnz    SD_CLEAR
         xor     a
         ld      (SLOT_LIVE), a
-        ret
-
-        ; The compose buffer's rows into the kept rows' slots (the picture
-        ; under the bands changed: show.pic, add.to.pic). Destroys: A, BC, DE, HL
-SLOTS_FROM_COMPOSE:
-        ld      a, (SLOT_LIVE)
-        or      a
-        ret     z
-        ld      a, ROW_PLAY0
-SFC_ROW:
-        push    af
-        call    SLOT_ENTRY
-        ld      e, (hl)
-        inc     hl
-        ld      d, (hl)
-        ld      a, d
-        or      e
-        jr      z, SFC_NEXT
-        pop     af
-        push    af
-        push    de
-        sub     ROW_PLAY0
-        add     a, a
-        add     a, a
-        ld      c, 0
-        call    CADDR
-        pop     de
-        ld      bc, 4 * SCREEN_WIDTH
-        ldir
-SFC_NEXT:
-        pop     af
-        inc     a
-        cp      ROW_PLAY1 + 1
-        jr      c, SFC_ROW
         ret
 
         ifdef   GAME_OBJECTS
@@ -770,25 +919,6 @@ ROW_SHOWN:
         pop     de
         ld      a, (hl)
         or      a
-        ret
-
-        ;---------------------------------------------------------------------
-        ; The play field from the compose buffer, without the hidden rows
-        ; (show.pic with bands open). Video RAM paged in. Destroys: A, BC, DE, HL
-SHOW_VISIBLE:
-        ld      a, ROW_PLAY0
-SV_ROW:
-        push    af
-        call    ROW_SHOWN
-        jr      nz, SV_HIDDEN
-        pop     af
-        push    af
-        call    ROW_RESTORE
-SV_HIDDEN:
-        pop     af
-        inc     a
-        cp      ROW_PLAY1 + 1
-        jr      c, SV_ROW
         ret
 
         ;---------------------------------------------------------------------

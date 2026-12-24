@@ -1881,6 +1881,43 @@ larger than the buffer, every cycle: two strips and a frame wait for
 the first (19 waits in 85 cycles; 32 before the first strip used the
 room left). A buffer of at least 1.7 KB in U3 (step 6) avoids it.
 
+**Steps 4 to 6: windows, the picture redraw, no compose buffer
+(2026-12-24).** The windows went first (they needed the compose buffer
+least), then the redraw and the removal together.
+
+- **Windows (window.a80).** A band saves each play row it newly hides
+  (256 bytes) into a slot taken from the top of the loop heap
+  (VIEW_LOW moves down; the heap is flushed when loops are in the
+  way). The floor is the room's loops (LOOP_FLOOR), or the heap's
+  start while a print waits or the inventory screen is up (SLOT_DEEP).
+  The drawn objects' saved backgrounds go into the copy
+  (ROW_UNDER_OBJECTS), so a slot holds the clean picture. A closing
+  band puts its rows back (ROW_BACK); a row without a slot asks for a
+  redraw. Slots are dropped on new.room and restore.
+- **The pictures in U3.** ROOM_LOAD copies the room file's pictures to
+  PIC_STORE ($C800..$EA00) and relocates their entries (PICS_UP); the
+  heap starts where they were. draw.pic unpacks only the priority data
+  (PRI_BUF, after the program) and remembers the picture (PIC_VISUAL).
+- **The redraw (PIC_REDRAW).** show.pic, and a band closing over a row
+  it has no slot for: the objects blitted and forgotten, the hidden
+  rows swapped with their slots (or saved first: SLOTS_ENSURE), the
+  picture unpacked straight into the video RAM, the add.to.pic list
+  replayed (ADD_REPLAY: the room's script, each cel drawn onto the
+  screen through the group buffer, CEL_TO_SCREEN), the hidden rows
+  swapped back. add.to.pic on a shown picture draws its cel the same
+  way (ADD_ONTO_SCREEN). show.obj saves the screen under its cel and
+  puts it back.
+- **U3.** GROUP_BUF $C000 (2 KB: room 6's large group fits in one
+  strip), PIC_STORE, PRI_SPAN, COLOUR16, SAVE_POOL. Code that pages the
+  video RAM in stays in the main program: overlays run from the heap,
+  which can reach U2 (show.obj's screen copies are RECT_SAVE and
+  RECT_RESTORE in sprite.a80).
+
+Checked: the 2-room tests (states, uitest, add2) unchanged; show.obj's
+screens differ only in the animated objects. Sweep of all rooms: no
+crash, the screens looked right (room 99 ends in the game's restart as
+before).
+
 ### 15.6 Risks
 
 - **Room 24 has 22 bytes spare** (budget.py; roomparts.py, counting the

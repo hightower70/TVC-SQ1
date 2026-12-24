@@ -348,6 +348,7 @@ def main():
         lines += ['LOOP_NEED       equ     %d' % need,
                   'UNIT_END:',
                   '        assert  UNIT_END <= HEAP_END    ; the file must load below U3',
+                  '        assert  UNIT_END - PIC_DATA <= PIC_STORE_SIZE   ; the pictures, moved to U3',
                   'WORDS_LEN       equ     %d' % len(wdata),
                   '        assert  WORDS_LEN <= WORDS_MAX   ; the word list and sounds',
                   '        assert  PIC_DATA + %d + %d <= HEAP_END   ; the largest loop and the others meanwhile'

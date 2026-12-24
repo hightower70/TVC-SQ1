@@ -14,8 +14,8 @@
         ;   +10 dw  end of the unit: the loop heap starts there
         ;   +12 dw  views loaded from files (VIEW_LOAD) leave the loop heap
         ;           at least PIC_DATA + this
-        ;   +14 dw  the packed pictures, the last part: once draw.pic has
-        ;           unpacked them the loop heap may grow down to there
+        ;   +14 dw  the packed pictures, the last part: copied to PIC_STORE
+        ;           (U3) at the load, the loop heap starts there
         ;
         ; The room's word list is a file of its own ("W001" ...): read
         ; into PRI_BUF before the unit (nothing is there yet) and copied
@@ -126,17 +126,92 @@ RL_READ:
         ld      (ROOM_HDR), hl
         ld      a, c
         ld      (ROOM_NOW), a
-        ld      de, RH_END
-        add     hl, de
-        ld      a, (hl)
-        inc     hl
-        ld      h, (hl)
-        ld      l, a
+        call    PICS_UP
         ld      (HEAP_BASE), hl
         ld      (HEAP_LOW), hl
         ld      (HEAP_PTR), hl
         scf
         ret
+
+        ; The unit's packed pictures (its last part, PIC_DATA .. the end)
+        ; to PIC_STORE in U3, where show.pic unpacks them into the video
+        ; RAM (not from U2: the video RAM pages in over it); their entries
+        ; moved with them. Output: HL = PIC_DATA (the loop heap starts
+        ; there). Destroys: A, BC, DE
+PICS_UP:
+        ld      hl, (ROOM_HDR)
+        ld      de, RH_END
+        add     hl, de
+        ld      c, (hl)
+        inc     hl
+        ld      b, (hl)                 ; BC = the end
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)                 ; DE = PIC_DATA (RH_PIC_DATA)
+        push    de
+        ld      h, b
+        ld      l, c
+        or      a
+        sbc     hl, de
+        ld      b, h
+        ld      c, l                    ; BC = their bytes
+        ex      de, hl
+        ld      de, PIC_STORE
+        ld      a, b
+        or      c
+        jr      z, PU_MOVED
+        ldir
+PU_MOVED:
+        pop     de                      ; DE = PIC_DATA
+        push    de
+        ld      hl, PIC_STORE
+        or      a
+        sbc     hl, de
+        ld      (PU_DELTA), hl
+        ld      hl, (ROOM_HDR)
+        ld      de, RH_NPICS
+        add     hl, de
+        ld      b, (hl)                 ; B = entries
+        dec     hl
+        ld      a, (hl)
+        dec     hl
+        ld      l, (hl)
+        ld      h, a                    ; HL = the first (RH_PICS)
+        inc     b
+        dec     b
+        jr      z, PU_DONE
+PU_ENTRY:
+        call    PU_WORD                 ; visual
+        call    PU_WORD                 ; priority
+        ld      de, PIC_ENTRY - 4
+        add     hl, de
+        djnz    PU_ENTRY
+PU_DONE:
+        pop     hl                      ; HL = PIC_DATA
+        ret
+PU_WORD:
+        push    hl
+        ld      e, (hl)
+        inc     hl
+        ld      d, (hl)
+        ex      de, hl
+        push    bc
+        ld      bc, (PU_DELTA)
+        add     hl, bc
+        pop     bc
+        ex      de, hl
+        ld      (hl), d
+        dec     hl
+        ld      (hl), e
+        pop     hl
+        inc     hl
+        inc     hl
+        ret
+
+PU_DELTA        dw      0
 
         ; The room file is open: its first part, dw length, the word list
         ; and sounds, into the video RAM through PRI_BUF (free: the
