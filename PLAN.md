@@ -1685,7 +1685,8 @@ restore. Room changes are pauses the player expects.
   piece; a logic left out reads its messages from the file as now).
   Logic 0's messages (3,488 bytes, used in every room) are resident in
   U3.
-- **The card streams (S file)** where they still fit after the messages.
+- **The card streams (S file)** in the video RAM, in place of the speaker
+  sounds (15.7); in the heap only where they do not fit there.
 - **The loop cache** in what is left below $C000 and in U3 (the largest
   loop in one piece). Files cannot be read into U3 (the ROM call maps it
   out), so U3 holds what is copied or unpacked there: pictures, logic
@@ -1701,7 +1702,7 @@ for the room. Heap $6CA3-$C000: 21,341 bytes. Messages before streams
 |---|---|
 | fit with all their views in memory | 82 of 82 |
 | keep all their messages | 80 (53 and 57 leave out the aliens' logics) |
-| keep their card streams | 62 of 65 (not 24, 53, 57) |
+| keep their card streams | 62 of 65 (not 24, 53, 57); all 65 with the streams in the video RAM (15.7) |
 | largest measured window fits the borrowed loop space | 65 of 66 measured (room 67's text screen: unpack again) |
 
 The tightest: room 24 (22 bytes spare), 57 (153), 53 (183), 50 (1,354).
@@ -1748,8 +1749,10 @@ play field in rooms 67 and 68 (text screens).
    the loop heap spans both areas.
 9. **Messages and streams.** The room file carries the messages of the
    logics that fit (roomunits.py decides with the budget), MSG_LOAD reads
-   from memory when they are there, from the M file otherwise; the SN
-   block read only with a sound card and when it fits.
+   from memory when they are there, from the M file otherwise. With a
+   sound card the SN streams are read over the speaker sounds in the
+   video RAM (15.7); psg.a80's PSG_TICK pages the video RAM in to read
+   them; rooms 64, 67 and 70 keep theirs in the heap.
 10. **Check.** All tests (states, uitest, add2, showtest), the NanoSD
    runs in slots 0 and 1, the floppy and the Game Card, the budget
    against the real build (short_all.py extended), and a count of file
@@ -1924,13 +1927,32 @@ room does not have; spare bytes up to 16.
 5. **Packed picture(s).** Read below $C000, then copied to U3 (the ROM
    maps U3 out during file reads; the picture is unpacked into the video
    RAM, which pages over U2, so its source cannot stay at $8000-$BFFF).
-6. **The word list and speaker sounds** (into the video RAM, as now).
-7. **Speaker music.**
-8. **SN music streams**: read only when a sound card is present;
-   otherwise the file is closed after block 7. Speaker before SN means
-   no copy over the SN area and a shorter read without a card. (The
-   order of 5-7 may change to suit where each lands; the rule is that
-   the optional SN block is last.)
+6. **The word list** (into the video RAM, as now).
+7. **Speaker sounds**, into the video RAM after the word list.
+8. **SN music streams**, read only when a sound card is present, into
+   the same video RAM place as the speaker sounds, over them; without a
+   card the file is closed after block 7.
+
+**Sound in the video RAM.** The word list and the speaker sounds live
+in a spare part of the video RAM, $B200-$BECF (WORDS_MAX, 3,280 bytes),
+copied there through PRI_BUF as now: the speaker sounds take no heap,
+so dropping them in SN mode frees nothing by itself. The gain comes from
+putting the SN streams in their place: with a card the SN block is read
+after the speaker block to the same address (no copy; at most 680 bytes
+of speaker sounds read for nothing, against up to 2,123 of SN streams
+without a card if SN came first). Then the streams take no heap:
+
+| | Rooms |
+|---|---|
+| word list + SN streams fit in the 3,280 bytes | 62 of 65 rooms with streams, 24 (2,224), 53 (2,572) and 57 (2,586) among them |
+| over | 64 and 67 (by 80), 70 (by 898): streams in the heap as now |
+
+The SN player (PSG_TICK, in the frame interrupt) reads its stream from
+the video RAM: it pages the video RAM in for the tick's bytes and
+restores the paging (P_SAVE) before returning. Safe: the interrupt code
+and the stack are outside $8000-$BFFF; a few dozen cycles a frame. Where
+a room's streams stay in the heap, the player reads them there as now (a
+flag per room).
 
 After the load the memory holds only what the room uses; U3 holds the
 group buffer, logic 0's messages, the packed picture and the loop cache's
@@ -1981,8 +2003,9 @@ KB); rooms 53 and 57 share the Sarien ship's logics 119 (guard droid),
 With the first two the gaps become roughly 2.4 KB (room 53), 1.5 KB
 (57) and 0.5 KB (24), estimates until the state combinations are
 counted. What is left is covered by logic 122's messages (back to its M
-file), the SN streams (speaker sound instead) and the state-dependent
-views of rooms 53 and 57.
+file) and the state-dependent views of rooms 53 and 57; the SN streams
+no longer count (they go into the video RAM), which wins 326 (room 24)
+and 462 bytes (53, 57).
 
 **Rooms with two pictures:** 10 (picture 104, 398 bytes, after a timed
 event), 64 and 67 (picture 42, 678 bytes, after an event) switch during
