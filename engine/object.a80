@@ -1926,6 +1926,9 @@ MW_NEW:
         call    RANDOM
         call    SCALE                   ; 0..8
         call    SET_DIR
+        ld      (ix + A_WANDERCNT), 0   ; a fresh count each turn (the dec above
+                                        ; leaves 255 after 0: walls only, room 19's
+                                        ; droid paced one ledge for ever)
 MW_COUNT:
         ld      a, (ix + A_WANDERCNT)
         cp      6

@@ -51,6 +51,7 @@ var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
 int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"];
 bool autoOk = false;
+string okKey = "Return";                // autook's key (another: a typed line stays unsent)
 int oks = 0;
 long frame = 0;
 int lineNo = 0;
@@ -77,7 +78,8 @@ foreach (string skipped in script.Take(start))   // the settings the skipped lin
     string setting = skipped.Split('#')[0].Trim();
     if (setting.StartsWith("autook "))
     {
-        autoOk = setting == "autook on";
+        autoOk = setting != "autook off";
+        okKey = setting is "autook on" or "autook off" ? "Return" : setting[7..];
     }
 }
 
@@ -177,6 +179,12 @@ for (int index = start; index < script.Length && !failed; index++)
                 waited += 1;
             }
 
+            if (!Holds(cond) && checkpoint != null)
+            {
+                rest = cond;            // inside a checkpoint: tried again from it, as require does
+                goto case "require";
+            }
+
             if (!Holds(cond))
             {
                 Fail($"until {cond}: not after {limit} frames");
@@ -189,11 +197,16 @@ for (int index = start; index < script.Length && !failed; index++)
             // until room N has been read and its first cycle has run (f5, new room, cleared)
             string[] e = rest.Split(' ');
             int room = int.Parse(e[0]), limit = e.Length > 1 ? int.Parse(e[1]) : 1500, waited = 0;
-            bool In() => Read(Vars) == room && Read(roomNow) == room && Value("f5") == 0;
+            // (the room is read before f5 is set: mid-load v0 and ROOM_NOW are already it and f5
+            // still 0. CL_WAITED is set only between cycles; f5 seen set covers a room that never waits)
+            bool sawNew = false;
+            bool In() => Read(Vars) == room && Read(roomNow) == room && Value("f5") == 0
+                && (sawNew || Read(symbols["CL_WAITED"]) != 0);
             while (!In() && waited < limit)
             {
-                await Run(5);
-                waited += 5;
+                await Run(1);
+                waited += 1;
+                sawNew |= Read(Vars) == room && Value("f5") != 0;
             }
 
             if (!In())
@@ -312,6 +325,7 @@ for (int index = start; index < script.Length && !failed; index++)
             break;
         case "autook":
             autoOk = rest != "off";
+            okKey = rest is "on" or "off" ? "Return" : rest;   // autook on | off | KEY
             break;
         case "ok":
             // dismiss the message box, if one is up, and run until it has gone
@@ -418,7 +432,7 @@ async Task PressOk()
     oks++;
     File.WriteAllBytes($"ok_{oks:D3}.png", Screenshot.Take(machine.Core).ToPng());
     Console.WriteLine($"     ok {oks} at {frame} (ok_{oks:D3}.png)");
-    machine.Session.TypeKeys([KeyboardText.ParseKey("Return", 5)]);
+    machine.Session.TypeKeys([KeyboardText.ParseKey(okKey, 5)]);
     await machine.RunAsync(20);
     frame += 20;
 }

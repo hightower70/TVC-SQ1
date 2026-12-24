@@ -104,8 +104,11 @@ require v64<30
 key Right 10
 until x>=27 300
 halt
+checkpoint
 key Up 10
 enter 5 900
+wait 20
+require v64<=50                 # (room 5 rolls for a Sarien too)
 halt
 
 # --- Room 5 along the bottom, right into room 6: the bay door button
@@ -114,6 +117,7 @@ until y>=145 300
 halt
 key Right 10
 enter 6 2400
+checkpoint off
 wait 20
 halt
 key Up 10
@@ -131,14 +135,16 @@ save arcada3.st
 checkpoint
 key Right 10
 enter 7 2400
-require v64<30
 wait 20
+require v64<=50                 # (rolled in the room's first cycle: above 50 a Sarien comes)
 halt
 key Right 10
 until x>=85 900
 halt
 type use keycard
 until score=12 900
+wait 20
+require v130=0                  # (a Sarien may still come in and shoot: entered again)
 key Down 10
 until y>=135 300
 halt
@@ -148,6 +154,7 @@ halt
 wait 80
 key Up 10
 enter 9 900
+checkpoint off
 wait 60
 halt
 
@@ -567,11 +574,17 @@ halt
 key Down 10
 until y>=59 900
 halt
+until f96=0 9000                # (room 15's droid timer, restarted by the hologram's trip there,
+                                # runs out first: else its droid comes after the rock, and
+                                # Orat's cave cannot be done with a droid along)
 checkpoint
-typeword push rock
-until x16>=40 and x16<=50 and y16>=140 and y16<=148 3000
-key Return
-wait 400
+autook Space                    # (Kerona's thirst reminder comes up meanwhile: closed with
+typeword push rock              # Return, it would send the typed line early)
+until x16>=40 and x16<=54 and y16>=141 and y16<=147 12000  # (the logic's box, 36..58 x 137..151,
+key Return                      # with room for a step before it looks)
+wait 100
+autook on
+wait 300
 require f165=1
 checkpoint off
 expect score=58
@@ -613,6 +626,7 @@ expect f92=0
 
 # --- Room 23's horizon leads to room 20's floor. Orat's cave mouth: ego at x 148..150,
 # y 117..130 on any edge but the right (logic 20). Picture 20 is shown from AGI x 24.
+checkpoint                      # (the droid may stand in the way: tried again)
 key Down 10
 until y>=136 900
 halt
@@ -621,6 +635,7 @@ until x>=62 900
 halt
 key Up 10
 enter 20 1500
+checkpoint off
 wait 20
 halt
 key Up 10
@@ -963,20 +978,13 @@ halt
 key Down 10
 until y>=148 900
 halt
-until f41=1 3000
+label beer                      # three beers drunk (v40); a drink before the beer is served
+until f41=1 3000                # does not count, so: until there are three
 type buy beer
-wait 50
+wait 100
 type drink beer
 wait 100
-until f41=1 3000
-type buy beer
-wait 50
-type drink beer
-wait 100
-until f41=1 3000
-type buy beer
-wait 50
-type drink beer
+if v40<3 then goto beer
 until score=120 900
 
 # --- The slot machine (its signal line: x 128..131, y 142; room 75). F8 (Alt+8 here)
@@ -1062,12 +1070,16 @@ enter 70 1500
 wait 50
 halt
 until f40=0 9000   # someone else is at the machine (and stands on its line)
-key Right 10
-until x>=121 900                # (ego must be at 122..124: its line starts at x 128, and
-halt                            # from 125 on ego is in the hidden columns)
-if x<=121 then key Right 10
-if x<=121 then until x>=122 100
+label slotx                     # ego must stop at 122..124: the machine's line starts at x 128,
+key Right 10                    # and from 125 on ego is in the hidden columns (walked on to 149);
+until x>=122 900                # a stop lands up to 3 px on, so: back out and again until it fits
 halt
+if x>=122 and x<=124 then goto sloty
+key Left 10
+until x<=112 300
+halt
+goto slotx
+label sloty
 key Down 10       # the barrier under the machine (y 143) stops ego on its line's row
 enter 75 1500
 wait 100
@@ -1360,11 +1372,18 @@ wait 100
 key Down 10
 until y>=140 300
 halt
+checkpoint
 key Right 10
 enter 49 2000
+wait 20
+require v160=0                  # (cover blown since the lift: a Sarien or droid rolled on entry shoots)
+checkpoint
 key Right 10
 enter 50 2000
-wait 100
+wait 20
+require v160=0                  # (cover blown since the lift: a Sarien or droid rolled on entry shoots)
+checkpoint off
+wait 80
 key Down 10
 until y>=158 900
 halt
@@ -1445,9 +1464,13 @@ halt
 key Up 10
 until y<=138 300
 halt
+checkpoint
 key Left 10
 enter 49 2000
-wait 60
+wait 20
+require v160=0                  # (cover blown since the lift: a Sarien or droid rolled on entry shoots)
+checkpoint off
+wait 40
 key Left 10
 until x<=62 900
 halt
