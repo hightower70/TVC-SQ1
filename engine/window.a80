@@ -26,10 +26,14 @@
         ; band; 23 and 24 (below AGI's input line) go over play rows 20, 21.
         ;*********************************************************************
 
+        ifdef   FONT8
+PRINT_WIDTH     equ     29              ; (the box: 31 columns, 248 pixels: a byte)
+        else
         ifdef   TEXT4
 PRINT_WIDTH     equ     38              ; popup text: columns (AGI: 30; the box + frame in 42)
         else
 PRINT_WIDTH     equ     50              ; popup text: columns (AGI: 30; wider boxes cover less)
+        endif
         endif
 PRINT_LINES     equ     19              ; most lines (the band then fills the play field)
 MAX_SPLITS      equ     16
@@ -1160,6 +1164,18 @@ DRAW_BOX:
         dec     a
         ld      (DB_BOT), a             ; last line
         ifdef   TEXT4
+        ifdef   FONT8
+        ld      a, (BOX_C0)             ; x0 = 8 * BOX_C0, width 8 * BOX_W
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      (DB_X0), a
+        ld      a, (BOX_W)
+        add     a, a
+        add     a, a
+        add     a, a
+        ld      (DB_XW), a
+        else
         ld      a, (BOX_C0)             ; x0 = 6 * BOX_C0 + TEXT_X0, width 6 * BOX_W
         ld      b, a
         add     a, a
@@ -1173,6 +1189,7 @@ DRAW_BOX:
         add     a, b
         add     a, a
         ld      (DB_XW), a
+        endif
         ld      a, (DB_TOP)
 DBX_LINE:                               ; (the same box as in the 2-colour mode:
         ld      (DB_Y), a               ; white, a black frame 2 pixels in)
@@ -1765,7 +1782,7 @@ STU_DRAW:
         ld      hl, ST_SOUND_OFF
 STU_ON:
         ld      a, STATUS_LINE
-        ld      c, TEXT_COL0 + 30
+        ld      c, SOUND_COL
         call    PRINT_AT
         xor     a
         ld      (TEXT_INVERSE), a

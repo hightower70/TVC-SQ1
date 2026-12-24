@@ -168,7 +168,11 @@ FONT_IMAGE:                             ; the font too (LOW_C)
         disp    LOW_C
         define  FONT_SHORT              ; up to '|' (SQ1 has no { } ~: they print as ?)
         ifdef   TEXT4
+        ifndef  FONT8
         include "font6.a80"
+        else
+        include "font.a80"
+        endif
         else
         include "font.a80"
         endif

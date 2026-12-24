@@ -66,6 +66,71 @@ PA_CHAR:
         jr      PA_CHAR
 
         ifdef   TEXT4
+        ifdef   FONT8
+        ; A - character, DE - line address + text column (0..31): the 8 x 8
+        ; glyph in 2 bytes of the 4-colour line (ink: colour 1, the high
+        ; nibble). Columns from 32 are not drawn. Destroys: A, B, DE, HL
+PUT_GLYPH:
+        sub     FONT_FIRST
+        cp      FONT_LAST - FONT_FIRST + 1
+        jr      c, PG_OK
+        ld      a, '?' - FONT_FIRST
+PG_OK:
+        ld      l, a
+        ld      h, 0
+        add     hl, hl
+        add     hl, hl
+        add     hl, hl
+        push    bc
+        ld      bc, FONT_DATA
+        add     hl, bc
+        ld      a, e
+        and     $3f
+        cp      TEXT_COLS
+        jr      nc, PG8_OUT
+        add     a, a
+        ld      c, a
+        ld      a, e
+        and     $c0
+        or      c
+        ld      e, a
+        ld      a, (TEXT_DIM)
+        ld      (PG8_MASK + 1), a
+        ld      a, (TEXT_INVERSE)
+        ld      c, a
+        ld      b, 8
+PG8_ROW:
+        ld      a, (hl)
+PG8_MASK:
+        and     $ff                     ; (TEXT_DIM, turned each row: a dither)
+        xor     c
+        push    af
+        and     $f0
+        ld      (de), a
+        inc     de
+        pop     af
+        rlca
+        rlca
+        rlca
+        rlca
+        and     $f0
+        ld      (de), a
+        dec     de
+        ld      a, (PG8_MASK + 1)
+        rrca
+        ld      (PG8_MASK + 1), a
+        inc     hl
+        ld      a, e
+        add     a, SCREEN_WIDTH
+        ld      e, a
+        jr      nc, PG8_NEXT
+        inc     d
+PG8_NEXT:
+        djnz    PG8_ROW
+PG8_OUT:
+        pop     bc
+        ret
+        else
         ; A - character, DE - line address + text column (0..41): the glyph,
         ; 6 x 8 in ink (colour 1) on black, at pixel 6 * column + TEXT_X0 of
         ; the 4-colour line. Pixel n of a byte: bit 7 - n (colour bit 0) and
@@ -169,6 +234,8 @@ PG_MASK2:
         djnz    PG_HALF
         pop     bc
         ret
+        endif
+
         ;---------------------------------------------------------------------
         ; A run of pixels in a 4-colour line. Input: A - line, C - first pixel
         ; (0..255), B - pixels (1..255), L - ink: TEXT_SOLID or 0 (black).
@@ -227,6 +294,7 @@ SP_NEXT:
         djnz    SP_PIX
         ret
 
+        ifndef  FONT8
 PG_DOWN:                                ; the next font row and video line
         ld      a, (PG_MASK + 1)        ; (TEXT_DIM turned each row: a dither)
         rrca
@@ -239,6 +307,7 @@ PG_DOWN:                                ; the next font row and video line
         ret     nc
         inc     d
         ret
+        endif
         else
         ; A - character, DE - video address. Destroys: A, B, DE, HL
 PUT_GLYPH:

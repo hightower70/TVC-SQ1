@@ -94,7 +94,7 @@ DRAW_STATUS:
         call    PRINT_AT
         ld      hl, TXT_SOUND
         ld      a, STATUS_LINE
-        ld      c, TEXT_COL0 + 30
+        ld      c, SOUND_COL
         call    PRINT_AT
         xor     a
         ld      (TEXT_INVERSE), a
