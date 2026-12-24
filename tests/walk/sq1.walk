@@ -913,3 +913,27 @@ type turn key
 enter 78 1500
 wait 50
 save r78.st
+
+# --- Room 78: the skimmer surfaces; room 33: the boulder field. Rocks fall in two streams,
+# x 20..70 (o3) and 80..136 (o2), and hit within (x-8, x+20) of the skimmer at y 125..129;
+# five hits end it. The track stops at x 10, where only an o3 rock at x 20..29 can hit:
+# wait there, and step right to x 38 while one falls.
+enter 33 5000
+wait 50
+key Left 10
+label boulders
+if room=35 then goto flats
+if f36=1 and x3<=29 and y3<=129 then goto dodge
+if x>10 and v6!=7 then key Left 2
+wait 2
+goto boulders
+label dodge
+if x<38 and v6!=3 then key Right 2
+if x>=38 and v6=3 then halt
+wait 2
+goto boulders
+label flats
+enter 35 100
+wait 50
+expect v42=0
+save r35.st

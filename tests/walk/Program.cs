@@ -66,10 +66,37 @@ for (int index = 0; index < script.Length && !failed; index++)
         continue;
     }
 
+    // if CONDITION then COMMAND: the command only while the condition holds
+    Match ifThen = Regex.Match(line, @"^if\s+(.+?)\s+then\s+(.+)$");
+    if (ifThen.Success)
+    {
+        if (!Holds(ifThen.Groups[1].Value))
+        {
+            continue;
+        }
+
+        line = ifThen.Groups[2].Value;
+    }
+
     string[] w = line.Split(' ', 2);
     string rest = w.Length > 1 ? w[1].Trim() : "";
     switch (w[0])
     {
+        case "label":
+            break;
+        case "goto":
+        {
+            // goto NAME: on after `label NAME` (loops: let each pass wait, or it never ends)
+            int to = Array.FindIndex(script, s => s.Split('#')[0].Trim() == "label " + rest);
+            if (to < 0)
+            {
+                Fail($"goto {rest}: no such label");
+                break;
+            }
+
+            index = to;
+            continue;
+        }
         case "wait":
             await Run(int.Parse(rest));
             break;
