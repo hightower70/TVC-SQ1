@@ -38,7 +38,12 @@ OBJ_TABLE       ds      OBJ_SIZE * OBJ_MAX
 
 
 ; Memory in U3 (RAM at $C000 while the video RAM is at $8000)
-COMPOSE         equ     $c000                   ; 168 lines * 64
+COMPOSE         equ     $c000                   ; 168 lines * 64: a new picture's visual data,
+                                                ; only until it is on the screen (SHOW_PICTURE)
+GROUP_BUF       equ     $c000                   ; sprite.a80's group buffer (64-aligned), as in the
+GROUP_SIZE      equ     1536                    ; game; over COMPOSE: the sprites forget it there
+PRI_BUF         equ     GROUP_BUF + GROUP_SIZE  ; the picture's priority data (PRI_MAX bytes),
+                                                ; unpacked after COMPOSE is on the screen
 PRI_SPAN        equ     $ea00                   ; 256-aligned
 COLOUR16        equ     $eb00                   ; 256-aligned, every 16th byte used
 SAVE_BUFFERS    equ     $ec00
@@ -323,7 +328,7 @@ SHOW_POSITION:
         VID_IN
         ld      hl, TXT_X
         ld      a, PROMPT_LINE
-        ld      c, TEXT_COL0 + 3
+        ld      c, COL_XY
         call    PRINT_AT
         ld      a, (OBJ_TABLE + O_X)
         ld      d, PROMPT_LINE
@@ -337,6 +342,13 @@ SHOW_POSITION:
         VID_OUT
         ret
 
+        ifdef   TEXT4                           ; the input band's line: "x NNN y NNN",
+COL_XY          equ     TEXT_COL0 + 2           ; "Picture NNN", the column map (10)
+COL_PICTURE     equ     TEXT_COL0 + 12          ; (32 columns: they end at column 32)
+        else
+COL_XY          equ     TEXT_COL0 + 3
+COL_PICTURE     equ     TEXT_COL0 + 20
+        endif
 TXT_X           db      "x", 0
 TXT_Y           db      " y", 0
 
@@ -387,22 +399,24 @@ SHOW_PICTURE:
         inc     hl
         ld      c, (hl)
         call    OBJECTS_START
-        pop     hl
-        ld      de, PRI_BUF
-        call    dzx7_turbo
-        pop     hl                              ; visual data: into the compose buffer,
-        ld      de, COMPOSE                     ; then onto the screen
-        call    dzx7_turbo
+        pop     de                              ; (the priority data: after the visual,
+        pop     hl                              ; which goes through COMPOSE, over PRI_BUF)
+        push    de
+        ld      de, COMPOSE                     ; visual data: into the compose buffer,
+        call    dzx7_turbo                      ; then onto the screen
         VID_IN
         ld      hl, COMPOSE
         ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
         ld      bc, PLAY_HEIGHT * SCREEN_WIDTH
         ldir
         call    SPRITE_FORGET
+        pop     hl                              ; then the priority data
+        ld      de, PRI_BUF
+        call    dzx7_turbo
 
         ld      hl, TXT_PICTURE
         ld      a, PROMPT_LINE
-        ld      c, TEXT_COL0 + 20
+        ld      c, COL_PICTURE
         call    PRINT_AT
         ld      a, (PIC_NUMBER)
         ld      d, PROMPT_LINE
@@ -545,10 +559,6 @@ TXT_PICTURE     db      "Picture", 0
         include "gen/pics.a80"
         include "gen/views.a80"
 
-PRI_BUF         ds      PRI_MAX                 ; priority data of the picture
-
 PROGRAM_END:
         assert  PROGRAM_END <= VIDEOMEM
-GROUP_BUF       equ     (PROGRAM_END + 63) & $ffc0      ; sprite.a80's group buffer
-GROUP_SIZE      equ     1536
-        assert  GROUP_BUF + GROUP_SIZE <= VIDEOMEM
+        assert  PRI_BUF + PRI_MAX <= PRI_SPAN

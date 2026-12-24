@@ -2263,6 +2263,14 @@ limit is now 1500). The saved states in `tests/walk/full` were made again
 with the 4-colour build; `-Text2` builds need their own. `tests/regress.sh`
 builds with `-Text2`: its reference screenshots have the 2-colour text.
 
+The sprite demo (`build.ps1` without `-Game`, `tvcagi.a80`) no longer fit
+below the video RAM (it ended at $82BA, and its group buffer came after):
+its priority buffer and group buffer moved to U3 at $C000, as in the
+game. The compose buffer there holds a new picture only until it is on
+the screen, so the visual data is unpacked first, then the priority data
+over it. It ends at $7046 now. Its input-band line has 32-column places
+with TEXT4.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
