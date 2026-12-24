@@ -79,9 +79,11 @@ MODE_16         equ     2               ; 128 px, 16 colours (play field)
 MODE_TEXT       equ     MODE_4
 TEXT_SOLID      equ     $f0             ; a byte of ink (colour 1: the band's PORT_PAL1)
 TEXT_COLS       equ     32
+DISPLAY_COLS    equ     32              ; display wraps here (tools/layout32.py laid the texts out)
         else
 MODE_TEXT       equ     MODE_2
 TEXT_COLS       equ     64
+DISPLAY_COLS    equ     40              ; AGI's display width
 TEXT_SOLID      equ     $ff
         endif
 

@@ -1489,6 +1489,9 @@ DISPLAY_MSG:
         ret     c
         ld      a, c
         ld      (DM_COL0), a
+        ifdef   TEXT4
+        call    DM_FIT
+        endif
 DM_LOOP:
         ld      a, (hl)
         or      a
@@ -1498,9 +1501,9 @@ DM_LOOP:
         jr      z, DM_NEWLINE
         ld      d, a
         ld      a, c
-        cp      40
+        cp      DISPLAY_COLS
         jr      c, DM_PUT
-        inc     b                       ; past column 39: the next row
+        inc     b                       ; past the last column: the next row
         ld      c, 0
 DM_PUT:
         ld      a, d
@@ -1515,9 +1518,44 @@ DM_NEWLINE:
         inc     b
         ld      a, (DM_COL0)
         ld      c, a
+        ifdef   TEXT4
+        call    DM_FIT
+        endif
         jr      DM_LOOP
 
 DM_COL0         db      0
+
+        ifdef   TEXT4
+        ; C moved left so that the line from HL (to its 0 or 10) ends inside
+        ; the 32 columns: display.v and texts with variables, which the build
+        ; could not lay out. Keeps B, HL. Destroys: A, DE
+DM_FIT:
+        push    hl
+        ld      e, c
+DMF_LEN:
+        ld      a, (hl)
+        or      a
+        jr      z, DMF_END
+        cp      10
+        jr      z, DMF_END
+        inc     hl
+        inc     e
+        jr      DMF_LEN
+DMF_END:
+        pop     hl
+        ld      a, e                    ; the column after the line
+        sub     TEXT_COLS
+        ret     c
+        ret     z
+        ld      d, a                    ; over by D
+        ld      a, c
+        sub     d
+        jr      nc, DMF_SET
+        xor     a
+DMF_SET:
+        ld      c, a
+        ret
+        endif
 
         ; A = character at AGI row B, column C (its band opened first).
         ; Destroys: A, BC, DE, HL

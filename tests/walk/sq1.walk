@@ -1303,7 +1303,7 @@ if y<60 then goto liftout
 key Right 10
 enter 49 900
 key Right 10
-enter 50 900
+enter 50 1500                   # (ego crosses room 49 first: about 800-900 frames)
 key Right 10
 enter 51 3000
 wait 100

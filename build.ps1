@@ -3,8 +3,8 @@
 #        .\build.ps1 -Game              the game (agi.a80 -> AGI.CAS, R<room>.CAS: the room units)
 #        .\build.ps1 -AllRooms          the whole game, every room, in allrooms\ (a copy of the sources;
 #                                      the manifest's room list here stays as it is)
-#        -Text4                        text in the 4-colour mode: 32 columns (AGI's 32..39 not drawn yet);
-#                                      without it the 2-colour 512-pixel mode, 64 columns
+#        -Text4                        text in the 4-colour mode: 32 columns (tools/layout32.py lays the
+#                                      display texts out); without it the 2-colour 512-pixel mode, 64 columns
 param([int]$StartPic = -1, [switch]$AutoWalk, [switch]$Game, [int]$RoomFallback = -1, [switch]$MsgTest, [switch]$WinTest,
       [switch]$AllRooms, [switch]$Text4)
 $ErrorActionPreference = "Continue"
@@ -31,7 +31,8 @@ if ($LASTEXITCODE -ne 0) { throw "view2tvc failed" }
 
 $defs = @()
 if ($Game) {
-    & python tools\logic2z80.py
+    $l2z = @(); if ($Text4) { $l2z += "--text4" }     # (the display texts laid out for 32 columns)
+    & python tools\logic2z80.py @l2z
     if ($LASTEXITCODE -ne 0) { throw "logic2z80 failed" }
     & python tools\roomunits.py                 # (after logic2z80: the room files carry the M files' messages)
     if ($LASTEXITCODE -ne 0) { throw "roomunits failed" }

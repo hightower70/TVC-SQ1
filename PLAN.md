@@ -2188,12 +2188,14 @@ underflow on the next room change).
 
 `build.ps1 -Text4` (also with `-AllRooms`) assembles with `TEXT4`: the text
 bands use the 4-colour mode (256 px across) with the same 8 x 8 font, two
-bytes a glyph row: 32 columns. Without the switch nothing changes: the
+bytes a glyph row: 32 columns; the display texts are laid out for them
+at build time (below). Without the switch nothing changes: the
 2-colour 512 px mode, 64 columns, AGI's 40 centred (`TEXT_COL0` 12). The
 default build is byte-for-byte the same as before.
 
-**Undecided:** 2-colour or 4-colour text. A 6 x 8 font (42 columns) was
-tried first and dropped: the squeezed glyphs looked bad.
+**Chosen (2026-12-24): the 4-colour text.** It looks better at 4:3. A
+6 x 8 font (42 columns) was tried first and dropped: the squeezed glyphs
+looked bad. The 2-colour build stays as it is, for comparison.
 
 - **The screen at 4:3.** The CRTC's R0 is 99: a 64 us line of 100 bytes,
   80 ns a 512-mode pixel. YATE's 640 x 288 frame (51.2 us x one field) is
@@ -2212,20 +2214,51 @@ tried first and dropped: the squeezed glyphs looked bad.
 - **Pop-ups:** 29 columns of text (AGI: 30). The box is 31 columns,
   248 pixels: its width stays a byte. The frame is drawn with pixel spans
   (`SPAN4`). Solid fills (the status bar) use `TEXT_SOLID` ($f0).
-- "Sound:" moves to column 22 (`SOUND_COL`).
+- "Sound:" moves to column 22 (`SOUND_COL`). The inventory's names go
+  in columns 0 and 16 (the longest, "Xenon Army Knife", is 16), its
+  headings centred in 32; "Press a key to return to game" (33 was too
+  long).
 
-To finish `-Text4`: 84 of the 212 placed `display` / `print.at` texts, in
-16 logics (31, 92, 8, 1, 57, 37, 70, 33, 111, 75, 67, 11, 10, 69, 103, 0),
-reach past column 32. Room 31's cartridge pages and the log-on screen, for
-example, are 40-column lines at fixed rows. They need laying out again:
-logic2z80 could rewrap each run of consecutive `display` lines and move the
-rows, with hand fixes where a page runs out of rows. The inventory's
-second column (`TEXT_COL0 + 21`) also needs moving.
+**The layout** (`tools/layout32.py`, run by `logic2z80.py --text4`).
+93 display texts went past column 32 (84 placed, 9 `display.v`). They are
+laid out again in the bytecode's own arguments and messages: nothing is
+inserted, so the jumps stay as they are.
+- Every `display` moves 4 columns left, from its column and then from
+  its leading spaces, so centred text stays centred. Spaces beyond
+  column 32 go. A row of 38 spaces (it erases a row) becomes 32.
+- A block (displays one after another on consecutive rows) with a line
+  still too long is wrapped again to 32: its lines joined into
+  paragraphs, with a line break kept where the next word would have
+  fitted (the author broke the line there), centred if the block was.
+  The block goes into the first display's message, lines apart by "\n";
+  the other displays print an empty message (one added message).
+  Blocks below a grown one move down (keeping a free row), the whole
+  run up if it no longer fits. A text may grow from row 23 into 24,
+  never into row 22: that is the input band, at the bottom of the
+  screen, while 23 and 24 are over play rows 20 and 21.
+- `clear.lines` over a grown text's rows clears its new rows too (logic
+  70's lines take turns on row 1; the short one must not leave the
+  long one's second row).
+- `get.string`: its prompt and the typed text move as one line (the
+  log-on screen's "First Name:" at column 5, 18 characters).
+- `OVERRIDES`, where wrapping cannot help: logic 33's "Warning: Damage
+  Situation Critical!" (row 0, the status row: "Warning: Damage
+  Critical!"), logic 75's bet keys on row 24 (single spaces), logic 8's
+  escape-pod text ("of the vehicle bay into space.": two rows, not
+  three).
+- `gen/layout32.txt`: every changed screen, 40 and 32 columns side by
+  side (105 screens). Logic 31's cartridge pages grow by about 2 rows.
+- At run time (`DISPLAY_MSG`): wraps at column 32, and a line that would
+  pass it starts further left (`DM_FIT`): `display.v`, the clock and
+  texts with `%` variables. `print.at` moves 4 columns left too (at
+  least 1, for the frame), its width kept inside the 32 columns.
 
 Checked in the emulator (`agi/allrooms4`, a copy of `allrooms` built with
 `-Text4`): the credits in `set.text.attribute` colours, the log-on screen,
-the status line, pop-ups, the input line, room 31's pages (cut at
-column 32). The walkthrough plays to room 31 on it with the same score.
+the status line, pop-ups, the input line; with the layout: the log-on
+screen, the Data Archive's screens (logic 1) and room 31's cartridge
+pages, all inside the 32 columns. The walkthrough plays to room 31 on it
+with the same score.
 
 ## Sources
 

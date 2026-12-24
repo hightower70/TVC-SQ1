@@ -256,12 +256,31 @@ TX_PRINT_AT:
         ld      a, (ADD_ARGS)
         call    MSG_TEXT
         ret     c
+        ifdef   TEXT4
+        ld      a, (ADD_ARGS + 2)       ; the column 4 left (as tools/layout32.py
+        sub     4                       ; moves display), at least 1: the frame
+        jr      nc, PAT_C                ; is a column left of the text
+        xor     a
+PAT_C:
+        or      a
+        jr      nz, PAT_C1
+        inc     a
+PAT_C1:
+        ld      (ADD_ARGS + 2), a
+        ld      c, a
+        ld      a, TEXT_COLS - 1        ; width: the frame inside the 32 columns
+        sub     c
+        cp      PRINT_WIDTH + 1         ; and the box a byte of pixels (PRINT_WIDTH)
+        jr      c, PAT_ROOM
+        ld      a, PRINT_WIDTH
+        else
         ld      a, (ADD_ARGS + 2)       ; width: up to column 39
         ld      c, a
         ld      a, 40
         sub     c
         jr      nc, PAT_ROOM
         xor     a
+        endif
 PAT_ROOM:
         ld      b, a
         ld      a, (ADD_ARGS + 3)

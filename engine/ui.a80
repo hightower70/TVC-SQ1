@@ -31,6 +31,15 @@ V_STATUS_ITEM   equ     25
 INV_R0          equ     2               ; the band: AGI rows 1..21 (TEXT_ROW_BAND)
 INV_R1          equ     46
 INV_ROW0        equ     3               ; the first row of items
+        ifdef   TEXT4
+INV_W           equ     32              ; the screen's columns
+INV_COL_L       equ     0               ; the two columns of names (16 characters at most)
+INV_COL_R       equ     16
+        else
+INV_W           equ     40
+INV_COL_L       equ     TEXT_COL0 + 1
+INV_COL_R       equ     TEXT_COL0 + 21
+        endif
 
 INV_N           db      0               ; items carried
 INV_CUR         db      0               ; the chosen one (an index into INV_LIST)
@@ -161,15 +170,15 @@ ST_CLOSE:
 INV_DRAW:                               ; (the video RAM only through PRINT_BUF:
         ld      hl, INV_TITLE           ; it pages over this overlay)
         ld      a, 1 * 8 + 4
-        ld      c, TEXT_COL0 + (40 - INV_TITLE_LEN) / 2
+        ld      c, TEXT_COL0 + (INV_W - INV_TITLE_LEN) / 2
         call    INV_TEXT
         ld      a, F_STATUS_SELECT
         call    FLAG_TEST
         ld      hl, INV_ANYKEY
-        ld      c, TEXT_COL0 + (40 - INV_ANYKEY_LEN) / 2
+        ld      c, TEXT_COL0 + (INV_W - INV_ANYKEY_LEN) / 2
         jr      z, ID_FOOT
         ld      hl, INV_CHOOSE
-        ld      c, TEXT_COL0 + (40 - INV_CHOOSE_LEN) / 2
+        ld      c, TEXT_COL0 + (INV_W - INV_CHOOSE_LEN) / 2
 ID_FOOT:
         ld      a, 21 * 8 + 4
         call    INV_TEXT
@@ -178,7 +187,7 @@ ID_FOOT:
         jr      nz, ID_ITEMS
         ld      hl, INV_NOTHING
         ld      a, INV_ROW0 * 8 + 4
-        ld      c, TEXT_COL0 + (40 - 7) / 2
+        ld      c, TEXT_COL0 + (INV_W - 7) / 2
         jr      INV_TEXT
 ID_ITEMS:
         ld      a, (INV_N)
@@ -240,10 +249,10 @@ II_INK:
         add     a, a
         add     a, a
         add     a, 4
-        ld      c, TEXT_COL0 + 1
+        ld      c, INV_COL_L
         bit     0, b
         jr      z, II_LEFT
-        ld      c, TEXT_COL0 + 21
+        ld      c, INV_COL_R
 II_LEFT:
         call    PRINT_BUF
         xor     a
@@ -252,7 +261,11 @@ II_LEFT:
 
 INV_TITLE       db      "You are carrying:", 0
 INV_TITLE_LEN   equ     $ - INV_TITLE - 1
+        ifdef   TEXT4
+INV_ANYKEY      db      "Press a key to return to game", 0   ; (32 columns)
+        else
 INV_ANYKEY      db      "Press a key to return to the game", 0
+        endif
 INV_ANYKEY_LEN  equ     $ - INV_ANYKEY - 1
 INV_CHOOSE      db      "RETURN: select   ESC: cancel", 0
 INV_CHOOSE_LEN  equ     $ - INV_CHOOSE - 1
