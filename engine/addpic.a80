@@ -179,7 +179,7 @@ ATP_PRI:
 
         ; ADD_OBJ's loop and cel. NZ: there
 ATP_LOOP:
-        call    LOOP_ADDR
+        call    CEL_PTR
         ret     z                       ; no room for the loop
         call    SPRITE_PLACE
         ld      l, (ix + O_CELP)

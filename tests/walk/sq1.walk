@@ -92,10 +92,13 @@ save arcada2.st
 # room 2's elevator up to room 5's level.
 checkpoint
 key Right 10
+enter 4 1800
+wait 10
 until x>=34 300
 halt
 key Up 10
-until y>=140 900
+until y>=149 900
+wait 30
 checkpoint
 key Right 10
 enter 2 1800
@@ -342,7 +345,7 @@ enter 19 1500
 wait 10
 halt
 key Up 10
-until y<=46 900
+until y<=47 900
 halt
 key Left 10
 until x<=22 900
@@ -387,3 +390,182 @@ halt
 enter 25 1500
 expect score=41
 save kerona2.st
+
+# --- Room 25: the rock (55..84 x 144..153), then left into room 26.
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+type get rock
+wait 150
+key Left 10
+enter 26 1500
+wait 10
+halt
+
+# --- Room 26: the rock plugs the geyser (2..40 x 135..160; +4). Round the grate
+# (39..73 x 129..131: it shows ego in view 57, 10 wide), then up the back-wall path
+# (barriers count until ego is in 9..22 x 120..122) into room 27.
+key Left 10
+until x<=66 900
+halt
+key Up 10
+until y<=131 900
+halt
+key Left 10
+until x<=45 900
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=30 900
+halt
+type put rock in geyser
+wait 200
+expect score=45
+key Up 10
+until y<=136 900
+halt
+key Left 10
+until x<=16 900
+halt
+key Up 10
+enter 27 1500
+wait 50
+halt
+
+# --- Room 27 along the bottom to its left edge, room 28.
+key Right 10
+until x>=101 900
+halt
+key Up 10
+until y<=125 900
+halt
+key Left 10
+until x<=61 900
+halt
+key Up 10
+until y<=108 900
+halt
+key Left 10
+until x<=54 900
+halt
+key Up 10
+until y<=106 900
+halt
+key Left 10
+key Left 10
+enter 28 1500
+wait 20
+halt
+
+# --- Room 28: the glass turns the beam on itself (x < 70, y 125..155; +5). Then over
+# the beam's line (harmless now) and up the path to the upper exit (f83).
+key Down 10
+until y>=128 900
+halt
+key Left 10
+until x<=66 900
+halt
+type use glass
+wait 400
+expect score=50
+key Left 10
+until x<=50 900
+halt
+key Up 10
+until y<=122 900
+halt
+key Left 10
+until x<=29 900
+halt
+key Up 10
+until y<=80 900
+halt
+key Right 10
+until x>=69 900
+halt
+key Up 10
+until y<=62 900
+halt
+key Right 10
+until x>=91 900
+halt
+key Up 10
+until y<=57 900
+halt
+key Right 10
+enter 27 1500
+wait 20
+halt
+
+# --- Room 27's upper path east (f83). Acid drips (x 84..91, 94..101, 109..116) burn
+# while one falls: wait at each until it has just started over. Over the ledge (+3).
+key Right 10
+until x>=74 900
+halt
+until v31>=25 900
+key Right 10
+until x>=92 300
+halt
+until v32>=22 and v33>=28 2000
+key Right 10
+until x>=145 600
+enter 26 900
+wait 20
+halt
+expect score=53
+
+# --- Room 26's upper path east into room 29: the translator on first (the hologram
+# speaks Keronian otherwise); it sends ego to room 15 (on the mesa).
+type turn on gadget
+wait 100
+ok
+wait 20
+expect f154=1
+key Right 10
+until x>=49 900
+halt
+key Down 10
+until y>=69 900
+halt
+key Right 10
+enter 29 1500
+enter 15 5000
+wait 20
+type open kit
+wait 200
+save kerona3.st
+
+# --- Back over the mesa to room 23's cliff path: rooms 18, 19 (round the rock:
+# 37..64 x 56..64) and 20.
+key Right 10
+until x>=133 900
+halt
+key Down 10
+enter 18 1500
+wait 10
+halt
+key Down 10
+until y>=59 900
+halt
+key Right 10
+enter 19 1500
+wait 10
+halt
+key Right 10
+until x>=27 900
+halt
+key Up 10
+until y<=47 900
+halt
+key Right 10
+enter 20 2500
+wait 10
+halt
+save r20.st

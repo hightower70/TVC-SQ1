@@ -22,6 +22,7 @@ ap.add_argument('--adds', default='')
 ap.add_argument('--width', type=int, default=7)
 ap.add_argument('--blocked', default='0,1')
 ap.add_argument('--area', default=None, help='x0,y0,x1,y1: ego stays inside')
+ap.add_argument('--avoid', action='append', default=[], help='x0,y0,x1,y1: ego (its x, y as posn tests) never there; may repeat')
 ap.add_argument('--horizon', type=int, default=None, help='default: set.horizon in the room\'s logic, else 36')
 ap.add_argument('--offset', type=int, default=None, help='the screen shows columns offset..offset+127 (default: the build\'s)')
 a = ap.parse_args()
@@ -69,7 +70,12 @@ def step(pos, d):
 AREA = tuple(map(int, a.area.split(','))) if a.area else (0, 0, 159, 167)
 
 
+AVOID = [tuple(map(int, b.split(','))) for b in a.avoid]
+
+
 def free(px, py):
+    if any(b[0] <= px <= b[2] and b[1] <= py <= b[3] for b in AVOID):
+        return False
     if not (AREA[0] <= px and px + W - 1 <= AREA[2] and AREA[1] <= py <= AREA[3]):
         return False
     if px < 0 or px + W > 160 or py <= a.horizon or py > 167:

@@ -204,6 +204,9 @@ for (int index = 0; index < script.Length && !failed; index++)
             File.WriteAllBytes(d[2], Enumerable.Range(0, int.Parse(d[1])).Select(i => machine.Core.Memory.Peek(UserRam(dumpAt + i))).ToArray());
             break;
         }
+        case "checkpoint" when rest == "off":
+            checkpoint = null;
+            break;
         case "checkpoint":
             checkpoint = machine.Session.SaveState();
             (checkpointLine, checkpointAutoOk, checkpointFrame, attempts) = (index, autoOk, frame, 0);

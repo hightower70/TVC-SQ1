@@ -192,13 +192,22 @@ SPRITE_PLACE:
         ld      (ix + O_NBW), 0                 ; erased: nothing new to draw
         ret
 SP_SHOWN:
-        ifdef   PACKED_VIEWS                    ; the loop, unpacked (object.a80: LOOP_GET)
-        ld      l, (ix + O_LOOPP)
-        ld      h, (ix + O_LOOPP + 1)
-        ld      a, h
-        or      l
-        jr      z, SP_HIDDEN                    ; no data: not drawn
+        ifdef   PACKED_VIEWS                    ; the cel's size from the view's tables: the
+        ld      a, (ix + O_VIEW)                ; loop is unpacked only to draw it (CEL_PTR)
+        or      (ix + O_VIEW + 1)
+        jr      z, SP_HIDDEN                    ; no view: not drawn
+        call    LOOP_SIZES                      ; db cels, then width, height of each
+        inc     hl
+        ld      a, (ix + O_CEL)
+        add     a, a
+        ld      e, a
         ld      d, 0
+        add     hl, de
+        ld      a, (hl)                         ; width
+        ld      (ix + O_W), a
+        inc     hl
+        ld      c, (hl)                         ; height
+        jr      SP_SIZED
         else
         ld      l, (ix + O_VIEW)                ; view -> loop -> cel
         ld      h, (ix + O_VIEW + 1)
@@ -212,7 +221,6 @@ SP_SHOWN:
         inc     hl
         ld      h, (hl)
         ld      l, a
-        endif
         inc     hl
         ld      a, (ix + O_CEL)
         add     a, a
@@ -228,6 +236,8 @@ SP_SHOWN:
         ld      (ix + O_W), a
         inc     hl
         ld      c, (hl)                         ; height
+        endif
+SP_SIZED:
         ld      (ix + O_NH), c
         ld      a, (ix + O_Y)
         sub     c
@@ -562,7 +572,12 @@ SU_SAVE:
         ld      a, (ix + O_NBW)
         call    COPY_TO_LINEAR
 SU_SAVED:
+        ifdef   PACKED_VIEWS                    ; its loop, unpacked now (the heap may be
+        call    CEL_PTR                         ; emptied for it: the others fetch theirs
+        call    nz, DRAW_CEL                    ; again when they are drawn)
+        else
         call    DRAW_CEL
+        endif
         ld      a, (STRIP_LAST)
         or      a
         jr      z, SU_MARK

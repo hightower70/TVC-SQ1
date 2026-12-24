@@ -85,7 +85,6 @@ POOL_FREED      db      0               ; buffers left unused since the last POO
 HEAP_BASE       dw      PRI_BUF         ; loop heap: start (after the room unit, ROOM_LOAD)
 HEAP_LOW        dw      PRI_BUF         ; its start from the next flush on (draw.pic lowers it)
 HEAP_PTR        dw      PRI_BUF         ; first free byte
-HEAP_FLUSHED    db      0               ; the heap was emptied (ENSURE_LOOPS)
 HEAP_FLUSHES    dw      0               ; times it was emptied (tests)
 
         macro   ARG_OBJ                 ; IX = the object the next argument names
@@ -316,20 +315,51 @@ ALLOC_SAVE:
         ccf
         ret     c
 AS_NEW:
+        xor     a
+        ld      (AS_RECT), a
+        ld      (AS_RECT + 1), a
         ld      a, (ix + O_SAVESZ)      ; old ones are left behind
         or      (ix + O_SAVESZ + 1)
         jr      z, AS_FIRST
         ld      a, 1
         ld      (POOL_FREED), a
+        ; on the screen now (seen: ego given a bigger view as it falls): the
+        ; background under it goes along, or the next update would put back
+        ; whatever the new buffer holds. So the new save area holds at least
+        ; that rectangle, and gets the saved rows (AS_MOVE)
+        bit     OF_DRAWN, (ix + O_FLAGS)
+        jr      z, AS_FIRST
+        ld      a, (ix + O_OBW)
+        or      a
+        jr      z, AS_FIRST
+        push    de
+        push    bc
+        ld      e, a
+        ld      a, (ix + O_OH)
+        call    MUL8                    ; HL = its bytes
+        ld      (AS_RECT), hl
+        ld      a, (ix + O_SAVE)
+        ld      (AS_OLD), a
+        ld      a, (ix + O_SAVE + 1)
+        ld      (AS_OLD + 1), a
+        pop     bc
+        or      a                       ; save size := max(save size, rectangle)
+        sbc     hl, bc
+        add     hl, bc
+        jr      c, AS_RECT_IN
+        ld      b, h
+        ld      c, l
+AS_RECT_IN:
+        pop     de
 AS_FIRST:
         ex      de, hl
         add     hl, bc                  ; save + cache
         call    AS_TRY
-        ret     c
+        jr      c, AS_MOVE
         ld      l, c                    ; save only
         ld      h, b
         call    AS_TRY
-        ret     c
+        jr      c, AS_MOVE
         ld      hl, POOL_FAIL
         inc     (hl)
         or      a
@@ -373,7 +403,21 @@ AS_NO:
         pop     bc
         or      a
         ret
+AS_MOVE:                                ; the saved background into the new buffer
+        ld      bc, (AS_RECT)
+        ld      a, b
+        or      c
+        scf
+        ret     z
+        ld      hl, (AS_OLD)
+        ld      e, (ix + O_SAVE)
+        ld      d, (ix + O_SAVE + 1)
+        ldir                            ; (the new buffer lies above the old one)
+        scf
+        ret
 AS_ODD          dw      0
+AS_RECT         dw      0               ; bytes of the drawn rectangle to keep (0: none)
+AS_OLD          dw      0               ; the old save buffer
 
         ; After an update: objects that found the pool full get their
         ; buffers now, from a packed pool (POOL_PACK), and are drawn at the
@@ -828,7 +872,7 @@ SET_LOOP:
         ld      a, b
 SL_CLIP:
         ld      (ix + O_LOOP), a
-        xor     a                       ; unpacked when it is drawn (ENSURE_LOOPS)
+        xor     a                       ; unpacked when it is drawn (CEL_PTR)
         ld      (ix + O_LOOPP), a
         ld      (ix + O_LOOPP + 1), a
         call    LOOP_SIZES
@@ -956,30 +1000,24 @@ LOOP_ADDR:
         or      l
         ret
 
-        ; Before drawing: every shown object has its loop (after the heap
-        ; was emptied the objects done before lost theirs: once more)
-ENSURE_LOOPS:
-        ld      c, 2
-EL_PASS:
-        xor     a
-        ld      (HEAP_FLUSHED), a
-        push    bc
-        ld      ix, OBJ_TABLE
-        ld      b, OBJ_MAX
-EL_LOOP:
-        push    bc
-        bit     OF_ACTIVE, (ix + O_FLAGS)
-        call    nz, LOOP_ADDR
-        ld      de, OBJ_SIZE
-        add     ix, de
-        pop     bc
-        djnz    EL_LOOP
-        pop     bc
-        ld      a, (HEAP_FLUSHED)
-        or      a
+        ; IX's cel in its unpacked loop (unpacked now if it is not in the
+        ; heap) -> HL and O_CELP. Z: no data. Destroys A, BC, DE
+CEL_PTR:
+        call    LOOP_ADDR
         ret     z
-        dec     c
-        jr      nz, EL_PASS
+        inc     hl
+        ld      a, (ix + O_CEL)
+        add     a, a
+        ld      e, a
+        ld      d, 0
+        add     hl, de
+        ld      a, (hl)
+        inc     hl
+        ld      h, (hl)
+        ld      l, a
+        ld      (ix + O_CELP), l
+        ld      (ix + O_CELP + 1), h
+        or      h                       ; NZ: a cel is never at 0
         ret
 
         ;---------------------------------------------------------------------
@@ -1342,14 +1380,12 @@ CF_ODD          db      0
 CF_NB           db      0
 CF_PAD          db      0
 
-        ; Empties the heap: every object loses its loop and odd-x cel and
-        ; is drawn again. Keeps IX
+        ; Empties the heap: every object loses its loop and odd-x cel (the
+        ; ones drawn later unpack theirs again: CEL_PTR). Keeps IX
 HEAP_FLUSH:
         ld      hl, (HEAP_LOW)
         ld      (HEAP_BASE), hl
         ld      (HEAP_PTR), hl
-        ld      a, 1
-        ld      (HEAP_FLUSHED), a
         ld      hl, (HEAP_FLUSHES)
         inc     hl
         ld      (HEAP_FLUSHES), hl
@@ -1363,8 +1399,6 @@ HF_LOOP:
         ld      (ix + O_LOOPP + 1), a
         ld      (ix + A_ODDCEL), a
         ld      (ix + A_ODDCEL + 1), a
-        bit     OF_ACTIVE, (ix + O_FLAGS)
-        call    nz, CHANGED
         ld      de, OBJ_SIZE
         add     ix, de
         djnz    HF_LOOP
@@ -2046,8 +2080,7 @@ UO_NEXT:
         ld      a, (DRAW_SKIP)          ; behind time (cycle.a80): the objects
         or      a                       ; keep their changes for the next cycle
         jr      nz, UO_DRAWN
-        call    ENSURE_LOOPS
-        call    SPRITE_UPDATE
+        call    SPRITE_UPDATE           ; (loops unpacked as drawn: CEL_PTR)
         ld      a, (POOL_PEND)
         or      a
         call    nz, POOL_RETRY
