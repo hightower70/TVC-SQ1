@@ -20,7 +20,14 @@ Called by logic2z80.py for each logic (Compiler.text4). Rules:
   * OVERRIDES: texts shortened by hand where wrapping cannot help.
   * Texts with % (variables) are left to the engine (DISPLAY_MSG keeps
     a line inside the 32 columns at run time), as are display.v and
-    print.at (TX_PRINT_AT).
+    print.at (TX_PRINT_AT), except the display.v texts below: the
+    engine can only move a line left, which does not help a line longer
+    than 32 (its end is lost).
+  * DISPLAY_V_PAGES: the intro (logic 68: one message a row, a page
+    after a clear.lines) wrapped again to 32 per page, centred; a page
+    with more lines than messages gets the rest in its last message
+    (lines apart by "\n": the rows below). DISPLAY_V_TEXTS: shortened
+    by hand.
 
 report(): every changed screen as text, before and after (gen/layout32.txt).
 """
@@ -34,6 +41,16 @@ OVERRIDES = {
     (75, 60): 'F4 Bets $1 F6 Bets $2 F8 Bets $3',   # row 24: the last row
     (8, 23): 'of the vehicle bay into space.',  # rows 23, 24 (and 1, 2): 2 rows, not 3
 }
+
+
+# display.v texts, laid out here: logic -> pages (first message, last message, first row)
+DISPLAY_V_PAGES = {
+    68: ((1, 16, 4), (17, 32, 4), (33, 47, 5)),   # the intro: rows v231 + 1 .., clear.lines(1, 21) between
+}
+DISPLAY_V_TEXTS = {
+    (64, 4): 'Thanks for playing Space Quest',  # the credits, at column 3: 33 characters do not fit
+}
+LAST_TEXT_ROW = 21                              # the text screen's play rows: 1..21
 
 
 def text_of(b):
@@ -294,7 +311,46 @@ class Layout:
 def apply(num, items, targets, messages):
     lay = Layout(num, items, targets, messages)
     lay.run()
+    display_v(num, messages, lay.screens)
     return lay.screens
+
+
+def display_v(num, messages, screens):
+    """The display.v texts of DISPLAY_V_PAGES and DISPLAY_V_TEXTS into the
+    messages (bytes, message k at [k - 1]); their screens to screens."""
+    import textwrap
+    for (n, k), t in DISPLAY_V_TEXTS.items():
+        if n == num:
+            screens.append(([(0, 3, text_of(messages[k - 1]))], [(0, 3, t)]))
+            messages[k - 1] = t.encode('latin-1')
+    for a, b, row in DISPLAY_V_PAGES.get(num, ()):
+        texts = [text_of(messages[k - 1] or b' ') for k in range(a, b + 1)]
+        paras, cur = [], []
+        for t in texts:
+            if t.strip():
+                cur.append(t.strip())
+                continue
+            if cur:
+                paras.append(' '.join(cur))
+                cur = []
+            paras.append('')
+        if cur:
+            paras.append(' '.join(cur))
+        lines = []
+        for para in paras:
+            lines += [l.center(COLS).rstrip() for l in textwrap.wrap(para, COLS, break_on_hyphens=False)] if para else [' ']
+        while len(lines) > 1 and lines[-1] == ' ':
+            lines.pop()
+        if row + len(lines) - 1 > LAST_TEXT_ROW:
+            raise ValueError('logic %d: the page of messages %d..%d needs rows past %d' % (num, a, b, LAST_TEXT_ROW))
+        m = b - a + 1
+        shown = lines
+        if len(lines) > m:
+            lines = lines[:m - 1] + ['\n'.join(lines[m - 1:])]
+        lines += [' '] * (m - len(lines))
+        for i, t in enumerate(lines):
+            messages[a - 1 + i] = t.encode('latin-1')
+        screens.append(([(row + i, 0, t) for i, t in enumerate(texts)], [(row + i, 0, t) for i, t in enumerate(shown)]))
 
 
 def report(screens_by_logic):

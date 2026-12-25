@@ -28,8 +28,8 @@ SND_FLAG        db      0               ; set when the sound ends
 SND_DONE        db      0               ; it ended: the flag waits for the cycle
 
         ;---------------------------------------------------------------------
-        ; sound(n, f): sound n of the room from the start; f at its end (at
-        ; once without it, or with the sound off: flag 9)
+        ; sound(n, f): sound n of the room from the start; f reset now, set
+        ; at its end (at once without it, or with the sound off: flag 9)
 A_SOUND:
         pop     hl
         ARG
@@ -42,6 +42,9 @@ A_SOUND:
         pop     bc
         pop     af
         ld      (SND_FLAG), a
+        push    bc
+        call    FLAG_RESET              ; (a sound played again: its flag was still set)
+        pop     bc
         ld      a, F_SOUND_ON
         call    FLAG_TEST
         jr      z, SND_NONE
