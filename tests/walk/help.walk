@@ -1,0 +1,42 @@
+# The help screen (logic 92, its texts with the TVC's keys: tools/tvckeys.py) and the status
+# screen: walk.exe FOLDER help.walk [--sn | --disk DIR | --megacart ROM]
+
+# --- Start: credits, the log-on, the alarm (as sq1.walk)
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+wait 100                # (the alarm's box: closed by autook, or the first key typed would close it)
+expect box=0
+autook off
+
+# --- Alt+1 (F1): the help screen until a key, then the room again
+key Alt+1 10
+wait 100
+shot help_alt1.png
+key Return 10
+wait 100
+expect room=2 and box=0
+shot help_back.png
+
+# --- "help" typed: the same screen
+type help
+wait 100
+shot help_typed.png
+key Return 10
+wait 100
+expect room=2 and box=0
+
+# --- Ctrl+I (Tab): the status screen
+key Ctrl+I 10
+wait 100
+shot status.png
+key Return 10
+wait 100
+expect room=2 and box=0
+autook on
+mark done

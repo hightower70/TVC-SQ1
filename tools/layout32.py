@@ -38,7 +38,6 @@ SHIFT = 4                                       # (40 - 32) / 2
 # (logic, message) -> text: where wrapping cannot help
 OVERRIDES = {
     (33, 4): '     Warning: Damage Critical!',  # row 0 (and 23): one row only
-    (75, 60): 'F4 Bets $1 F6 Bets $2 F8 Bets $3',   # row 24: the last row
     (8, 23): 'of the vehicle bay into space.',  # rows 23, 24 (and 1, 2): 2 rows, not 3
 }
 

@@ -342,7 +342,8 @@ def main():
         # the heap where they fit (the assembler decides: only it knows the
         # logics' size); a block left out stays in its file.
         extra = []
-        for n in sorted(list(logics) + [n for n in build['resident_logics'] if n != 0],
+        carried = [n for n in build['resident_logics'] if n != 0 and n not in build.get('file_messages', [])]
+        for n in sorted(list(logics) + carried,
                         key=lambda n: (n != r, msg_size(n))):     # its own logic's first, then the smallest
             size = msg_size(n)
             if size:

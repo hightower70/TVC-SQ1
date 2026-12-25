@@ -965,7 +965,7 @@ wait 2
 goto boulders
 label flats
 checkpoint off
-enter 35 100
+enter 35 600                     # (the arrival's text may hold the first cycle)
 wait 50
 expect v42<3
 save r35.st

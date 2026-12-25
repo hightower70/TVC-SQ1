@@ -2594,6 +2594,50 @@ a command just after an autook'd box must wait for it to close first, or
 the first key typed closes it instead (the "ave game" of the first
 version). New conditions: box, rom, megacart, disk, drive.
 
+## 21. The help screen with the TVC's keys; the death screen (2026-12-25)
+
+**The keys in the texts.** The help screen (logic 92: F1, or "help") and a
+few texts in play named PC keys. `tools/tvckeys.py` gives those messages
+the TVC's keys (Alt + 1..9, 0 for F1..F10, Ctrl+I for Tab), applied where
+`logic2z80.Compiler` takes a logic's messages, so both text modes get them.
+The help rows that named keys doing nothing here (ESC's menus, Ctrl-J,
+Ctrl-R, + and -) name working ones instead: Alt+4 (see object), Ctrl+C
+(clear the line), Alt+Z (quit). In play: "Alt+6 to fire Pulseray" (rooms
+0, 51, 119 and the message in 51), "Alt+6 to Select Key" (65), the slot
+machine's "Alt+0 To Quit", "Alt+4 bets $1 Alt+6 $2 Alt+8 $3" and "Press
+Alt+0" (75; its layout32 override is gone, the new text fits 32 columns).
+
+**Logics 92 and 100 were never loaded.** A room unit carries its own
+call tree; logic 0 is resident, so what only logic 0 calls was in no
+unit: 92 (help), 98 (Sierra's error print), 99 (debug commands) and 100,
+the death. CALL_LOGIC skips a missing logic, so help did nothing and a
+death froze the game: once v130 is set, logic 0 runs `call(100); return`
+every cycle, and logic 100 shows the death's text, "Thank you for
+playing", then takes only restore, restart, help or quit. sq1.walk never
+died (`require v130=0`). 92 and 100 are resident now (`resident_logics`,
++725 bytes: PROGRAM_END $7A28); 98 and 99 stay out (no engine error
+codes, no debug mode). Their messages are in no room (`file_messages`:
+1.4 KB in every room file overflowed the MegaCart's 1 MB uncompressed and
+would not fit disk 1): read from M092/M100.BIN when shown, which deploy
+puts with room 0's files on both disks (11 and 17 root entries left).
+
+**The start ran video RAM.** START began with VID_IN (video at $8000),
+but the PSG player's image and PSG_DETECT come after START_END, and with
+the longer program they lay past $8000: the start copied and ran the
+BASIC screen and hung after "Found: SQ1.CAS". START now runs with all RAM
+(VID_OUT) and pages the video in just before clearing it.
+
+**Tests.** tests/walk/help.walk: Alt+1 and "help" show the screen, Ctrl+I
+the status screen, the room comes back. tests/walk/death.walk (from
+sq1.walk's arcada3.st): saves, enters room 7 until a Sarien comes (v64
+above 50, his countdown v138 ending with ego right of x 80: tried again
+from a checkpoint) and shoots, checks the three boxes, opens help while
+dead and restores the saved game (on the MegaCart: not found, the save
+is on the tape). sq1.walk: entering Ulence Flats on the disks may wait
+for the arrival's text: `enter 35` gets 600 frames. Results on this
+build: sq1.walk 202/202 on SD+SN, MegaCart and disks; saves.walk,
+help.walk and death.walk on all three; disk1.walk.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

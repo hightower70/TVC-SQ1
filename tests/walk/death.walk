@@ -1,0 +1,85 @@
+# A death (logic 100, resident: logic 0 calls it every cycle once v130 is set) and what follows:
+# the death's text, "Thank you for playing", "You are dead!" for anything but restore, restart,
+# help or quit, then the game saved before it restored. From sq1.walk's state before room 7:
+#   walk.exe FOLDER sq1.walk [--sn | --disk DIR | --megacart ROM]       (saves arcada3.st)
+#   walk.exe FOLDER death.walk [the same] --from arcada3.st --resume
+save arcada3.st
+autook off
+wait 50
+type save game
+until box=1 900
+wait 50
+key 1 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+mark saved
+
+# --- Room 7 with a Sarien this time (the walk avoids it): he comes when v64 rolled above 50
+# and his countdown (v138, random) ends with ego right of x 80 (logic 103); tried until he does
+autook on                       # ("You think you hear footsteps!" on some computers)
+checkpoint
+key Right 10
+enter 7 2400
+key Right 10
+wait 20
+require v64>50 tries 100
+until x>=85 900
+halt
+until v130>0 600
+require v130>0 tries 100
+checkpoint off
+autook off                      # (logic 100 shows the death's text from the next cycle)
+until box=1 900
+wait 50
+shot death.png
+key Return 10
+until box=0 300
+wait 10
+expect v130=8                   # (logic 100: the text shown)
+until box=1 900                 # (12 cycles later)
+wait 50
+shot death_thanks.png
+key Return 10
+until box=0 300
+wait 50
+
+# --- Anything else: "You are dead!"
+type look
+until box=1 300
+wait 50
+shot dead_look.png
+key Return 10
+until box=0 300
+wait 50
+
+# --- Help works while dead (logic 92: resident too)
+key Alt+1 10
+wait 100
+shot dead_help.png
+key Return 10
+wait 100
+expect box=0
+
+# --- The game saved before: back alive (on the MegaCart the save went to the tape: not found)
+type restore game
+until box=1 900
+wait 50
+key 1 10
+if megacart=1 then goto mc
+until v130=0 1500
+wait 300
+expect box=0 and v130=0
+shot restored.png
+mark restored after death
+goto end
+label mc
+until box=1 900
+wait 50
+shot mc_no_save.png
+key Return 10
+until box=0 300
+label end
+autook on

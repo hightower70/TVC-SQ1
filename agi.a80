@@ -92,7 +92,8 @@ PROGRAM_END:
         ; Run once, from here: transient (the loop heap takes it after).
         ; (the room units are read over it)
 START:
-        VID_IN                                  ; (U3, with the stack, from here on)
+        VID_OUT                                 ; (U3, with the stack, from here on; U2: the images
+                                                ; below and PSG_DETECT may lie past $8000)
         ld      hl, LOW_A                       ; the buffers: 0, as the file's were
         ld      bc, LOW_A_END - LOW_A
         call    CLEAR_LOW
@@ -119,6 +120,7 @@ START:
         out     (PORT_PAL1), a
         ld      a, MODE_2
         out     (PORT_MODE), a
+        VID_IN                                  ; (from here to START_END: below $8000)
         ld      hl, VIDEOMEM
         ld      de, VIDEOMEM + 1
         ld      bc, $3fff

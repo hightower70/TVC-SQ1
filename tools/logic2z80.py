@@ -32,6 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agiread  # noqa: E402
+import tvckeys  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -149,7 +150,7 @@ class Compiler:
     def __init__(self, num, bytecode, messages):
         self.num = num
         self.bc = bytecode
-        self.messages = messages
+        self.messages = tvckeys.apply(num, messages)   # (the TVC's keys in the texts)
         self.out = []
         self.targets = set()
         self.used = set()
