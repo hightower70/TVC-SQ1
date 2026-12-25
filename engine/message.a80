@@ -47,7 +47,7 @@ MF_LOGIC        db      0
 ML_NAME         db      8, "M000.BIN"
 ML_SKIP         dw      0
 ML_LEN          dw      0
-ML_SP           dw      0
+ML_SP           equ     ROM_SP          ; (ROM_ENTER's name for MSG_LOAD)
 CV_COUNT        dw      0
 MSG_VRAM        db      0                       ; the stream is in the video RAM
 PS_PTR          dw      PSTACK                  ; first free byte of PSTACK

@@ -6,3 +6,6 @@
 gen/
 allrooms/
 __pycache__/
+deploy/
+tools/mkdisk/bin/
+tools/mkdisk/obj/

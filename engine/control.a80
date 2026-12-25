@@ -26,27 +26,6 @@ PARSE_BUF       equ     CTRL_FLAGS + MAX_CTRL   ; (parser.a80) the cleaned line
 U3_DATA_END     equ     PARSE_BUF + PARSE_MAX + 1
         assert  U3_DATA_END <= PSTACK
 
-        ; At start: no mappings but the manifest's, no controller set
-CTRL_INIT:
-        ld      hl, U3_DATA
-        ld      de, U3_DATA + 1
-        ld      bc, U3_DATA_END - U3_DATA - 1
-        ld      (hl), 0
-        ldir
-        ld      hl, EXTRA_KEYS          ; db count, then ascii, scan, controller each
-        ld      a, (hl)
-        ld      (KEYMAP_N), a
-        inc     hl
-        ld      c, a
-        add     a, a
-        add     a, c
-        ret     z
-        ld      c, a
-        ld      b, 0
-        ld      de, KEYMAPS
-        ldir
-        ret
-
         ;---------------------------------------------------------------------
         ; set.key(ascii, scan, controller)
 A_SET_KEY:

@@ -10,5 +10,7 @@
     <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.NanoSD\YATE.Expansion.NanoSD.csproj" />
     <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.GameCard\YATE.Expansion.GameCard.csproj" />
     <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.SoundMagic\YATE.Expansion.SoundMagic.csproj" />
+    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.HBF\YATE.Expansion.HBF.csproj" />
+    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.MegaCart\YATE.Expansion.MegaCart.csproj" />
   </ItemGroup>
 </Project>

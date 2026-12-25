@@ -34,9 +34,11 @@ P_U0_U1_VID_U3  equ     $90
         ; out U3), and back; the paging as it was before the call, both
         ; P_SAVE and port 2 (a NanoSD card in a slot other than 0 returns
         ; with its own, $F0, in P_SAVE: page 3 its memory, not U3 with the
-        ; stack). ROM_LEAVE keeps AF; SP must be on the load stack
+        ; stack). ROM_LEAVE keeps AF; SP must be on the load stack. The
+        ; game's SP is kept in ROM_SP (lowram.a80: DISK_ASK draws on that
+        ; stack); sp_save only names the caller (they do not nest)
         macro   ROM_ENTER sp_save
-        ld      (sp_save), sp
+        ld      (ROM_SP), sp
         ld      sp, LOAD_STACK_TOP
         push    af
         ld      a, (P_SAVE)
@@ -50,7 +52,7 @@ P_U0_U1_VID_U3  equ     $90
         ld      (P_SAVE), a
         out     (PORT_PAGE), a
         pop     af
-        ld      sp, (sp_save)
+        ld      sp, (ROM_SP)
         endm
 
         macro   VID_IN

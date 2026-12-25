@@ -1,0 +1,69 @@
+        ;*********************************************************************
+        ; Run once at start (agi.a80: START), after PROGRAM_END: the room
+        ; units are read over it
+        ;*********************************************************************
+
+        ; At start: no mappings but the manifest's, no controller set
+CTRL_INIT:
+        ld      hl, U3_DATA
+        ld      de, U3_DATA + 1
+        ld      bc, U3_DATA_END - U3_DATA - 1
+        ld      (hl), 0
+        ldir
+        ld      hl, EXTRA_KEYS          ; db count, then ascii, scan, controller each
+        ld      a, (hl)
+        ld      (KEYMAP_N), a
+        inc     hl
+        ld      c, a
+        add     a, a
+        add     a, c
+        ret     z
+        ld      c, a
+        ld      b, 0
+        ld      de, KEYMAPS
+        ldir
+        ret
+
+        ;---------------------------------------------------------------------
+        ; Starts the splits: cursor on the first split, our handler on IM 1.
+        ; Interrupts must be off.
+IRQ_INIT:
+        ld      hl, SPLIT_LIST
+        ld      (SPLIT_PTR), hl
+        ld      a, 10                           ; cursor start line 3: the interrupt line
+        out     (CRTC_ADDRESS), a
+        ld      a, 3
+        out     (CRTC_DATA), a
+        ld      a, 11
+        out     (CRTC_ADDRESS), a
+        ld      a, 3
+        out     (CRTC_DATA), a
+        ld      hl, SPLIT_TO_PLAY
+        call    SET_CURSOR
+        ld      a, $c3                          ; JP INTERRUPT_ROUTINE at $0038
+        ld      (IRQ_VECTOR), a
+        ld      hl, INTERRUPT_ROUTINE
+        ld      (IRQ_VECTOR + 1), hl
+        out     (PORT_IRQ_ACK), a
+        ret
+
+        ;---------------------------------------------------------------------
+        ; CRTC: 48 character rows (192 lines), vertical sync moved to centre them
+CRTC_INIT:
+        ld      hl, CRTC_TABLE
+CI_LOOP:
+        ld      a, (hl)
+        cp      $ff
+        ret     z
+        out     (CRTC_ADDRESS), a
+        inc     hl
+        ld      a, (hl)
+        out     (CRTC_DATA), a
+        inc     hl
+        jr      CI_LOOP
+
+CRTC_TABLE:
+        db      6, SCREEN_ROWS                  ; vertical displayed
+        db      7, CRTC_VSYNC                   ; vertical sync position
+        db      $ff
+

@@ -4,9 +4,14 @@ using YATE.Automation.Capture;
 using YATE.AvaloniaExpansion;
 using YATE.Core.Emulation.Files;
 using YATE.Core.Platform;
+using YATE.Core.Emulation.Expansions;
 using YATE.Expansion.NanoSD;
 
-// walk FOLDER SCRIPT [--from state] [--save state] [--shot out.png]
+// walk FOLDER SCRIPT [--from state] [--save state] [--shot out.png] [--sn] [--disk DIR | --megacart ROM]
+//   --disk DIR: a floppy card (HBF, VT-DOS 1.2) in slot 0 with DIR\SQ1_1.dsk in drive A instead of
+//     the NanoSD card; when the engine asks for the other disk (DISK_NOW changes) it gets
+//     DIR\SQ1_<n>.dsk and a key. --megacart ROM: the MegaCart image in the cartridge port (it
+//     starts the game itself). FOLDER still gives agi.sym.
 //
 // Plays the full game (.\build.ps1 -AllRooms) from an emulated NanoSD card with a script, one command a line
 // ('#' starts a comment):
@@ -31,10 +36,23 @@ string from = Option("--from"), saveAt = Option("--save"), shotAt = Option("--sh
 
 var machine = new TvcMachine();
 var host = new Host();
-var card = new NanoSDExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
-{
-    ["SlotIndex"] = "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = "false"
-}, host);
+string diskDir = Option("--disk"), megaRom = Option("--megacart");
+IPortableTvcExpansion card = diskDir != null
+    ? new YATE.Expansion.HBF.HbfExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
+    {
+        ["SlotIndex"] = "0", ["ROMType"] = "3", ["Drive1.EmulationMode"] = "1",
+        ["Drive1.DiskImageFile"] = Path.GetFullPath(Path.Combine(diskDir, "SQ1_1.dsk")), ["Drive1.WriteProtected"] = "False"
+    }, host)
+    : megaRom != null
+    ? new YATE.Expansion.MegaCart.MegaCartExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
+    {
+        ["ROMFileName"] = Path.GetFullPath(megaRom)
+    }, host)
+    : new NanoSDExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
+    {
+        ["SlotIndex"] = "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = "false"
+    }, host);
+int diskSwaps = 0;
 if (args.Contains("--sn"))   // a SoundMagic card in slot 1: the SN streams of each room (rooms.log)
 {
     machine.Core.Expansions.SetInstalledExpansions([card, new YATE.Expansion.SoundMagic.SoundMagicExpansionPlugin()
@@ -52,12 +70,15 @@ if (from != null)
 }
 else
 {
-    await machine.RunAsync(args.Contains("--sn") ? 900 : 150);   // (a sound card: BASIC is ready later)
-    if (args.Contains("--sn")) { machine.Session.TypeKeys(KeyboardText.Parse("\n")); while (machine.Session.IsTyping) { await machine.RunAsync(5); } await machine.RunAsync(50); }
-    machine.Session.TypeKeys(KeyboardText.Parse("LOAD \"SQ1\"\n"));   // (the card's menu off: the program by name)
-    while (machine.Session.IsTyping) { await machine.RunAsync(5); }
-    await machine.RunAsync(150);
-    machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
+    await machine.RunAsync(args.Contains("--sn") ? 900 : diskDir != null ? 400 : 150);   // (a sound card, DOS: BASIC is ready later)
+    if (megaRom == null && !args.Contains("--bootonly"))   // (the MegaCart starts SQ1.CAS itself; --bootonly: nothing typed)
+    {
+        if (args.Contains("--sn")) { machine.Session.TypeKeys(KeyboardText.Parse("\n")); while (machine.Session.IsTyping) { await machine.RunAsync(5); } await machine.RunAsync(50); }
+        machine.Session.TypeKeys(KeyboardText.Parse("LOAD \"SQ1\"\n"));   // (the card's menu off: the program by name)
+        while (machine.Session.IsTyping) { await machine.RunAsync(5); }
+        await machine.RunAsync(diskDir != null ? 600 : 150);
+        machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
+    }
 }
 
 const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
@@ -66,7 +87,9 @@ int loopJumps = 0;                      // (a runaway loop fails)
 var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .Select(l => Regex.Match(l, @"^(\w+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
-int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"];
+int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"], diskNow = symbols["DISK_NOW"];
+int diskIn = from != null ? Read(diskNow) : 0;  // the disk in the drive (0: the first)
+const int DiskWatchFrom = 1500;         // (before the game has cleared it, DISK_NOW holds what BASIC left)
 bool autoOk = false;
 string okKey = "Return";                // autook's key (another: a typed line stays unsent)
 int oks = 0;
@@ -455,6 +478,11 @@ async Task Run(int frames)
     {
         await machine.RunAsync(Math.Min(5, left));
         frame += Math.Min(5, left);
+        if (diskDir != null && (from != null || frame >= DiskWatchFrom) && Read(diskNow) != diskIn)
+        {
+            await SwapDisk();
+        }
+
         await Watch();
         if (autoOk && Read(winOpen) != 0 && !machine.Session.IsTyping)
         {
@@ -695,6 +723,22 @@ async Task ClearBoxes()
     {
         await PressOk();
     }
+}
+
+// The engine asks for the other disk (loader.a80, DISK_ASK): that image into drive A, then a key
+async Task SwapDisk()
+{
+    diskIn = Read(diskNow);
+    diskSwaps++;
+    await machine.RunAsync(10);
+    frame += 10;
+    File.WriteAllBytes($"disk_{diskSwaps:D2}.png", Screenshot.Take(machine.Core).ToPng());
+    var insert = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Insert Disk Image...");
+    insert.InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
+    Console.WriteLine($"     disk {diskIn + 1} in at {frame} (disk_{diskSwaps:D2}.png)");
+    machine.Session.TypeKeys([KeyboardText.ParseKey("Return", 5)]);
+    await machine.RunAsync(20);
+    frame += 20;
 }
 
 async Task PressOk()

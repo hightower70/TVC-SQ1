@@ -56,7 +56,7 @@ OS_ERR_EOF      equ     $ec             ; the tape's error past the end (a NanoS
 ROOM_HDR        dw      0               ; the unit in memory (0: none)
 ROOM_NOW        db      $ff             ; its room number
 LOAD_ERROR      db      0               ; last error of the operating system (tests)
-LD_SP           dw      0
+LD_SP           equ     ROM_SP          ; (ROM_ENTER's names for the callers)
 ROM_PAGE        db      0               ; the paging before a ROM call (ROM_ENTER)
 LD_ADDR         dw      0
 ROOM_SOUNDS     db      0               ; non-zero: the room has sounds
@@ -65,11 +65,125 @@ ROOM_SOFF       dw      0               ; its sounds' offset from SND_VBASE, 0: 
 LOAD_NAME       db      8, "R000.BIN"
 FILE_LEFT       dw      0               ; the bytes of the open file not read yet (FILE_OPEN, FILE_BLOCK)
 
+DOS_NOT_FOUND   equ     $a1             ; VT-DOS: the file is not on the disk
+
         ; DE = name: that file opened, its length read (two character
-        ; reads: the first two bytes of every game file) into FILE_LEFT,
-        ; HL. Called between ROM_ENTER and ROM_LEAVE. Output: A = 0, or the
-        ; ROM's error (Z: opened). Destroys: BC, DE
+        ; reads: the first two bytes of every game file) into FILE_LEFT.
+        ; Not on the disk (VT-DOS's A1h): from the disk's pack (FO_PACK),
+        ; or AGIUI's OVL_DISK asks for the other disk and it is tried again
+        ; (not when AGIUI itself is being read: OVL_NEST). Called between
+        ; ROM_ENTER and ROM_LEAVE. Output: A = 0, or the ROM's error (Z:
+        ; opened). Destroys: BC, DE, HL
 FILE_OPEN:
+        ld      (FO_NAME), de
+FO_TRY:
+        call    FO_PLAIN
+        ret     z
+        cp      DOS_NOT_FOUND
+        ret     nz
+        call    FO_PACK
+        ret     z
+        ld      a, (OVL_NEST + 5)       ; (OVL_LOAD's ld sp, LOAD_STACK_TOP)
+        cp      low(LOAD_STACK_TOP)
+        ld      a, DOS_NOT_FOUND
+        ret     nz
+        ld      (OVL_NEST + 5), sp      ; the overlay's ROM calls below this one's;
+        ld      sp, (ROM_SP)            ; it on the game's stack and paging
+        ld      a, (ROM_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ld      hl, (FO_NAME)           ; (AGIUI's FILE_OPEN takes it)
+        push    hl
+        ld      a, OVL_DISK
+        call    OVL_RUN
+        pop     de
+        ld      (ROM_SP), sp            ; (OVL_LOAD's ROM_ENTER took it)
+        ld      sp, (OVL_NEST + 5)
+        ld      hl, LOAD_STACK_TOP
+        ld      (OVL_NEST + 5), hl
+        ld      (FO_NAME), de
+        jr      FO_TRY
+
+        ; The pack (tools/deploy.py, on each disk: the files both disks'
+        ; rooms may need): dw length, db count, count * (4 characters of the
+        ; name, dw offset from the count, dw length), the files. FO_NAME's
+        ; file from it: Z, the pack open there (FILE_LEFT its length); NZ:
+        ; no pack, or not in it (A1h). Keeps PR_LEN, PR_AT (PSG_FIND's)
+FO_PACK:
+        ld      hl, (PR_LEN)
+        push    hl
+        ld      hl, (PR_AT)
+        push    hl
+        ld      de, PACK_NAME
+        call    FO_PLAIN
+        jr      nz, FP_OUT
+        ld      de, FP_COUNT
+        ld      bc, 1
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, FP_CLOSE
+        ld      hl, 1
+        ld      (FP_READ), hl
+FP_NEXT:
+        ld      hl, FP_COUNT
+        ld      a, (hl)
+        sub     1
+        jr      c, FP_MISS
+        ld      (hl), a
+        ld      de, FP_ENTRY
+        ld      bc, 8
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        jr      nz, FP_CLOSE
+        ld      hl, (FP_READ)
+        ld      de, 8
+        add     hl, de
+        ld      (FP_READ), hl
+        ld      hl, (FO_NAME)
+        inc     hl
+        ld      de, FP_ENTRY
+        ld      b, 4
+FP_CMP:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, FP_NEXT
+        inc     hl
+        inc     de
+        djnz    FP_CMP
+        ld      hl, (FP_ENTRY + 4)      ; found: on to it (psg.a80's skip)
+        ld      de, (FP_READ)
+        or      a
+        sbc     hl, de
+        ld      (PR_LEN), hl
+        ld      hl, 0
+        ld      (PR_AT), hl
+        call    PR_COPY
+        jr      nz, FP_CLOSE
+        ld      hl, (FP_ENTRY + 6)
+        ld      (FILE_LEFT), hl
+        xor     a
+        jr      FP_OUT
+FP_MISS:
+        ld      a, DOS_NOT_FOUND
+FP_CLOSE:
+        push    af
+        rst     $30
+        db      OS_CAS_CLOSE
+        pop     af
+        or      a
+FP_OUT:
+        pop     hl
+        ld      (PR_AT), hl
+        pop     hl
+        ld      (PR_LEN), hl
+        ret
+PACK_NAME       db      11, "SQ1PACK.BIN"
+
+
+        ; DE = name: FILE_OPEN without the pack and the prompt
+FO_PLAIN:
         rst     $30
         db      OS_CAS_OPEN
         or      a

@@ -20,6 +20,7 @@ UI_START:
         jp      UI_SAVE                 ; OVL_SAVE
         jp      UI_RESTORE              ; OVL_RESTORE
         jp      UI_RESTART              ; OVL_RESTART
+        jp      UI_DISK                 ; OVL_DISK
         ;---------------------------------------------------------------------
         ; status: the inventory screen. A text band over the whole play
         ; field: "You are carrying:", the carried items in two columns (their
@@ -440,6 +441,39 @@ RS_NONE:
         ROM_LEAVE LD_SP
         ld      hl, SG_NO_FILE
         jp      SG_SAY
+
+        ;---------------------------------------------------------------------
+        ; FILE_OPEN's file is neither on the disk nor in its pack (on the
+        ; game's stack and paging; FILE_OPEN's ROM calls are on hold):
+        ; "Please insert disk n" until a key, n the other disk (DISK_NOW)
+UI_DISK:
+        ld      a, (DISK_NOW)
+        xor     1
+        ld      (DISK_NOW), a
+        add     a, "1"
+        ld      (UD_DIGIT), a
+        call    WIN_CLOSE
+        ld      hl, UD_TEXT
+        ld      de, TEXT_BUF
+        ld      bc, UD_TEXT_END - UD_TEXT
+        ldir
+        ld      hl, VARS + V_WINDOW_TIMER   ; (no time limit)
+        ld      a, (hl)
+        push    af
+        ld      (hl), 0
+        ld      a, 1
+        ld      (SLOT_DEEP), a
+        call    BOX_OPEN
+        call    nz, PRINT_WAIT
+        call    WIN_CLOSE
+        pop     af
+        ld      (VARS + V_WINDOW_TIMER), a
+        ret
+UD_TEXT:
+        db      "Please insert disk "
+UD_DIGIT:
+        db      "2 and press a key.", 0
+UD_TEXT_END:
 
 UI_RESTART:
         ld      hl, SG_ASK_RESTART

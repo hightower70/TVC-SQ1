@@ -75,7 +75,22 @@ BYTE_MASKS      equ     $f800           ; byte cels' mask tables (up to 3)
         assert  BYTE_MASKS + BYTE_TABLES * 256 <= $fb00
 STACK_TOP       equ     $fc00           ; $FB00-$FBFF
 
+
+        ifdef   MSG_TEST
+        include "msgtest.a80"
+        endif
+        ifdef   WIN_TEST
+        include "wintest.a80"
+        endif
+        include "build/viewtables.a80"
+        include "logic/logics.a80"
+        include "logic/stubs.a80"
+        include "build/objects.a80"
+
+PROGRAM_END:
         ;---------------------------------------------------------------------
+        ; Run once, from here: transient (the loop heap takes it after).
+        ; (the room units are read over it)
 START:
         VID_IN                                  ; (U3, with the stack, from here on)
         ld      hl, LOW_A                       ; the buffers: 0, as the file's were
@@ -144,20 +159,10 @@ CLEAR_LOW:
         dec     bc
         ldir
         ret
-
-        ifdef   MSG_TEST
-        include "msgtest.a80"
-        endif
-        ifdef   WIN_TEST
-        include "wintest.a80"
-        endif
-        include "build/viewtables.a80"
-        include "logic/logics.a80"
-        include "logic/stubs.a80"
-        include "build/objects.a80"
+        include "engine/init.a80"
         include "build/keys.a80"
-
-PROGRAM_END:
+START_END:
+        assert  START_END <= VIDEOMEM
         ; Logic 0's pair table: loaded here, copied below the program at
         ; start (lowram.a80), then this is transient
 BPE_IMAGE:

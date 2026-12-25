@@ -34,28 +34,6 @@ SPLIT_LIST:
         db      1
         db      $ff
 
-        ;---------------------------------------------------------------------
-        ; Starts the splits: cursor on the first split, our handler on IM 1.
-        ; Interrupts must be off.
-IRQ_INIT:
-        ld      hl, SPLIT_LIST
-        ld      (SPLIT_PTR), hl
-        ld      a, 10                           ; cursor start line 3: the interrupt line
-        out     (CRTC_ADDRESS), a
-        ld      a, 3
-        out     (CRTC_DATA), a
-        ld      a, 11
-        out     (CRTC_ADDRESS), a
-        ld      a, 3
-        out     (CRTC_DATA), a
-        ld      hl, SPLIT_TO_PLAY
-        call    SET_CURSOR
-        ld      a, $c3                          ; JP INTERRUPT_ROUTINE at $0038
-        ld      (IRQ_VECTOR), a
-        ld      hl, INTERRUPT_ROUTINE
-        ld      (IRQ_VECTOR + 1), hl
-        out     (PORT_IRQ_ACK), a
-        ret
 
         ; HL - CRTC address of the cursor. Destroys A
 SET_CURSOR:

@@ -24,6 +24,7 @@ OVL_STATUS      equ     0               ; the overlay's entries
 OVL_SAVE        equ     1
 OVL_RESTORE     equ     2
 OVL_RESTART     equ     3
+OVL_DISK        equ     4               ; a file not on the disk (loader.a80: FILE_OPEN)
 CURSOR_KEYS     equ     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
 
 OVL_NAME        db      9, "AGIUI.BIN"
@@ -104,6 +105,7 @@ OVL_RUN_DE:                             ; (DE: another overlay's name)
 OVL_LOAD:
         ld      (OVL_ENTRY), a
         ld      (OVL_AT), hl
+OVL_NEST:                               ; (FILE_OPEN puts its SP into this ld sp, nn)
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         call    FILE_OPEN
         jp      nz, OR_FAIL
