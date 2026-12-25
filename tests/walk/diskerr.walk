@@ -1,0 +1,52 @@
+# A read with no disk in the drive: the engine's own "Insert disk N and press a key." on the input
+# line (VT-DOS's disk-error routine, loader.a80: DISK_ERR), a key with the drive still empty asks
+# again, the disk back and a key: the read goes on. A room's file and a message file (help).
+#   walk.exe FOLDER diskerr.walk --disk DIR
+
+# --- Start: credits, the log-on, the alarm (as sq1.walk)
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+wait 100                # (the alarm's box: closed by autook, or the first key typed would close it)
+expect box=0
+
+# --- Room 1's file with the drive empty
+eject
+key Left 10
+until rom=1 1500        # in the ROM's read, waiting
+wait 100
+shot nodisk_room.png
+key Return 10           # still no disk: the read fails again, the same question
+wait 200
+expect rom=1 and room=2
+shot nodisk_again.png
+insert 1
+key Return 10
+until room=1 600
+wait 300
+expect rom=0 and room=1 and box=0 and input=0
+shot nodisk_back.png
+mark room 1 read
+
+# --- Help's messages (M092.BIN) with the drive empty
+autook off
+eject
+key Alt+1 10
+until rom=1 600
+wait 100
+shot nodisk_help.png
+insert 1
+key Return 10
+until rom=0 600
+wait 100
+shot nodisk_helpscreen.png
+key Return 10
+wait 100
+expect room=1 and box=0 and rom=0
+autook on
+mark help read

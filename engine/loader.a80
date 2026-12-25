@@ -474,6 +474,68 @@ RL_BAD:
         or      a
         ret
 
+        ; VT-DOS's disk-error routine while the game reads (DOS_HOOK): B = the
+        ; error, C = the drive (no disk: "Not ready"; a bad sector). VT-DOS
+        ; would ask "Abort, Retry or Ignore" with the ROM's editor, which does
+        ; not draw on our screen. It calls this with interrupts off (its
+        ; vector at IRQ_VECTOR), page 3 its card's, SP on the load stack. For
+        ; the while, our interrupt again (its bands: without them the whole
+        ; screen shows in one mode; its key scan; it keeps the paging) and
+        ; "Insert disk N and press a key." on the input line; a key, the line
+        ; drawn again, interrupts off, VT-DOS's vector and paging back, and
+        ; A = 2: retry. Only AF, BC, DE, HL may change
+DISK_ERR:
+        ld      a, (P_SAVE)
+        ld      (DE_PAGE), a
+        ld      a, (IRQ_VECTOR)
+        ld      (DE_VECTOR), a
+        ld      hl, (IRQ_VECTOR + 1)
+        ld      (DE_VECTOR + 1), hl
+        ld      a, $c3                  ; JP
+        ld      (IRQ_VECTOR), a
+        ld      hl, INTERRUPT_ROUTINE
+        ld      (IRQ_VECTOR + 1), hl
+        ld      a, (DISK_NOW)
+        add     a, "1"
+        ld      (DE_DIGIT), a
+        VID_IN
+        ld      a, PROMPT_LINE
+        ld      b, 8
+        ld      c, 0
+        call    FILL_LINES
+        ld      hl, DE_TEXT
+        ld      a, PROMPT_LINE
+        ld      c, TEXT_COL0
+        call    PRINT_AT
+        VID_OUT
+        ei
+        call    DE_UP                   ; (a key still down from before)
+DE_KEY:
+        call    WAIT_FRAME
+        call    KEY_GET
+        jr      z, DE_KEY
+        call    DE_UP
+        call    INPUT_SHOW
+        di
+        ld      a, (DE_VECTOR)
+        ld      (IRQ_VECTOR), a
+        ld      hl, (DE_VECTOR + 1)
+        ld      (IRQ_VECTOR + 1), hl
+        ld      a, (DE_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ld      a, 2
+        ret
+DE_UP:                                  ; every key up, the queue empty
+        call    WAIT_FRAME
+        call    KEY_ANY
+        jr      nz, DE_UP
+        jp      KEY_FLUSH
+DE_PAGE         db      0
+DE_VECTOR       ds      3
+DE_TEXT         db      "Insert disk "
+DE_DIGIT        db      "1 and press a key.", 0
+
         ; B = number, HL = a list of the unit (db count, then db number,
         ; dw address each). Output: carry and DE = the address if found.
         ; Keeps B

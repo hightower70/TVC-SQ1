@@ -25,8 +25,11 @@ using YATE.Expansion.NanoSD;
 //   shot FILE              screenshot
 //   save FILE              machine state
 //   mark TEXT              print TEXT with the frame and the game's state
+//   eject, insert N        (--disk) drive A empty; SQ1_N.dsk in it (no key pressed)
 //   protect on|off         (--disk) drive A's disk write-protected or not (it stays for the next disk)
 //   disasm ADDR [N]        N instructions (default 20) from ADDR (hex) as the CPU sees memory now
+//   pokecard ADDR VALUE    (--disk) a byte of the floppy card's memory (hex)
+//   discard ADDR [N]       (--disk) the same from the floppy card's memory ($C000 its ROM page, $D000 its RAM)
 //   disfile PATH BASE ADDR [N]  the same from a ROM image file loaded at BASE (hex)
 // Every message box is read off the screen (its glyphs matched against the font) and checked against
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
@@ -486,6 +489,15 @@ for (int index = start; index < script.Length && !failed; index++)
             }
 
             break;
+        case "eject":
+        case "insert":
+        {   // (the engine's own disk prompt: the walk takes the disk out and puts one in itself)
+            if (diskDir == null) { Fail(w[0] + ": no floppy card (--disk)"); break; }
+            var items = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!;
+            if (w[0] == "eject") items.Single(i => i.Text == "Eject").Invoke!();
+            else items.Single(i => i.Text == "Insert Disk Image...").InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{rest}.dsk")));
+            break;
+        }
         case "protect":
         {
             if (diskDir == null)
@@ -498,6 +510,26 @@ for (int index = start; index < script.Length && !failed; index++)
             var item = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Write-Protected");
             if (item.IsChecked != want)
                 item.Invoke!();
+            break;
+        }
+        case "pokecard":
+        {   // pokecard ADDR VALUE (hex): a byte of the floppy card's memory ($D000-$DFFF: its RAM)
+            string[] d = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            machine.Core.Memory.Poke(new YATE.Core.Emulation.Debugging.TvcAddress((ushort)Convert.ToInt32(d[0], 16), YATE.Core.Emulation.Debugging.TvcBank.Card0), (byte)Convert.ToInt32(d[1], 16));
+            break;
+        }
+        case "discard":
+        {   // discard ADDR [N]: the floppy card's memory as page 3 shows it ($C000: its ROM page now, $D000: its RAM)
+            string[] d = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var mem = machine.Core.Memory;
+            var zd = new YATE.Emulator.Z80CPU.Z80Disassembler { ReadByte = a => mem.Peek(new YATE.Core.Emulation.Debugging.TvcAddress(a, YATE.Core.Emulation.Debugging.TvcBank.Card0)) };
+            ushort pa = (ushort)Convert.ToInt32(d[0], 16);
+            for (int n = d.Length > 1 ? int.Parse(d[1]) : 20; n > 0; n--)
+            {
+                var ins = zd.Disassemble(pa);
+                Console.WriteLine($"     {pa:X4}  {ins.Bytes,-12} {ins.Asm}");
+                pa += ins.Length;
+            }
             break;
         }
         case "disfile":

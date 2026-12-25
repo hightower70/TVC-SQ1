@@ -567,6 +567,9 @@ halt
 key Down 10
 until y>=59 900
 halt
+until f97=1 3000                # (the spider droid lands first (logic 110: its random v239), here
+                                # or before: then it follows ego into room 19 and comes under the
+                                # bridge; landing in room 19 with ego on the mesa (f118) it wanders)
 key Right 10
 enter 19 1500
 wait 10

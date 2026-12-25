@@ -2673,11 +2673,10 @@ OS_PORT3 $0B11). The slot is the one whose entry in the ROM's card table
 "VT-DOS".
 
 **The engine** (ui.a80): UI_SAVE sets the routine (SV_HOOK, SV_ABORT: A =
-1) after ROM_ENTER (the stack is then off U3, which the card replaces for
-a moment) and clears it before ROM_LEAVE on both ends. Other errors
-while saving (no disk, a bad sector) fail the same way. Loading is left
-alone: a missing disk there still asks VT-DOS's question. No card table
-entry (SD cards, MegaCart, UPM): nothing is written.
+1) after ROM_ENTER and puts the reads' routine (section 23) back before
+ROM_LEAVE on both ends. Other errors while saving (no disk, a bad sector)
+fail the same way. No card table entry (SD cards, MegaCart, UPM): nothing
+is written.
 
 **Test** (tests/walk/savefail.walk, --disk; new harness command `protect
 on|off`: the drive's "Write-Protected" menu item): save onto the
@@ -2687,6 +2686,71 @@ off, the same save and restore work. Also `disasm ADDR [N]` (the memory
 as the CPU sees it) and `disfile PATH BASE ADDR [N]` (a ROM image) in the
 harness. saves.walk on SD, MegaCart and disks and disk1.walk pass on this
 build.
+
+## 23. The missing-disk prompt while reading (2026-12-25)
+
+**What happened.** A read with no disk in the drive (VT-DOS: "Not
+ready"; also a bad sector) asked VT-DOS's invisible "Abort, Retry or
+Ignore". VT-DOS works with interrupts off and its own vector at $0038,
+so the screen's bands (each band's mode and palette: our interrupt)
+stopped too and the whole screen showed in one mode: the red stripes.
+
+**DISK_ERR** (loader.a80, resident: it may come during any read), the
+disk-error routine from the start (agi.a80 sets it with init.a80's copy
+of DOS_HOOK; UI_SAVE swaps SV_ABORT in for its while and back). VT-DOS
+jumps to it from its ROM page 0 ($CDDC: `ld a,($D06D) / or a / jp (hl)`)
+with page 3 its card's and SP on our load stack. No transfer runs then,
+so for the while it puts our interrupt back at $0038 (JP
+INTERRUPT_ROUTINE) and enables interrupts: the bands, WAIT_FRAME and the
+key scan work again, and the routine keeps the paging (P_SAVE). "Insert
+disk N and press a key." (N: DISK_NOW + 1) on the input line, every key
+up, a key, every key up again (the key does not reach the game), the
+input line drawn again (INPUT_SHOW), interrupts off, VT-DOS's three
+bytes at $0038 and its paging back, A = 2: retry. Still no disk: VT-DOS
+calls it again. Only Retry: an aborted read would leave a room half
+loaded.
+
+**Memory.** DOS_HOOK is not resident (start: init.a80, transient; save:
+the UI overlay), DISK_ERR and its text are 158 bytes (PROGRAM_END $7A28 -> $7AC6). Room 27 had
+less spare than that: its view 127 (2524 bytes, loaded once
+at the room's start) is now read from V127.BIN (manifest disk_views
+"27"; disk 1 has 102 files).
+
+**Test** (tests/walk/diskerr.walk, --disk; new harness commands `eject`
+and `insert N`; `discard ADDR [N]` disassembles the floppy card's own
+memory): with the drive empty, walking into room 1 shows the prompt over
+the whole picture; a key with no disk shows it again; disk 1 in and a
+key, room 1 is read and drawn, the input line empty. Then help (M092.BIN)
+with the drive empty: the prompt on the help's text screen, then the help.
+
+**Results.** diskerr.walk, savefail.walk, saves.walk on SD, MegaCart and
+disks; sq1.walk 202/202 on all three from the start up to kerona3.st and
+from there to the end (with the wait below).
+
+**Open: two timing-dependent failures on the disks** (this build moves
+the code by 158 bytes and room 27 reads V127.BIN: every frame count after
+that shifts a little).
+- sq1.walk, room 19: the spider droid (logic 110: lands after a random
+  countdown, v239) landed in room 19 with ego already on the mesa and
+  never came under the bridge: all 41 tries of the rock failed. The walk
+  now waits in room 18 until it is down (`until f97=1`: 0 before, 1 once
+  it follows; f191 is not set on that path). From kerona3.st that passes
+  on all three; the whole walk from the start on the disks still failed
+  at the rock once (the droid landed in room 18, ego went on 170 frames
+  later, and it still did not come). Not solved.
+- disk1.walk: saved on disk 2, restart (disk 1 asked for and put in),
+  restore slot 2 (disk 2 asked for and put in): VT-DOS does not find
+  AGISAVE2 on disk 2, though it is in the image (directory, FAT, data;
+  sector writes go straight to the file). Same with the load routine off
+  (built without DOS_HOOK at start, 0 after a save) and with different
+  volume serials in the boot sectors; DISK_ERR is not called. The builds
+  of 7c88447 and 114770a pass it with their own states. So VT-DOS keeps
+  disk 1's directory across the swap when the timing falls one way: how
+  it decides that a disk may have changed is not known yet (the HBF card
+  has no disk-change line; VT-DOS's interrupt routine at $DB99 only
+  passes on to the ROM's, which our interrupt replaces while the game
+  runs; the ROM's tick counter $0B1D is not read by VT-DOS). On a real
+  TVC the same restore after a swap may fail.
 
 ## Sources
 

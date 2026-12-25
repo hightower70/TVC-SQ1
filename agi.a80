@@ -147,6 +147,8 @@ START:
         ldir
         call    CTRL_INIT
         call    ITEMS_INIT
+        ld      hl, DISK_ERR            ; VT-DOS: a disk error while reading asks on our screen
+        call    IDOS_HOOK
         ifdef   MSG_TEST
         jp      MSG_TEST_RUN
         endif

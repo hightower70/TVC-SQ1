@@ -67,3 +67,72 @@ CRTC_TABLE:
         db      7, CRTC_VSYNC                   ; vertical sync position
         db      $ff
 
+        ; DOS_HOOK at start (the UI overlay has the other copy: ui.a80)
+        ; VT-DOS's disk-error routine (VT-DOS 1.1 and 1.2: the word at $DFF8
+        ; of its card's RAM, which its function 83H sets) = HL; 0: none. Without
+        ; one, a disk error (a write-protected disk) asks "Abort, Retry or
+        ; Ignore" on a screen that is not the ROM's, and waits. The card is the
+        ; slot whose entry in the ROM's card table ($0040 + slot * $30) is
+        ; 4,"DISK",0,0,0,"VT-DOS"; none (the SD cards, the MegaCart, UPM):
+        ; nothing. The stack is not used while page 3 is the card's (it may
+        ; be in U3). START sets DISK_ERR, UI_SAVE SV_ABORT for its while.
+        ; Destroys: AF, BC, DE
+IDOS_HOOK:
+        ld      de, $0040
+        ld      b, 0
+ISH_SLOT:
+        push    hl
+        push    de
+        ld      a, (de)
+        cp      4
+        jr      nz, ISH_NEXT
+        ld      hl, 8
+        add     hl, de
+        ld      de, ISH_NAME
+        ld      c, IISH_NAME_LEN
+ISH_CMP:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, ISH_NEXT
+        inc     de
+        inc     hl
+        dec     c
+        jr      nz, ISH_CMP
+        pop     de
+        pop     hl
+        ld      a, i                    ; (P/V: IFF2)
+        push    af
+        di
+        ld      a, b                    ; port 3: the card's slot in bits 6-7
+        rrca
+        rrca
+        ld      c, a
+        ld      a, (OS_PORT3)
+        and     $3f
+        or      c
+        out     ($03), a
+        ld      a, (P_SAVE)             ; page 3: the slot's card
+        or      $c0
+        out     (PORT_PAGE), a
+        ld      ($dff8), hl
+        ld      a, (P_SAVE)
+        out     (PORT_PAGE), a
+        ld      a, (OS_PORT3)
+        out     ($03), a
+        pop     af
+        ret     po
+        ei
+        ret
+ISH_NEXT:
+        pop     de
+        pop     hl
+        ld      a, e
+        add     a, $30
+        ld      e, a
+        inc     b
+        bit     2, b
+        jr      z, ISH_SLOT
+        ret
+ISH_NAME         db      "VT-DOS"
+IISH_NAME_LEN     equ     $ - ISH_NAME
+

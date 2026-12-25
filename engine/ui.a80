@@ -281,7 +281,7 @@ UI_SAVE:
         ret     c
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      hl, SV_ABORT            ; a disk error (write-protected): no question, an error
-        call    SV_HOOK
+        call    DOS_HOOK
         ld      a, 1
         ld      (OS_BUFFERED), a
         ld      de, SG_NAME
@@ -309,8 +309,8 @@ SV_FAIL_CLOSE:
         rst     $30
         db      OS_CAS_CLOSEW
 SV_FAIL:
-        ld      hl, 0
-        call    SV_HOOK
+        ld      hl, DISK_ERR            ; (loader.a80: the reads' own again)
+        call    DOS_HOOK
         ROM_LEAVE LD_SP
         call    SV_BORDER
         ld      hl, SG_NOT_SAVED
@@ -319,8 +319,8 @@ SV_END:
         rst     $30
         db      OS_CAS_CLOSEW
         push    af
-        ld      hl, 0
-        call    SV_HOOK
+        ld      hl, DISK_ERR
+        call    DOS_HOOK
         pop     af
         ROM_LEAVE LD_SP
         call    SV_BORDER
@@ -335,9 +335,10 @@ SV_END:
         ; Ignore" on a screen that is not the ROM's, and waits. The card is the
         ; slot whose entry in the ROM's card table ($0040 + slot * $30) is
         ; 4,"DISK",0,0,0,"VT-DOS"; none (the SD cards, the MegaCart, UPM):
-        ; nothing. Between ROM_ENTER and ROM_LEAVE (the stack is not in U3,
-        ; which the card's page replaces). Destroys: AF, BC, DE
-SV_HOOK:
+        ; nothing. The stack is not used while page 3 is the card's (it may
+        ; be in U3). START sets DISK_ERR (its own copy: init.a80), UI_SAVE
+        ; SV_ABORT for its while. Destroys: AF, BC, DE
+DOS_HOOK:
         ld      de, $0040
         ld      b, 0
 SH_SLOT:
@@ -396,7 +397,7 @@ SH_NEXT:
 SH_NAME         db      "VT-DOS"
 SH_NAME_LEN     equ     $ - SH_NAME
 
-        ; The disk-error routine of a save (SV_HOOK): B = the error, C = the
+        ; The disk-error routine of a save (DOS_HOOK): B = the error, C = the
         ; drive -> A = 1, abort (VT-DOS gives its error to the ROM's call)
 SV_ABORT:
         ld      a, 1
