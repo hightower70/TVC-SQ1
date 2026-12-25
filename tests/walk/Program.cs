@@ -25,6 +25,7 @@ using YATE.Expansion.NanoSD;
 //   shot FILE              screenshot
 //   save FILE              machine state
 //   load FILE              on from that state (made on the same medium); the checkpoint is dropped
+//   gone                   the game has left (quit): message boxes are no longer read
 //   mark TEXT              print TEXT with the frame and the game's state
 //   eject, insert N        (--disk) drive A empty; SQ1_N.dsk in it (no key pressed)
 //   protect on|off         (--disk) drive A's disk write-protected or not (it stays for the next disk)
@@ -32,6 +33,7 @@ using YATE.Expansion.NanoSD;
 //   pokecard ADDR VALUE    (--disk) a byte of the floppy card's memory (hex)
 //   discard ADDR [N]       (--disk) the same from the floppy card's memory ($C000 its ROM page, $D000 its RAM)
 //   disfile PATH BASE ADDR [N]  the same from a ROM image file loaded at BASE (hex)
+//   portlog PORT FRAMES [MAX]  run FRAMES, printing each write to PORT (hex): frame, value, PC
 //   fdclog FRAMES          (--disk) run FRAMES, printing every floppy controller command and its registers
 // Every message box is read off the screen (its glyphs matched against the font) and checked against
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
@@ -97,6 +99,7 @@ int loopJumps = 0;                      // (a runaway loop fails)
 var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .Select(l => Regex.Match(l, @"^([\w.]+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
+bool gameRuns = true;                       // (false after `gone`: the RAM is not the game's)
 int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"], diskNow = symbols["DISK_NOW"];
 int diskIn = from != null ? Read(diskNow) : 0;  // the disk in the drive (0: the first)
 if (diskDir != null && from != null)
@@ -397,11 +400,14 @@ for (int index = start; index < script.Length && !failed; index++)
             // romwrites hex LENGTH FRAMES: for FRAMES, every write there by code at $C000 and up (the ROM,
             // a cartridge or card): its instruction and address, each once
             string[] d = rest.Split(' ');
-            int at = Convert.ToInt32(d[0], 16);
+            // (hex, or BANK:hex for a bank wherever it is paged in: VID0:2C40)
+            YATE.Core.Emulation.Debugging.TvcBank? bank = d[0].Contains(':')
+                ? Enum.Parse<YATE.Core.Emulation.Debugging.TvcBank>(d[0].Split(':')[0], true) : null;
+            int at = Convert.ToInt32(d[0].Split(':').Last(), 16);
             var bp = machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
             {
                 Kind = YATE.Core.Emulation.Debugging.BreakpointKind.MemoryWrite,
-                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at, bank),
                 Length = int.Parse(d[1]),
             });
             var seen = new HashSet<string>();
@@ -464,6 +470,49 @@ for (int index = start; index < script.Length && !failed; index++)
             {
                 machine.Debugger.Remove(bp.Id);
             }
+            frame = until;
+            break;
+        }
+        case "portlog":
+        {
+            // portlog PORT(hex) FRAMES [MAX]: for FRAMES, every write to that port: frame, value, PC (at most MAX lines,
+            // default 40)
+            string[] d = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            int port = Convert.ToInt32(d[0], 16);
+            int max = d.Length > 2 ? int.Parse(d[2]) : 40;
+            var pbp = machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.PortWrite,
+                Number = port,
+            });
+            long until = frame + int.Parse(d[1]);
+            ulong end = machine.Core.TotalTStates + (ulong)int.Parse(d[1]) * 59904UL;
+            ulong frameStart = machine.Core.TotalTStates;
+            int shown = 0;
+            while (machine.Core.TotalTStates < end)
+            {
+                var stop = await machine.RunAsync(1);
+                if (stop.Reason == YATE.Core.Emulation.Debugging.DebugStopReason.Breakpoint && stop.Access is { } acc)
+                {
+                    if (shown++ < max)
+                    {
+                        long f = frame + (long)((machine.Core.TotalTStates - frameStart) / 59904UL);
+                        Console.WriteLine($"     port {port:X2} {f}: {acc.Value:X2} pc {stop.InstructionAddress:X4}");
+                    }
+                }
+                else if (machine.Core.TotalTStates - frameStart >= 59904UL * 5)
+                {
+                    frame += 5;
+                    frameStart = machine.Core.TotalTStates;
+                    await Watch();
+                    if (autoOk && Read(winOpen) != 0 && !machine.Session.IsTyping)
+                    {
+                        await PressOk();
+                    }
+                }
+            }
+            machine.Debugger.Remove(pbp.Id);
+            Console.WriteLine($"     port {port:X2}: {shown} writes");
             frame = until;
             break;
         }
@@ -540,6 +589,11 @@ for (int index = start; index < script.Length && !failed; index++)
                 continue;
             }
 
+            break;
+        case "gone":
+            // gone: the game has left the machine (quit: a cold reset); its RAM is not read for
+            // message boxes any more
+            gameRuns = false;
             break;
         case "autook":
             autoOk = rest != "off";
@@ -747,7 +801,7 @@ async Task Watch()
         lastScore = score;
     }
 
-    if (Read(winOpen) == 0)
+    if (!gameRuns || Read(winOpen) == 0)
     {
         lastBox = "";
         return;

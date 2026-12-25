@@ -645,8 +645,9 @@ VA_DONE:
         ; region use): file V<nnn> holds dw length, then the view with its
         ; addresses as offsets from the start (view2tvc: packed_view_file).
         ; Loaded below VIEW_LOW, which goes down from HEAP_END and ends the
-        ; loop heap; kept until new.room. A view loaded must leave the heap
-        ; the room's largest loop (unit header +12: LOOP_NEED).
+        ; loop heap; kept until new.room. A view loaded leaves the heap the
+        ; room's largest loop (unit header +12: LOOP_NEED) or, if it cannot,
+        ; at least OVL_NEED (VL_ROOM).
 
 DV_MAX          equ     16
 VIEW_LOW        dw      HEAP_END        ; the lowest view loaded: the loop heap ends here
@@ -740,6 +741,17 @@ VL_NONE:
         ; PIC_DATA + LOOP_NEED. HL = where they go
 VL_ROOM:
         call    LOOP_FLOOR
+        call    VR_FLOOR
+        ret     c
+        ld      hl, (ROOM_HDR)          ; no room above the room's largest loop (room 24:
+        ld      de, RH_PIC_DATA         ; Orat's views): down to the overlay's room; the
+        add     hl, de                  ; view's loops unpack if they fit, else its object
+        ld      e, (hl)                 ; is not drawn, but it cycles (end.of.loop comes:
+        inc     hl                      ; no object left without its view)
+        ld      d, (hl)
+        ld      hl, OVL_NEED
+        add     hl, de
+        ex      de, hl
         jr      VR_FLOOR
 
         ; DE = the lowest address the top of the heap may come down to:

@@ -2880,6 +2880,83 @@ disks. offpath.walk on each from those states: no failure, 95 boxes, 0
 differ (about 82000-87000 frames). Room 36's 1-pixel black bar beside
 the droid (seen once in a probe at x 115) did not show again.
 
+## 27. Every death, the speed words, the inventory and quitting (2026-12-25)
+
+The logics set v130 (a death) in 34 places. sq1.walk, death.walk and
+offpath.walk covered 7 (logic 103's Sarien, 36's mugger, 46, 73, 77
+twice, 93 twice); `tests/walk/deaths.walk` does the rest, each from one
+of sq1.walk's states: the room's own text, logic 100's text for that
+v130 if it has one, v130 = 8 and "Thank you for playing", and a shot.
+
+* **Arcada:** room 1, `insert cartridge` at the console: the alien
+  (32); room 8 with the bay open, off the platform's back edge into space
+  (27); the platform lowered, into the shaft (3); into the bay without
+  the flight suit ("Oops! Forgot my suit.", 4).
+* **Kerona's cliffs (logic 107, rooms 15-20 and 26-28):** off the path in
+  rooms 20 and 15 (27).
+* **Kerona's surface:** the pod without the autonav (logic 13, 12);
+  "look at hole" in room 18 (18); room 26's grate (11); room 28's beams
+  without the glass (7); the spider droid off the mesa (logic 110, 10);
+  thirst (logic 0, 33: v147/v148 poked short). The border stripes after
+  such a death are the NanoSD ROM's loading indicator (port 0 written at
+  $D698-$D6F3), not the engine.
+* **The caves:** room 27's pool and its acid drop (27); room 33's
+  boulders (14); Tiny's old ship (room 34, 28); room 24 with Orat (20),
+  with the spider droid along (10), and the droid blowing Orat up (its
+  v130 27 needs the droid to have caught ego first, which stops Orat: not
+  reachable in the logic).
+* **Ulence Flats and the Deltaur:** three skulls on the slot machine
+  (logic 70, 15: a $3 bet tried until it rolls them); off the Deltaur
+  without the jetpack (logic 43, 27); room 46's second branch; room 51 four
+  ways (the grenade, the card shown three times, fired at twice, the
+  thief); logic 119's Sarien, droid and grenade; logic 62 (26). Logic
+  70's v130 30 (f34 is never set in room 70) and logic 123's 29 (nothing
+  calls logic 123) are dead code.
+
+Fixed on the way:
+
+* **Room 24's file views** (Orat's 128 and 129, the droid's blast 69):
+  VIEW_LOAD wanted each to leave the room's largest loop (LOOP_NEED,
+  3105 bytes in room 24) between the unit and the views. With the
+  shared views and messages that had gone below the heap, 128 never
+  fitted: set.view left O_VIEW 0, Orat vanished, end.of.loop never came
+  and the game stood still. VL_ROOM now falls back to OVL_NEED (1536) above
+  PIC_DATA, the least the overlays need; a loop that then does not fit
+  only goes undrawn for a moment (the heap is emptied and unpacked
+  again), and cycling never needed the loop (A_NCELS).
+* **Display text in hidden rows** (room 51's "Alt+6 to fire Pulseray" at
+  row 24, play row 21): when a message box closes and a row comes back
+  without its slot, BAND_CLOSE redraws the picture (PIC_REDRAW). That
+  unpacked the whole picture over the play area, put back the text of
+  rows with a slot, and blanked the rest: the line's lower half went.
+  PIC_REDRAW now keeps up to 8 such rows' bytes in the group buffer
+  (free there: nothing pending, the objects forgotten) through the
+  unpacking (NS_KEEP); only rows past 8 are still blanked.
+
+`tests/walk/misc.walk`: the speed words set v10 (fastest 0, fast 1,
+normal 2, slow 4); in 40 frames ego walks 4, 9 and 19 pixels at slow,
+normal and fast; fastest is fast (cycle.a80 takes a delay of 0 as 1).
+"clock" toggles the time (f184). Tab with nine things carried: two
+columns. "inventory" is not in the game's words (as in the original).
+"quit": ESC goes on, RETURN is a cold reset: the NanoSD menu, the
+MegaCart's game again (room 67), the machine's start screen with a disk.
+The harness's new `gone` stops reading message boxes after it (the RAM
+is no longer the game's).
+
+The harness got `load STATE` (a part from any state), `gone` (above),
+`portlog PORT FRAMES` (writes to a port with the PC) and a bank prefix
+for `romwrites` (VID0:2C40).
+
+offpath.walk: room 36's droid stops at random, and at x 125 (seen once
+on SD without the SN card) it blows up in the hidden columns; the walk
+now tries again from a checkpoint until it stops left of them.
+
+**Results.** sq1.walk on the new build: 202/202 on SD (with and without
+the SN card), MegaCart and disks. deaths.walk from those states: no
+failure, 0 boxes differ (179 boxes with SN; 126, 140 and 137 on SD,
+MegaCart and disk); offpath.walk and misc.walk pass on all of them.
+
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

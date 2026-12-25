@@ -613,8 +613,10 @@ BC_REDRAW       db      0               ; a row came back without its slot
         ; the video RAM, the add.to.pic cels drawn again from the picture
         ; script; the objects forgotten (drawn at the next update). The rows
         ; bands hide keep their text; their slots get the new picture (a
-        ; hidden row without one gets one if there is room, else it stays
-        ; blank). Not on the text screen: graphics draws it.
+        ; hidden row without one gets one if there is room; else its text is
+        ; kept in the group buffer through the unpacking, up to 8 rows, and
+        ; the picture under it is lost: such a row comes back blank). Not on
+        ; the text screen: graphics draws it.
         ; Destroys: A, BC, DE, HL, IX
 PIC_REDRAW:
         ld      a, (TEXT_MODE)
@@ -628,14 +630,18 @@ PIC_REDRAW:
         call    SPRITE_FORGET
         call    SLOTS_ENSURE
         call    HIDDEN_OUT              ; the hidden rows' text into their slots
+        xor     a                       ; the others' text into the group buffer
+        call    NS_KEEP
         VID_IN
         ld      hl, (PIC_VISUAL)
         ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
         call    dzx7_turbo
         VID_OUT
-        call    ADD_REPLAY
+        ld      a, 1                    ; and back (before ADD_REPLAY: it draws
+        call    NS_KEEP                 ; through the group buffer; hidden rows are
+        call    ADD_REPLAY              ; not blitted over)
         call    HIDDEN_IN               ; the text back, the picture into the slots
-        ld      a, ROW_PLAY0            ; hidden without a slot: blank
+        ld      a, ROW_PLAY0            ; hidden without a slot and not kept: blank
 PR_BLANK:
         push    af
         call    ROW_SHOWN
@@ -647,6 +653,13 @@ PR_BLANK:
         inc     hl
         or      (hl)
         jr      nz, PR_BLANK_NEXT
+        ld      hl, NS_COUNT            ; kept by NS_KEEP (the first ones)
+        ld      a, (hl)
+        or      a
+        jr      z, PR_BLANK_ROW
+        dec     (hl)
+        jr      PR_BLANK_NEXT
+PR_BLANK_ROW:
         VID_IN
         pop     af
         push    af
@@ -658,6 +671,58 @@ PR_BLANK_NEXT:
         cp      ROW_PLAY1 + 1
         jr      c, PR_BLANK
         ret
+
+        ; The hidden play rows without a slot, the first 8, between the video
+        ; RAM and the group buffer (free in PIC_REDRAW: nothing pending, the
+        ; objects forgotten), 256 bytes each. A = 0: into the buffer, 1: back.
+        ; Output: NS_COUNT = rows. Destroys: A, BC, DE, HL
+NS_KEEP:
+        ld      (NS_DIR), a
+        ld      de, GROUP_BUF
+        ld      a, ROW_PLAY0
+NSK_ROW:
+        push    af
+        call    ROW_SHOWN
+        jr      z, NSK_NEXT
+        pop     af
+        push    af
+        call    SLOT_ENTRY
+        ld      a, (hl)
+        inc     hl
+        or      (hl)
+        jr      nz, NSK_NEXT
+        ld      a, d
+        cp      high(GROUP_BUF + GROUP_SIZE)
+        jr      nc, NSK_NEXT            ; (the buffer is full)
+        pop     af
+        push    af
+        push    de
+        call    ROW_VADDR               ; DE = the row
+        pop     hl                      ; HL = its place in the buffer
+        push    hl
+        ld      a, (NS_DIR)
+        or      a
+        jr      nz, NSK_COPY
+        ex      de, hl                  ; (into the buffer)
+NSK_COPY:
+        ld      bc, 4 * SCREEN_WIDTH
+        VID_IN
+        ldir
+        VID_OUT
+        pop     de
+        inc     d
+NSK_NEXT:
+        pop     af
+        inc     a
+        cp      ROW_PLAY1 + 1
+        jr      c, NSK_ROW
+        ld      a, d
+        sub     high(GROUP_BUF)
+        ld      (NS_COUNT), a
+        ret
+
+NS_DIR          db      0
+NS_COUNT        db      0
 
         ; The hidden play rows without a slot get one, if there is room.
         ; Destroys: A, BC, DE, HL

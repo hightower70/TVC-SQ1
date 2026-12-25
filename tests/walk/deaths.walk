@@ -1,0 +1,1902 @@
+# Every death of Space Quest I the main walk does not show (PLAN.md section 27), from the
+# states sq1.walk saves on this medium. From the folder sq1.walk ran in:
+#   walk.exe FOLDER sq1.walk [--sn | --disk DIR | --megacart ROM]
+#   walk.exe FOLDER deaths.walk [the same]
+# Each part starts with `load STATE` and `autook on` (a state does not keep autook) and turns
+# autook off before the death, so its boxes are read and checked. A death: the room's own text
+# (or logic 100's for its v130), then logic 100 (resident: logic 0 calls it every cycle once
+# v130 is set) sets v130 = 8 and 12 cycles later shows "Thank you for playing". Some parts save
+# a state the next ones load (sec_cave.st in IF, sec_r51.st in J4, sec_r50.st in J8).
+# Elsewhere: logic 103 (death.walk); logics 36, 46, 73, 77, 93 (offpath.walk).
+#
+# G  The Arcada and the Kerona fall (logics 1, 8, 107):
+#   GA room 1: the cartridge put back: the alien shoots ego (v130 32)
+#   GB room 8: off the raised platform into space (v130 27)
+#   GC room 8: the platform lowered, into the cargo shaft (v130 3)
+#   GD room 8: into the bay without the flight suit (v130 4)
+#   GE logic 107: off room 20's cliff path and room 15's plateau (v130 27)
+# H  Kerona's surface (logics 13, 18, 26, 28, 110, 0):
+#   HA logic 13: the pod without the autonav (v130 12)
+#   HB logic 18: the hole in the cliff (v130 18)
+#   HC logic 26: the grate's tentacled beast (v130 11)
+#   HD logic 28: the beams without the glass (v130 7)
+#   HE logic 110: the spider droid reaches ego off the mesa (v130 10)
+#   HF logic 0: dehydration (v130 33; the thirst timer is poked short)
+# I  The caves, Orat, the boulders, Tiny's ship (logics 27, 33, 34, 24):
+#   IA room 27: drinking from the pool (v130 27)
+#   IB room 27: a drop of acid on the upper path (v130 27)
+#   IC room 33: the boulder field, five hits (v130 14)
+#   ID room 34: Tiny's old ship crashes in the dunes (v130 28)
+#   IE room 24: Orat catches ego (v130 20)
+#   IF room 24 with the spider droid along: it catches ego (v130 10)
+#   IG room 24: the droid blows Orat up (the v130 27 after it needs the droid to have caught ego,
+#      which stops Orat first: not reachable)
+# J  Ulence Flats and the Deltaur (logics 70, 43, 46, 51, 119, 62): see part J's own notes.
+# Harness limit: `key` presses one arrow, never two together; ego's diagonals (two keys at once
+# on the TVC, engine/cycle.a80 READ_INPUT) are set by `poke 206 NN` (v6, ego's direction).
+
+
+########################################################## part GA
+
+# --- Room 1, the data archive. Logic 1: "insert cartridge" (w77 w3) with the cartridge (o1)
+# and ego wholly inside 77..94 x 104..109 (the console) sets f48, opens the door (o4) and walks
+# the alien (o6, view 14) in: v36 1 -> 2 (view 15, he fires) -> 3 (ego's view replaced by o7,
+# the burning body) -> v37 = 27 cycles -> "The alien observes his handiwork briefly, then
+# leaves." (msg 60), v36 4: he walks out, the door closes (f44) -> v130 = 32. Logic 100 shows
+# its msg 4 for 32 ("As you lie on the floor in a smoldering, carbogelatinous heap...").
+# arcada1.st: ego has just taken the cartridge at the console (x 84, y 106).
+load arcada1.st
+autook on
+expect room=1 and x>=77 and x<=88
+autook off
+type insert cartridge
+until f48=1 100
+mark logic 1: the alien comes in
+until box=1 900                 # msg 60: the alien leaves
+wait 50
+key Return 10
+until box=0 300
+until v130>0 900                # (the door closes behind him)
+expect v130=32
+until box=1 900                 # logic 100's text for 32
+wait 50
+shot l1_alien.png
+key Return 10
+until box=0 300
+wait 10
+expect v130=8
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part GB
+
+# --- Room 8, the vehicle bay with its doors open (v52 = 1, room 6's button). Logic 8: ego
+# touching the trigger line round the shaft (f3) with y < 80, i.e. stepping off the raised
+# platform's back edge, floats away: view 20, moved to 26,53 (the bay doors) -> f34: erase,
+# "Congratulations, Roger. You have found your way off the Arcada... float gracefully through
+# the heavens for eternity." (msg 27) and v130 = 27. Logic 100 has no text for 27: only
+# "Thank you for playing". arcada4.st: ego in the pod (room 10), its door open; disembark puts
+# ego back on the platform (51,96, f54 set).
+load arcada4.st
+autook on
+type disembark
+enter 8 900
+wait 60
+expect f54=1 and v52=1
+autook off
+key Up 10
+until f32=1 300                 # (at y 83: the trigger line)
+mark logic 8: off the platform into space
+until box=1 900                 # msg 27
+wait 50
+shot l8_space.png
+key Return 10
+until box=0 300
+until v130>0 100                # (27, then 8 when logic 100 has run)
+until v130=8 100
+until box=1 900                 # "Thank you for playing" (no text of logic 100 for 27)
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part GC
+
+# --- Room 8 again: the platform button (ego inside 109..125 x 139..147) with the platform up
+# lowers it (f54 reset, -1 point, "There is no longer an escape pod here."). Ego then walking
+# up into the open shaft touches the trigger line with y > 80 and f54 reset: program control,
+# moved down to y 151 at step 10 (f31) -> erased, v31 = 45 cycles -> v130 = 3. Logic 100's
+# msg 2: "Well, Roger, that was a smooth half-gainer into the elevator shaft..."
+load arcada4.st
+autook on
+type disembark
+enter 8 900
+wait 60
+key Down 10                     # off the platform the way sq1.walk came on (x 53)
+until y>=144 300
+halt
+key Right 10
+until x>=112 300
+halt
+type press platform button
+until score=16 300
+wait 300                        # (the platform goes down; its text dismissed by autook)
+expect f54=0
+key Left 10
+until x<=53 600
+halt
+autook off
+key Up 10
+until f32=1 300
+mark logic 8: into the shaft
+until v130>0 600
+expect v130=3
+until box=1 900                 # logic 100's text for 3
+wait 50
+shot l8_shaft.png
+key Return 10
+until box=0 300
+wait 10
+expect v130=8
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part GD
+
+# --- Room 8 without the flight suit. Logic 8's room start: with the bay doors open (v52 = 1)
+# and ego's view not 0 (the suit, put on by "get suit" in room 9, is view 0) ego is walked to
+# 100,148 (f35) -> view 40 (decompression), v30 = 18; at v30 9 "Oops! Forgot my suit." on the
+# text line (a display, not a box: only the shot shows it); at 1 the end of the loop (f37) ->
+# erased, v130 = 4. Logic 100's msg 3: "That concludes your experiment involving the effects of
+# total vacuum on the human body, Roger." From arcada3.st (room 6, the bay doors just opened)
+# as sq1.walk goes: room 7 (a Sarien roll), its elevator to room 9, the airlock, but neither
+# closet (no suit, no gadget).
+load arcada3.st
+autook on
+checkpoint
+key Right 10
+enter 7 2400
+wait 20
+require v64<=50                 # (above 50 a Sarien comes)
+halt
+key Right 10
+until x>=85 900
+halt
+type use keycard
+until score=12 900
+wait 20
+require v130=0
+key Down 10
+until y>=135 300
+halt
+key Right 10
+until x>=102 900
+halt
+wait 80
+key Up 10
+enter 9 900
+checkpoint off
+wait 60
+halt
+key Down 10                     # (sq1.walk's route through room 9, without the closets)
+until y>=104 300
+halt
+key Left 10
+until x<=55 900
+halt
+key Right 10
+until x>=65 300
+halt
+key Down 10
+until y>=118 300
+halt
+key Right 10
+until x>=140 900
+halt
+key Down 10
+until y>=151 900
+halt
+key Left 10
+until x<=80 900
+halt
+type press airlock button
+wait 150
+expect v36=3 and v81=0
+key Right 10
+until x>=153 900
+halt
+key Up 10
+until y<=143 900
+halt
+key Left 10
+until x<=129 900
+halt
+key Up 10
+until y<=118 900
+halt
+key Left 10
+until x<=34 900
+halt
+wait 20
+autook off
+key Left 10
+enter 8 900
+mark logic 8: no suit
+until v30>0 300                 # (view 40 at 100,148)
+until v30<=8 300                # "Oops! Forgot my suit." on the text line
+wait 2
+shot l8_nosuit.png
+until v130>0 300
+expect v130=4
+until box=1 900                 # logic 100's text for 4
+wait 50
+key Return 10
+until box=0 300
+wait 10
+expect v130=8
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part GE
+
+# --- Logic 107: falling off Kerona's cliffs, called by rooms 15-20 and 26-28 once ego touches
+# their trigger line (f3: the room sets f91). Room 20, from r20.st (ego on the cliff path
+# at the top left, 12,55, f92): right along the path past its turn down (x 25..27) and off the
+# edge at x 27. With y < 71 logic 107 erases ego and sets v230 = 13; at 1: "You have traveled
+# a long way only to die by carelessly stepping to your death. What a clod!" (msg 1) and
+# v130 = 27 (no text of logic 100: only "Thank you for playing").
+load r20.st
+autook on
+autook off
+key Right 10
+until f91=1 300
+mark logic 107: room 20's cliff
+expect f92=0
+until box=1 900                 # msg 1
+wait 50
+shot l107_r20.png
+key Return 10
+until box=0 300
+until v130=8 100
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+# --- Room 15 (the plateau), from kerona3.st (ego at 102,105): left to its edge (x 32): f91,
+# logic 107 moves ego down to y 165 (step 4, priority 9 in 14..75 x 106..129) -> f231: erased,
+# v230 = 36 -> msg 1 and v130 = 27 as above.
+load kerona3.st
+autook on
+autook off
+key Left 10
+until f91=1 600
+mark logic 107: room 15's plateau
+until v230>0 600                # (landed)
+until box=1 900                 # msg 1
+wait 50
+shot l107_r15.png
+key Return 10
+until box=0 300
+until v130=8 100
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HA
+
+# --- Logic 13 (room 13, the pod's approach to Kerona). Logic 10 counts the flight down
+# (v36/v39); at v39 = 2 without the autonav (f81 unset) it goes to room 13 at once, with no
+# monitor flash. Logic 13 then takes the f81 = 0 branch (v31 5 -> 6: the pod, view 50, is
+# erased) and sets v130 = 12: logic 100's text "Due to a lack of navigation ... lost in space".
+# As sq1.walk's pod launch, but no "press autonav button".
+load arcada4.st
+autook on
+type close door
+wait 100
+type buckle belt
+wait 100
+type press power button
+wait 300
+expect f81=0
+type move lever
+wait 300
+until room!=10 6000             # out through the bay (8), room 12 (+15), back to the pod (10)
+until room=10 6000
+until room=13 6000              # (about 1700 frames later)
+enter 13 600
+mark logic 13: no autonav
+wait 30
+shot deathA_r13.png
+autook off
+until v130>0 600
+expect v130=12 and v31=6
+until box=1 300                 # logic 100: "Due to a lack of navigation, ..."
+wait 50
+shot deathA_lost.png
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HB
+
+# --- Logic 18 (room 18, the cliff's west side, below the mesa: f92 = 0). "look at hole"
+# (said look hole; also enter/reach hole) with ego at posn 121..128 x 134..139 sets f30 and
+# f33: ego is erased, the hole (view 122, then 124) eats him, and "Whatever is in that hole
+# just enjoyed lunch - on you." with v130 = 18 (logic 100 has no text for 18). Elsewhere in
+# the room the same words give "From this distance ...". NOTE: "look in hole" is not it:
+# "look in" is a word of its own (w203), which logic 0 answers "You learn nothing new".
+# From the landing: out of the pod (no kit needed), right into room 21, up into room 18.
+load kerona1.st
+autook on
+until room!=30 3000
+enter 14 600
+wait 100
+type unbuckle belt
+wait 150
+type open door
+wait 150
+type disembark
+enter 30 900
+wait 100
+key Down 10                     # (below the pod, or ego sticks at x 45)
+until y>=112 300
+halt
+key Right 10
+enter 21 1500
+wait 10
+halt
+key Up 10
+enter 18 1500
+wait 10
+halt
+expect f92=0
+key Up 10
+until y<=150 600
+halt
+key Right 10
+until x>=122 900
+halt
+key Up 10
+until y<=137 600
+halt
+expect x>=121 and x<=128 and y>=134 and y<=139
+mark logic 18: the hole
+autook off
+type look at hole
+expect f30=1 and f33=1
+wait 60
+shot deathB_hole.png            # (ego gone, the eyes in the hole)
+until box=1 900                 # "Whatever is in that hole just enjoyed lunch - on you. ..."
+wait 50
+shot deathB_lunch.png
+key Return 10
+until box=0 300
+until v130=8 300                # (18 has no text in logic 100)
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HC
+
+# --- Logic 26 (room 26, the cave with the grate). Ego on the grate (a signal line, x <= 64 on
+# y 138; the posn box 39..73 x 129..131 only changes ego's view): the tentacles (view 67, then
+# 68) come up, ego is erased (f34, v32 2 -> 3 -> 4) and v130 = 11: logic 100's text "You've
+# been snatched from existence by a tentacled beast lurking beneath the grate." (The decompiled
+# `isset(f3)` there is the signal-line flag.) From the caves' entrance (kerona2.st), as
+# sq1.walk into room 26, then on left along y 138 onto the grate.
+load kerona2.st
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+key Left 10
+enter 26 1500
+wait 10
+halt
+key Left 10
+until x<=72 900
+halt
+expect v32=0 and x>=66
+mark logic 26: onto the grate
+autook off
+key Left 10
+until v32>0 300
+expect f34=1
+wait 50
+shot deathC_grate.png           # (the tentacles round ego)
+until box=1 900                 # logic 100: "You've been snatched from existence ..."
+wait 50
+shot deathC_snatched.png
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HD
+
+# --- Logic 28 (room 28, the beams). Without the glass used (f121 unset) ego touching the
+# beam's signal line (left of x 64 on y 128) sets f33: ego is erased, the beam (view 59) cuts
+# him down and at the loop's end v130 = 7: logic 100's text "You are now lying on the floor
+# in many pieces. Guess those beams meant business". From kerona2.st the way sq1.walk goes to
+# room 28 (the rock, the geyser, room 27), then left along y 128 instead of "use glass".
+load kerona2.st
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+type get rock
+wait 150
+key Left 10
+enter 26 1500
+wait 10
+halt
+
+# --- Room 26: the rock plugs the geyser (2..40 x 135..160; +4). Round the grate
+# (39..73 x 129..131: it shows ego in view 57, 10 wide), then up the back-wall path
+# (barriers count until ego is in 9..22 x 120..122) into room 27.
+key Left 10
+until x<=70 900                 # (with a margin: a halt can run 3..5 px on)
+halt
+if x<=64 then key Right 10     # (a halt may overshoot onto the grate's signal box, x <= 64)
+if x<=64 then wait 3
+halt
+key Up 10
+until y<=131 900
+halt
+key Left 10
+until x<=45 900
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=30 900
+halt
+type put rock in geyser
+until score=45 900
+key Up 10
+until y<=136 900
+halt
+key Left 10
+until x<=16 900
+halt
+key Up 10
+enter 27 1500
+wait 50
+halt
+
+# --- Room 27 along the bottom to its left edge, room 28 (the way up needs x >= 61).
+key Right 10
+until x>=101 900
+halt
+key Up 10
+until y<=125 900
+halt
+key Left 10
+until x<=62 900
+halt
+key Up 10
+until y<=108 900
+halt
+key Left 10
+until x<=54 900
+halt
+key Up 10
+until y<=106 900
+halt
+key Left 10
+key Left 10
+enter 28 1500
+wait 20
+halt
+
+
+key Down 10
+until y>=128 900
+halt
+key Left 10
+until x<=72 900
+halt
+expect f121=0 and f33=0
+mark logic 28: into the beams
+autook off
+key Left 10
+until f33=1 600
+wait 20
+shot deathD_beam.png
+until box=1 900                 # logic 100: "You are now lying on the floor in many pieces. ..."
+wait 50
+shot deathD_pieces.png
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HE
+
+# --- Logic 110 (the spider droid, called by the Kerona rooms with f101 and f97). It lands
+# (here in room 18, after the hologram's trip: kerona3.st) and follow.ego's ego from room to
+# room (v100); while ego is on the mesa (f92) it cannot reach him and wanders below. When
+# follow.ego ends (f235: it has reached ego) ego is erased (f158), the droid explodes (view 69)
+# and at the loop's end "You have just been blown into bite-size chunks by a Sarien spider
+# droid." with v130 = 10 (logic 100 has no text for it). The way: as sq1.walk to room 18, wait
+# for the landing, over room 19's bridge WITHOUT pushing the rock, room 20, and down the cliff
+# path into room 23 (off the mesa, f92 = 0); ego waits there for the droid.
+load kerona3.st
+autook on
+key Right 10
+until x>=133 900
+halt
+key Down 10
+enter 18 1500
+wait 10
+halt
+key Down 10
+until y>=59 900
+halt
+until f97=1 3000                # (the landing: its text closed by autook)
+key Right 10
+enter 19 1500
+wait 10
+halt
+key Right 10
+until x>=27 900
+halt
+key Up 10
+until y<=47 900
+halt
+key Right 10
+enter 20 2500
+wait 10
+halt
+key Right 10
+until x>=26 900                 # (25..27 lead straight down)
+halt
+key Down 10
+enter 23 1500
+wait 20
+halt
+key Down 10
+until y>=101 900
+halt
+key Left 10
+until x<=34 900                 # (33..34 lead straight down)
+halt
+key Down 10
+until y>=131 900
+halt
+key Left 10
+until x<=28 900
+halt
+key Down 10
+until y>=134 900
+halt
+wait 10
+expect f92=0 and f97=1 and f165=0
+mark logic 110: waiting for the droid
+autook off
+until f158=1 1500               # (the droid walks in from the mesa's foot: ~500 frames)
+wait 10
+shot deathE_droid.png           # (the explosion, view 69)
+until box=1 600                 # "You have just been blown into bite-size chunks ..."
+wait 50
+shot deathE_chunks.png
+key Return 10
+until box=0 300
+until v130=8 300                # (10 has no text in logic 100)
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part HF
+
+# --- Logic 0, Kerona's thirst. With f182 (set by the outdoor Kerona rooms, reset in the caves
+# and in Orat's cave) v147 counts 181 cycles down, then v148 one down (set to 61 or 51 on
+# arrival, refilled by drinking): at 41 "The heat is causing you to develop quite a thirst",
+# at 16 "...very much in need of water now", at 1 ego takes view 163, "You're dead, Roger.
+# You have died of dehydration." and v130 = 33 (no text in logic 100).
+# THE TIMER IS POKED: in r20.st v148 is 46 (~45 x 181 cycles to go). v147 ($293) is set to 5
+# and v148 ($294) to 42, 17 and 2 in turn, so each of the three texts comes a few cycles later.
+load r20.st
+autook on
+expect f182=1 and room=20
+key Right 10                    # (picture 20 is shown from AGI x 24: at x 12 ego is off the screen)
+until x>=27 600
+halt
+mark logic 0: thirst
+autook off
+poke 293 05 2A                  # v147 = 5, v148 = 42
+until v148=41 300
+until box=1 300                 # "The heat is causing you to develop quite a thirst. ..."
+wait 30
+key Return 10
+until box=0 300
+wait 10
+poke 293 05 11                  # v148 = 17
+until v148=16 300
+until box=1 300                 # "...very much in need of water now. ..."
+wait 30
+key Return 10
+until box=0 300
+wait 10
+poke 293 05 02                  # v148 = 2
+until v148=1 300
+until box=1 300                 # "You're dead, Roger. You have died of dehydration. ..."
+wait 50
+shot deathF_text.png
+key Return 10
+until box=0 300
+until v130=8 300
+wait 10
+shot deathF_dead.png            # (ego in view 163, lying at the left edge)
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IA
+
+# --- Room 27's pool (logic 27). Ego wholly inside 127..159 x 160..167 (obj.in.box) and
+# "drink" (w35, alone or with liquid/acid/pool/water): ego is replaced by o7 (view 152) leaning
+# over; at its cel 3 "You lean over to drink..." (v34 = 1, v36 = 8); 8 cycles later the head
+# comes off (loop 1, v37 = 27) and 27 cycles after that "That's right. You have no head...",
+# v130 = 27. From kerona2.st (room 25): the rock and the geyser as in sq1.walk (room 26's way
+# up into room 27 needs it), into room 27 at its bottom (86,165 for prev room 26), right to the pool.
+load kerona2.st
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+type get rock
+wait 150
+key Left 10
+enter 26 1500
+wait 10
+halt
+key Left 10
+until x<=70 900
+halt
+if x<=64 then key Right 10     # (a halt may overshoot onto the grate's signal box, x <= 64)
+if x<=64 then wait 3
+halt
+key Up 10
+until y<=131 900
+halt
+key Left 10
+until x<=45 900
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=30 900
+halt
+type put rock in geyser
+until score=45 900
+key Up 10
+until y<=136 900
+halt
+key Left 10
+until x<=16 900
+halt
+key Up 10
+enter 27 1500
+wait 50
+halt
+key Right 10                    # (x 121 is as far as y 157 goes: down first, then on)
+until x>=118 900
+halt
+key Down 10
+until y>=162 300
+halt
+key Right 10
+until x>=130 300
+halt
+expect x>=127 and y>=160
+mark room 27: the pool
+autook off
+type drink liquid
+until box=1 300                 # "You lean over to drink..."
+wait 50
+shot pool_drink.png
+key Return 10
+until box=0 300
+until box=1 900                 # "That's right. You have no head..."
+wait 50
+shot pool_death.png
+expect v130=0                   # (the text first, then v130)
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900                 # logic 100: "Thank you for playing..."
+wait 50
+shot pool_thanks.png
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IB
+
+# --- Room 27's upper path (f83, after room 28). Three drips (o2, o3, o4 at x 91, 101, 116)
+# start over when their timers (v31, v32, v33: random 27..45 cycles) reach 1; a drip starting
+# while ego's x is 84..91 (drip 1), 94..101 or 109..116 erases ego and shows o6 (view 127)
+# burning down; at its last cel (f35) "You are unpleasantly surprised by a drop of searing
+# acid...", v130 = 27. From kerona4.st the way sq1.walk's second trip goes (rooms 25, 26, 27,
+# 28 and back into 27 on the upper path), then stop under drip 1 and wait for it.
+load kerona4.st
+autook on
+wait 300
+key Left 10
+until x<=63 900
+halt
+key Up 10
+until y<=150 900
+halt
+key Left 10
+enter 26 1500
+wait 10
+halt
+key Left 10
+until x<=66 900
+halt
+key Up 10
+until y<=131 900
+halt
+key Left 10
+until x<=45 900
+halt
+key Down 10
+until y>=136 900
+halt
+key Left 10
+until x<=30 900
+halt
+key Up 10
+until y<=136 900
+halt
+key Left 10
+until x<=16 900
+halt
+key Up 10
+enter 27 1500
+wait 50
+halt
+key Right 10
+until x>=101 900
+halt
+key Up 10
+until y<=125 900
+halt
+key Left 10
+until x<=61 900
+halt
+key Up 10
+until y<=108 900
+halt
+key Left 10
+until x<=54 900
+halt
+key Up 10
+until y<=106 900
+halt
+key Left 10
+key Left 10
+enter 28 1500
+wait 20
+halt
+key Down 10
+until y>=128 900
+halt
+key Left 10
+until x<=66 900
+halt
+key Left 10
+until x<=50 900
+halt
+key Up 10
+until y<=122 900
+halt
+key Left 10
+until x<=29 900
+halt
+key Up 10
+until y<=80 900
+halt
+key Right 10
+until x>=69 900
+halt
+key Up 10
+until y<=62 900
+halt
+key Right 10
+until x>=91 900
+halt
+key Up 10
+until y<=57 900
+halt
+key Right 10
+enter 27 1500
+wait 20
+halt
+expect f83=1
+key Right 10
+until x>=74 900
+halt
+key Right 10
+until x>=86 300
+halt
+expect x>=84 and x<=91          # (under drip 1)
+mark room 27: under the acid
+autook off
+until box=1 900                 # (drip 1 starts within 45 cycles)
+wait 50
+shot acid_death.png
+expect v130=0
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900
+wait 50
+shot acid_thanks.png
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IC
+
+# --- Room 33, the boulder field (logic 33). Rocks fall in two streams, o3 at x 20..70 and o2
+# at x 80..136; one at y 125..129 within (ego x - 8, ego x + 20) is a hit ("THUMP!!", v42 + 1,
+# "Damage Report" lines). The fifth: the skimmer stays (o4, view 102), ego (view 98) flies up
+# (f34), comes down (f38) and 15 cycles later "Had you eaten a few less donuts...", v130 = 14.
+# From r78.st: ego parked at x 50 (28 of o3's 51 places hit there) and left alone; the field
+# lasts about 750 cycles: when ego comes through with fewer than five hits ("Whew!..."), tried
+# again from the checkpoint (the rocks fall by the frame counter).
+load r78.st
+autook on
+enter 33 5000
+wait 50
+key Left 10
+until x<=50 300
+halt
+mark room 33: waiting for the rocks
+autook off
+checkpoint
+until box=1 3000
+require v42=5 tries 40          # (the donuts text, not "Whew!")
+checkpoint off
+wait 50
+shot boulder_death.png
+expect v130=0
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900
+wait 50
+shot boulder_thanks.png
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part ID
+
+# --- Room 34, Tiny's lot (logic 34). His other ship (ego in 24..88 x 141..166: v31 = 2) costs
+# 185 (115 with the 70 credit, v71): "buy ship" with more than that sets f35: "I tell ya...",
+# "It's been a heckuva pleasure...", ego erased, the ship (o4) lifts off (v40 = 1): "You shell
+# out the buckazoids and hop in..." and flies to 33,49 (v40 = 2); 27 cycles later a rock (o4,
+# view 33) falls on the horizon and o6 (view 193, the crash) plays (v40 = 4, 5); 27 cycles
+# after that "Darn the luck... You've crashed in the dunes...", v130 = 28. From rich.st (250
+# buckazoids, no credit): out of the slot machine and the bar to room 34 as sq1.walk does,
+# then to the old ship at the bottom left. Tiny walks up and talks first (msg 4 and 7, v39 = 2):
+# typed while his box comes up, the line is lost, so wait for him.
+load rich.st
+autook on
+key Alt+0
+enter 70 1500
+wait 50
+key Down 10
+until y>=143 900
+halt
+key Left 10
+enter 35 1500
+wait 20
+halt
+key Left 10
+enter 34 1500
+wait 20
+halt
+key Down 10
+until y>=150 900
+halt
+key Left 10
+until x<=40 900
+halt
+until v39=2 900                 # (Tiny's pitch for this ship)
+until box=0 300
+wait 50
+expect v124=250 and v71=0
+mark room 34: buying the old ship
+autook off
+type buy ship
+until box=1 300                 # "I tell ya, I think you've made a wise decision..."
+wait 50
+key Return 10
+until box=0 300
+until box=1 600                 # "It's been a heckuva pleasure..."
+wait 50
+key Return 10
+until box=0 300
+until box=1 600                 # "You shell out the buckazoids and hop in..."
+wait 50
+shot crash_liftoff.png
+expect v124=65
+key Return 10
+until box=0 300
+until box=1 1500                # "Darn the luck... crashed in the dunes..."
+wait 50
+shot crash_death.png
+expect v130=0 and v40=5
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900
+wait 50
+shot crash_thanks.png
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IE
+
+# --- Room 24, Orat catches ego (logic 24). Orat (o1, view 49) follows ego (follow.ego, 10:
+# f30); on reaching him: "What have we here?" (msg 2), ego erased, Orat in view 128 with
+# end.of.loop(o1, f31) (v30 = 2); f31: view 129 (Orat plays with ego), f35, v31 = 63; v31 at 1:
+# "Orat has transformed you into a new source of recreation...", v130 = 20.
+# From r20.st the way sq1.walk goes to Orat (the droid is gone: no droid in his cave), and
+# nothing thrown.
+# (View 128 is one of room 24's file views: it used to find no room below the loop heap; the
+# engine now lets a view file come down to OVL_NEED above the room's data, engine/object.a80
+# VL_ROOM.)
+load r20.st
+autook on
+key Right 10
+until x>=26 900
+halt
+key Down 10
+enter 23 1500
+wait 20
+halt
+key Down 10
+until y>=101 900
+halt
+key Left 10
+until x<=34 900
+halt
+key Down 10
+until y>=131 900
+halt
+key Left 10
+until x<=28 900
+halt
+key Down 10
+until y>=134 900
+halt
+wait 10
+expect f92=0
+checkpoint                      # (the droid may stand in the way: tried again)
+key Down 10
+until y>=136 900
+halt
+key Right 10
+until x>=62 900
+halt
+key Up 10
+enter 20 1500
+checkpoint off
+wait 20
+halt
+key Up 10
+until y<=124 900
+halt
+key Right 10
+enter 24 1500
+wait 20
+halt
+until f38=1 3000
+mark room 24: Orat comes
+autook off
+until box=1 1500                # "What have we here?"
+wait 50
+shot orat_catch.png
+key Return 10
+until box=0 300
+until f35=1 300                 # (view 129: Orat plays with ego)
+wait 100
+shot orat_play.png
+until box=1 900                 # "Orat has transformed you into a new source of recreation..."
+wait 50
+shot orat_death.png
+key Return 10
+until box=0 300
+until v130=20 100
+until v130=8 300
+until box=1 900
+wait 50
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IF
+
+# --- Room 24 with the spider droid along (logic 24 with f97 and v82 = 1: the hologram told of
+# Orat; logic 110 is then not called, the room has its own droid o3). After v32 = 36 cycles o3
+# (view 46) appears at 42,89 and walks to 5,126, 5,133, 20,133 (v34 1..3); Orat starts at 131,83
+# (v30 = 4, 5, 1, 6, 7: down to 104,134, then towards the droid). The droid within 13 of ego
+# (distance, unless ego is in 0..22 x 145..162 or 0..54 x 163..167): it explodes (view 69,
+# end.of.loop(o3, f32)), ego erased, f44, v34 = 4, v30 = 0 (Orat stops); f32 with v34 = 4:
+# "You've just been molecularly re-distributed by the spider droid...", v130 = 10.
+# Getting there with the droid: from kerona3.st (after the hologram, v82 = 1, the droid lands
+# while ego is in room 18: f97) over the mesa to room 20 and down the cliff path in room 23 as
+# sq1.walk does, without the rock. Off the mesa the droid (logic 110) follows ego from room to
+# room at ego's speed and kills within 10; in room 23 it appears on the mesa and wanders
+# (wander: ego was on the mesa, f92): ego waits at the foot of the path until it has wandered
+# off to the bottom right, then crosses to x 62 and goes up into room 20 (tried again from the
+# checkpoint if it is caught). In room 20 the droid comes in at 68,164 after 36..80 cycles: ego
+# goes diagonally (Up+Right, v6 = 2) to y 129 and right into the cave, out of its reach.
+load kerona3.st
+autook on
+key Right 10
+until x>=133 900
+halt
+key Down 10
+enter 18 1500
+wait 10
+halt
+key Down 10
+until y>=59 900
+halt
+until f97=1 3000                # ("Suddenly you see a large, black metal sphere...")
+key Right 10
+enter 19 1500
+wait 10
+halt
+key Right 10
+until x>=27 900
+halt
+key Up 10
+until y<=47 900
+halt
+key Right 10
+enter 20 2500
+wait 10
+halt
+key Right 10
+until x>=26 900
+halt
+key Down 10
+enter 23 1500
+checkpoint
+wait 20
+halt
+key Down 10
+until y>=101 900
+halt
+key Left 10
+until x<=34 900
+halt
+key Down 10
+until y>=131 900
+halt
+key Left 10
+until x<=28 900
+halt
+expect f92=1
+until f102=1 and y16>=160 and x16>=110 3000   # (the droid wandering at the bottom right)
+key Down 10
+until y>=134 900
+halt
+wait 10
+expect f92=0
+key Down 10
+until y>=136 900
+halt
+key Right 10
+until x>=62 900
+halt
+key Up 10
+until room=20 900
+require v130=0 tries 40
+checkpoint off
+enter 20 600
+poke 206 02                     # (Up+Right together: up-right)
+until y<=129 600
+key Right 10
+until room=24 900
+enter 24 600
+save sec_cave.st
+expect f97=1 and v82=1 and f161=0
+mark room 24 with the droid
+until v34=3 1500                # (the droid at the entrance: ego stays at 20,138)
+wait 20
+shot droid_coming.png
+autook off
+until f44=1 300
+expect v30=0
+wait 10
+shot droid_blast.png
+until box=1 600
+wait 50
+shot droid_death.png
+expect v130=0
+key Return 10
+until box=0 300
+until v130=8 300
+until box=1 900
+wait 50
+shot droid_thanks.png
+key Return 10
+until box=0 300
+wait 20
+
+
+########################################################## part IG
+
+# --- Room 24: Orat and the droid meet. Ego keeps clear of the droid in the safe box at the
+# entrance (0..22 x 145..162), then walks right along y 147 beside it. Orat (v30 = 1) goes to
+# 55,134 and the droid to 45,134; the droid there (f31, v30 = 6) explodes on Orat: o3 view 69,
+# end.of.loop(o3, f31), Orat erased, +10 (f165), v30 = 7; f31 with v30 = 7: "The cave interior
+# now features a lovely new Jagged Metal/Liberated Entrails motif..." (f161), and only if f44
+# (the droid caught ego) "It's a darn shame you're not around to enjoy it...", v130 = 27.
+# The v130 = 27 death is unreachable in the logic itself: the catch (part IF) sets v30 = 0,
+# so Orat's steps 6 and 7 never follow it (seen in IF: v30 = 0 right after f44). So the
+# explosion is checked: the droid and Orat drawn (view 69 is a file view loaded with view 51
+# in: it used to find no room, engine/object.a80 VL_ROOM), the text, f161.
+load sec_cave.st
+autook on
+wait 40
+halt
+key Down 10
+until y>=147 300
+halt
+until v30=1 1500
+key Right 10
+until v30=7 1500
+autook off
+mark room 24: the droid meets Orat
+expect score=63 and v130=0
+wait 70
+shot droid_orat.png
+until box=1 900                 # "...a lovely new Jagged Metal/Liberated Entrails motif..."
+wait 50
+shot droid_orat_box.png
+key Return 10
+until box=0 300
+expect f161=1 and v130=0 and v30=7
+wait 20
+
+
+########################################################## part J
+# Space Quest I deaths at Ulence Flats and aboard the Deltaur, from the states the main walk
+# (sq1.walk) saves on this medium. From the run\ folder:
+#   walk.exe .. ../section.walk --sn
+# Each part starts with `load STATE`. Parts J4-J7 and J8-J11 share a state this file saves on the
+# way (sec_r51.st in J4, sec_r50.st in J8): run those from their first part.
+# A death: the death's text (the room's own box, or logic 100's for the v130 it handles), then
+# logic 100 (resident: logic 0 calls it every cycle once v130 is set) sets v130=8 and 12 cycles
+# later shows "Thank you for playing" (death.walk, offpath.walk part E).
+#
+# Not tested here, not reachable:
+# - logic 70 line 144, v130=30 (when f34 is set in room 70): nothing sets f34 in room 70 (no
+#   logic that runs there sets it, no motion of room 70 reports to it), and logic 0 clears
+#   f30..f49 on every room entry (flags left set by room 35 are gone: checked, f34=1 in
+#   flats.st and 0 once room 70 is entered).
+# - logic 123 line 72, v130=29 ("drop grenade"): no logic calls or loads logic 123 (logic 119
+#   handles the grenade in the Deltaur's rooms, J10).
+
+# === J1. Logic 70 line 321, v130=15: three skulls on the slot machine. Logic 114 rolls the
+# reels for each bet: below 3 of random(1,100) (and when all three random reels are 0) it is
+# skulls, v129=1; logic 115 then sets f123, logic 75 plays "YOU LOSE, HOMEBOY!!!" and sets
+# f125 and new.room(70). In room 70 with f125 the hit man (o3, view 96) walks up from the
+# corner (v38 = 1..8) and at the end v130=15: logic 100's "Luck's turn has cost you dearly...".
+# From ship.st (7 buckazoids) the main walk's way back into the slot machine (room 75), then
+# one $3 bet tried from the same point until it rolls skulls (about one in 30).
+load ship.st
+autook on
+key Down 10
+enter 34 1500
+wait 50
+halt
+key Right 10
+enter 35 1500
+wait 20
+halt
+key Right 10
+until x>=62 900
+halt
+key Down 10
+until y>=112 900
+halt
+key Right 10
+enter 70 1500
+wait 50
+halt
+until f40=0 9000   # someone else is at the machine (and stands on its line)
+label slotx                     # ego must stop at 122..124: the machine's line starts at x 128,
+key Right 10                    # and from 125 on ego is in the hidden columns (walked on to 149);
+until x>=122 900                # a stop lands up to 3 px on, so: back out and again until it fits
+halt
+if x>=122 and x<=124 then goto sloty
+key Left 10
+until x<=112 300
+halt
+goto slotx
+label sloty
+key Down 10       # the barrier under the machine (y 143) stops ego on its line's row
+enter 75 1500
+wait 100
+checkpoint
+key Alt+8
+wait 30
+until f126=0 1000
+wait 20
+require f123=1 tries 200        # (skulls: one bet in about 30)
+checkpoint off
+mark skulls
+until room=70 1500              # (f125: back in the bar)
+expect f125=1
+autook off
+until v130=15 3000              # (the hit man's walk: about 1000 frames)
+until box=1 900
+wait 50
+shot j1_skulls.png
+key Return 10
+until box=0 300
+wait 10
+expect v130=8
+until box=1 900                 # "Thank you for playing"
+wait 50
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=70
+autook on
+
+# === J2. Logic 43 line 249, v130=27: out of the ship at the Deltaur without the jetpack.
+# "exit ship" in room 43 once the ship has stopped (v36=5): with the jetpack (f175) ego
+# floats off to room 45; without it he drifts out, v42 counts down and msg 4 ("Darn, %s1.
+# Upon exiting the ship, you find that you have no means of maneuvering...") with v130=27.
+load space.st
+autook on
+enter 41 6000
+enter 42 9000
+enter 43 9000
+until v36=5 3000
+wait 20
+expect f175=0
+autook off
+type exit ship
+until box=1 1500
+wait 50
+shot j2_nojetpack.png
+expect room=43
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=43
+autook on
+
+# === J3. Logic 46, its second branch: ego leaves room 45 (off any edge: new.room(46)) with
+# x 61..79 (v62, kept from room 45). Then logic 46's first cycle sets f32 at once (the gun,
+# o1, is not first turned through its loop as in the first branch, offpath.walk part E):
+# the shot (o2, from 81,73) flies straight at ego, the blast, v87 counts 30 cycles, msg 1
+# ("...transformed into space dust"), v130=99. From space.st as part E: in room 45 right to
+# x 66 along the bottom (y 150), then down off the bottom edge.
+load space.st
+autook on
+enter 41 6000
+enter 42 9000
+enter 43 9000
+until v36=5 3000
+wait 20
+type wear jetpack
+wait 100
+expect f175=1
+type exit ship
+enter 45 3000
+wait 100
+key Right 10
+until x>=66 900
+halt
+expect x>60 and x<80
+key Down 10
+enter 46 1500
+autook off
+expect room=46 and v62>60 and v62<80     # (logic 46's test: the second branch)
+until box=1 900
+wait 50
+shot j3_room46b.png
+expect v130=0 and v87=1         # (the text first, then v130=99)
+key Return 10
+until box=0 300
+until v130=99 100
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=46
+autook on
+
+# === J4-J7. Logic 51, the Deltaur's armory: every death there runs the same end (lines
+# ~190-212): f34 with v33 at 1 turns ego into view 183 (disintegrated), at its end (f64)
+# ego is erased, v130=22/27 and by v36 the droid's line: 1 "I warned you.", 2 "The droid
+# explains as he eliminates you...", 3 none (the warning came first), and the thief's text
+# comes before. From deltaur.st the main walk's way to the armory (room 51), saved here as
+# sec_r51.st for J5-J7.
+load deltaur.st
+autook on
+
+# --- Room 57: into the trunk (+3); the Sariens carry it to the laundry (room 53). Out once
+# they have gone, into the washer (+5), out after the cycle in a Sarien uniform, and out
+# of the door on the right (open at 120..132 x 108..121) into the corridor (room 54).
+key Up 10
+until y<=130 900
+halt
+key Left 10
+until x<=55 900
+halt
+type open trunk
+wait 50
+type climb into trunk
+enter 53 6000
+label trunk
+wait 100
+type open trunk
+wait 50
+if f148=1 then goto trunk
+key Right 10
+until x>=62 900
+halt
+key Up 10
+until y<=110 900
+halt
+type open machine
+wait 60
+type climb into machine
+until v72=5 6000
+wait 100
+type exit machine
+wait 200
+key Right 10
+until x>=124 900
+halt
+wait 60
+key Right 10
+enter 54 900
+wait 100
+halt
+expect score=162
+
+# --- The left elevator (64..71 x 88..93) to room 49, west to the lift (room 48): its doors
+# carry ego between the floors once both have shut behind him (lower 45..52 x 125..129).
+# The upper walkway east through room 50 to the armory (room 51).
+key Right 10
+until x>=66 900
+halt
+key Up 10
+enter 49 1500
+wait 100
+key Down 10
+until y>=140 300
+# --- The guards' talk (logic 122): in the uniform, a Sarien in room 54 (v160 = 1, rolled on
+# entry) talks back. Up the elevator again until one has walked in, beside him: talked to (+1)
+# until he asks "Do you own King's Quest II?" (f218), "yes" (+5), a kiss (+1). Back to room 49.
+checkpoint
+key Up 10
+enter 54 1500
+wait 30
+require v160=1 tries 60
+checkpoint off
+label ready54talk
+wait 2
+if control=0 then goto ready54talk
+key Down 10
+until y>=104 100
+halt
+key Right 10
+until x>=100 300
+halt
+wait 100
+label talk54
+type talk sarien
+wait 100
+if f218=1 then goto answer54
+expect score<164                 # (a question every few talks: looped)
+goto talk54
+label answer54
+type yes
+until score=168 300
+type kiss sarien
+until score=169 300
+key Left 10
+until x<=66 300
+halt
+key Up 10
+enter 49 1500
+wait 100
+key Down 10
+until y>=140 300
+
+checkpoint                      # (room 48's droid may stand in the way at the lift: tried again)
+key Left 10
+enter 48 900
+wait 100
+halt
+key Left 10
+until x<=48 900
+halt
+checkpoint off
+key Up 10
+until y<=128 300
+halt
+until y<=60 900
+wait 100
+label liftout                   # (the lift's doors stop ego: pressed again until he is out)
+key Down 10
+wait 30
+if y<60 then goto liftout
+key Right 10
+enter 49 1500
+key Right 10
+enter 50 1500                   # (ego crosses room 49 first: about 800-900 frames)
+key Right 10
+enter 51 3000
+wait 100
+save sec_r51.st
+
+# --- J4. "get grenade" at the counter (117..133 x 135..145) while the droid is at it (f38,
+# from when he has walked in): the first time msg 13 ("I am sorry. You may not possess that
+# device. That would be punishable by death.", v32=1), the second time v36=1 and f34.
+key Down 10
+until y>=137 900
+halt
+key Right 10
+until x>=118 900
+halt
+expect f38=1
+autook off
+type get grenade
+until box=1 300
+wait 30
+key Return 10
+until box=0 300
+expect v130=0 and v32=1
+type get grenade
+until box=1 600                 # "I warned you."
+wait 30
+shot j4_armory_warned.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=51
+autook on
+
+# --- J5. The ID card shown once too often. Shown on the counter spot (103,126, on the water
+# strip: f0), the droid fetches a pulseray (+3); a later visit, again: he fetches one and finds
+# it "already signed out" (v146 counts the issues); on the third visit (f39, "one weapon per
+# person", is cleared on leaving) showing it is v36=2 and f34: "The droid explains as he
+# eliminates you that he is very sorry...". Out to room 50 and back between the visits.
+load sec_r51.st
+autook on
+type look in pocket
+wait 60
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+expect f0=1
+type show card
+until score=172 1500
+wait 100
+key Left 10
+enter 50 1500
+wait 100
+key Right 10
+enter 51 3000
+wait 100
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+type show card
+wait 700                        # ("Sorry. My records indicate that a weapon has already been signed out")
+expect v130=0 and score=172
+key Left 10
+enter 50 1500
+wait 100
+key Right 10
+enter 51 3000
+wait 100
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+type show card                  # ("Welcome..." when he notices ego: autook takes it)
+until v36=2 900
+autook off
+until box=1 900                 # "The droid explains as he eliminates you..."
+wait 30
+shot j5_armory_card.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=51
+autook on
+
+# --- J6. The pulseray fired in the armory (F6 = Alt+6 here: f128, with the gun and the droid
+# at the counter): the first shot v34=10 and his warning (msg 27), the second v35=15: "He did
+# warn you!", v36=3 and f34.
+load sec_r51.st
+autook on
+type look in pocket
+wait 60
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+type show card
+until score=172 1500
+wait 200
+autook off
+key Alt+6
+until box=1 600                 # "The droid explains that although he is not programmed for death..."
+wait 30
+key Return 10
+until box=0 300
+wait 100
+expect v130=0
+key Alt+6
+until box=1 900                 # "He did warn you!"
+wait 30
+shot j6_armory_fired.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=51
+autook on
+
+# --- J7. The thief: while the droid fetches the gun a grenade is taken (+1), and ego does not
+# go back to the counter spot: when the droid comes back (f37) with the grenade on ego and ego
+# at the door (x < 40, y 113..138): "Stop, thief!...", f34.
+load sec_r51.st
+autook on
+type look in pocket
+wait 60
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+type show card
+wait 30
+key Down 10
+until y>=137 300
+halt
+key Right 10
+until x>=118 900
+halt
+type get grenade
+until score=170 900
+autook off
+key Left 10
+until x<=60 900
+halt
+until f37=1 1500
+key Left 10
+until box=1 900                 # "Stop, thief!"
+wait 30
+shot j7_armory_thief.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=51
+autook on
+
+# === J8-J10. Logic 119 (the Deltaur's corridors, called by rooms 48-59 and 62): a Sarien
+# (v160=1) or a robot droid (v160=2) rolled on entry (random(0,2)). Without the helmet
+# (v81=4 since the lift in the main walk) the Sarien shoots (v236=2, one of msgs 17..20 at
+# random) and the droid follows ego once within 30 and kills him on contact (follow.ego's
+# flag, v236=1: "You've just been disintegrated by contact with the robot droid."); both
+# end at line ~399 with v130=27. A grenade dropped (line ~462) falls at ego's feet outside
+# room 50: within 25 of it, ego is gassed: "Obviously, this was not the smartest thing...",
+# v130=27. From armed.st the main walk's way down from the console to room 50's floor by
+# room 49 (sec_r50.st), then room 49 entered until the roll fits.
+load armed.st
+autook on
+until room=50 1500
+wait 100
+key Down 10
+until y>=141 400
+halt
+key Right 10
+until x>=88 300
+halt
+key Down 10
+until y>=157 300
+halt
+key Left 10
+until x<=40 900
+halt
+key Up 10
+until y<=138 300
+halt
+save sec_r50.st
+
+# --- J8. A Sarien in room 49: he shoots.
+checkpoint
+key Left 10
+enter 49 2000
+wait 20
+require v160=1 tries 100
+checkpoint off
+autook off
+halt
+until box=1 1500                # (one of msgs 17..20)
+wait 30
+shot j8_sarien.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=49
+autook on
+
+# --- J9. The robot droid in room 49: ego walks left into it.
+load sec_r50.st
+autook on
+checkpoint
+key Left 10
+enter 49 2000
+wait 20
+require v160=2 tries 100
+checkpoint off
+autook off
+halt
+key Left 10
+until box=1 1500                # "...disintegrated by contact with the robot droid."
+wait 30
+shot j9_droid.png
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=49
+autook on
+
+# --- J10. The second grenade (still carried since room 51) dropped in room 49, nobody there,
+# away from the elevators (f151 there: "This is neither the time nor the place.").
+load sec_r50.st
+autook on
+checkpoint
+key Left 10
+enter 49 2000
+wait 20
+require v160=0 tries 100
+checkpoint off
+wait 40
+key Left 10
+until x<=100 900
+halt
+wait 20
+autook off
+type drop grenade
+until box=1 900                 # "Obviously, this was not the smartest thing you've done today..."
+wait 30
+shot j10_grenade.png
+expect v130=27
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=49
+autook on
+
+# === J11. Logic 62 line 62, v130=26: off the edge of the shuttle bay's launch track. The
+# track's edge is a signal line (y 124); only 0..24 x 120..124 is the shuttle. Touching it
+# elsewhere: ego becomes view 183 and falls (move.obj.v to y 167, f56), at the end (f34) he
+# is erased and v130=26: logic 100's "Gee whiz, %s1! You could actually be a hero if you
+# weren't so clumsy. Wise up.". From sec_r50.st the main walk's way to room 62 (room 49, the
+# elevator, room 54's Sarien shot, the right elevator), its steps down, then straight down
+# at x 72.
+load sec_r50.st
+autook on
+checkpoint
+key Left 10
+enter 49 2000
+wait 20
+require v160=0                  # (cover blown since the lift: a Sarien or droid rolled on entry shoots)
+checkpoint off
+wait 40
+key Left 10
+until x<=62 900
+halt
+key Up 10
+until y<=136 300
+halt
+wait 100
+
+# --- Room 54: a Sarien may walk in (v160, rolled on entry: 1) from x 139 to 120 and shoots
+# once there if ego is out of the elevator doorways (63..75 / 88..100 x 87..99). Step out
+# at once and fire (F6) while he is still walking (+3); then the right elevator to the
+# shuttle bay (room 62).
+checkpoint
+key Up 10
+enter 54 1500
+label ready54
+wait 2
+if control=0 then goto ready54
+key Down 10
+until y>=100 100
+halt
+key Alt+6
+wait 150
+require score=198               # (no Sarien this time, or a miss: entered again, for all 202 points)
+key Down 10
+until y>=104 100
+halt
+key Right 10
+until x>=91 300
+halt
+key Up 10
+enter 62 1500
+label ready62
+wait 2
+if control=0 then goto ready62
+require v130=0
+checkpoint off
+key Down 10
+until y>=83 900
+halt
+key Right 10
+until x>=64 900
+halt
+key Down 10
+until y>=87 300
+halt
+key Right 10
+until x>=70 300
+halt
+key Down 10
+until y>=93 300
+halt
+key Right 10
+until x>=72 300
+halt
+autook off
+key Down 10
+until f56=1 900                 # (the signal line: falling)
+wait 20
+shot j11_falling.png
+until v130=26 300
+until box=1 900                 # "Gee whiz, %s1!..."
+wait 30
+key Return 10
+until box=0 300
+until box=1 900                 # "Thank you for playing"
+wait 50
+expect v130=8
+key Return 10
+until box=0 300
+wait 50
+expect v130=8 and room=62
+autook on

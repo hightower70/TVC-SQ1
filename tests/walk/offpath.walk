@@ -702,18 +702,19 @@ key Right 10                    # into room 36 at x 100 (from x 125 on the port 
 until x>=100 900                # columns: a droid stopping there would blow up out of sight)
 halt
 save sec_pre36.st
+checkpoint                      # (the droid stops at random: from x 125 on it is hidden)
 key Down 10
 enter 36 1500
 wait 20
 halt
 expect room=36 and f67=1
-mark room 36 (green droid)
-shot room36_droid.png
 until v68=36 1500               # it stops...
 until f67=0 1500                # ...and blows up: "You hear some zapping and popping."
 wait 30
 show x10 y10
-expect x10<125
+require x10<125 tries 10
+checkpoint off
+mark room 36 (green droid)
 shot room36_wreck.png
 type look droid                 # msg 8
 wait 30

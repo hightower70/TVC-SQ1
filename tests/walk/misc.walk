@@ -1,0 +1,91 @@
+# Typed commands the other walks do not use, and quitting:
+#   walk.exe FOLDER misc.walk [--sn | --disk DIR | --megacart ROM]
+# from a folder holding sq1.walk's states (r20.st, deltaur.st) for the same medium and build.
+# The menu bar is left out of the port on purpose (memory), so its commands are typed or keys.
+
+# --- Speed (logic 0: "fastest", "fast", "normal", "slow" or the menu's keys set v10, the
+# cycle delay: 0, 1, 2, 4). In room 19 from x 110, 40 frames walking right at each speed: a
+# step a cycle, so slow covers half of normal's way, fast twice it (measured: 4, 8, 16 pixels;
+# fastest as many cycles as the frames allow).
+load r20.st
+autook on
+wait 100
+key Left 10                     # into room 19: a long walk along y 61
+enter 19 900
+halt
+key Left 10
+until x<=110 900
+halt
+type slow
+expect v10=4
+key Right 2
+wait 40
+halt
+expect x>=112 and x<=117
+mark slow: 40 frames
+key Left 10
+until x<=110 900
+halt
+type normal
+expect v10=2
+key Right 2
+wait 40
+halt
+expect x>=116 and x<=121
+mark normal: 40 frames
+key Left 10
+until x<=110 900
+halt
+type fast
+expect v10=1
+key Right 2
+wait 40
+halt
+expect x>=122 and x<=130
+mark fast: 40 frames
+key Left 10
+until x<=110 900
+halt
+type fastest
+expect v10=0
+key Right 2
+wait 40
+halt
+expect x>=122
+mark fastest: 40 frames
+type normal
+expect v10=2
+
+# --- The clock: "clock" toggles f184, logic 0 shows the time at row 1, column 28
+type clock
+wait 60
+expect f184=1
+shot clock.png
+type clock
+wait 60
+expect f184=0
+
+# --- The inventory (Tab = Ctrl+I) with nine things carried, two columns
+load deltaur.st
+autook on
+key Ctrl+I 10
+wait 60
+shot inventory.png
+key Escape 10
+wait 30
+
+# --- Quit: "quit" asks (ESC keeps playing, RETURN quits); quitting is a cold reset of the
+# machine (engine/txt.a80 TX_QUIT): SD shows the NanoSD card's menu, a MegaCart starts the game
+# again (room 67), with a disk the machine starts over (its start screen). The shot shows which.
+autook off
+type quit
+until box=1 300
+key Escape 10
+until box=0 300
+type quit
+until box=1 300
+key Return 1
+gone                            # (from here the RAM is not the game's: no boxes read)
+wait 600
+shot quit.png
+mark quit
