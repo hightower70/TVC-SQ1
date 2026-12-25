@@ -28,7 +28,8 @@ using YATE.Expansion.NanoSD;
 // Every message box is read off the screen (its glyphs matched against the font) and checked against
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
 // boxes go to messages.log, every change of the score (room, script line) to score.log.
-// COND: vN, fN (a flag, = 1 / = 0), x, y (ego), room, score, with = != < > <= >=; "and" joins conditions.
+// COND: vN, fN (a flag, = 1 / = 0), x, y (ego), room, score, box (a message box open), rom (a ROM
+// call running), megacart, disk (the medium), drive (the disk in it), with = != < > <= >=; "and" joins conditions.
 // Each command prints a line; at the end (or at a failure) the text screen, the state and a screenshot.
 string folder = args[0];
 string[] script = File.ReadAllLines(args[1]);
@@ -89,6 +90,11 @@ var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
 int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"], diskNow = symbols["DISK_NOW"];
 int diskIn = from != null ? Read(diskNow) : 0;  // the disk in the drive (0: the first)
+if (diskDir != null && from != null)
+{
+    ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Insert Disk Image...")
+        .InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
+}
 int foName = Sym("FO_NAME", -1);
 string lastFile = "";                   // the last game file FILE_OPEN had (the disk prompts')
 const int DiskWatchFrom = 1500;         // (before the game has cleared it, DISK_NOW holds what BASIC left)
@@ -854,6 +860,11 @@ int Value(string name) => name switch
     "pc" => machine.Core.Cpu.Registers.PC,
     "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
     "typing" => machine.Session.IsTyping ? 1 : 0, // keys still queued
+    "box" => Read(winOpen) != 0 ? 1 : 0,        // a message box is open
+    "rom" => Read(symbols["ROM_PAGE"]) != 0 ? 1 : 0, // a ROM call runs (a file, the tape)
+    "megacart" => megaRom != null ? 1 : 0,       // the medium
+    "disk" => diskDir != null ? 1 : 0,
+    "drive" => diskIn + 1,                       // the disk image in the drive (--disk)
     _ when Regex.IsMatch(name, @"^c\d+$") => ReadCpu(int.Parse(name[1..])), // a byte as the CPU sees it now
     "sp" => machine.Core.Cpu.Registers.SP,
     _ when Regex.IsMatch(name, @"^[xy]\d+$") => Read(Ego + 64 * int.Parse(name[1..]) + (name[0] == 'x' ? 1 : 2)),

@@ -2566,6 +2566,26 @@ on the MegaCart, and from the two disks. The disk walk asks once: for
 disk 2 on reaching Ulence Flats (R035.BIN); the rest of the walk (the
 flats, space, the Deltaur) is disk 2 rooms, its pack and BOTH_ROOMS.
 
+**Saved games and the way back to disk 1** (tests/walk/saves.walk,
+tests/walk/disk1.walk). saves.walk saves in slot 1 in room 2, walks to
+room 1, restores (ego back where it was, the parser takes a command),
+asks for a slot never saved, cancels a save with ESC and restarts from
+room 1. It passes on SD, from the disks (AGISAVE1 lands in the image of
+the disk in the drive) and on the MegaCart, where the save goes to the
+tape (about 40 s of ROM writing) and restore, which reads the cartridge,
+says "There is no game saved in that slot". The tape writing left the
+ROM's border colour: SV_BORDER sets it black again after a save.
+disk1.walk resumes sq1.walk's state at Ulence Flats (disk 2 in), saves
+in slot 2 (onto disk 2), restarts: "Please insert disk 1" for R002.BIN,
+and the game begins in room 2. Restoring slot 2 then says it is not
+saved: UI_RESTORE opens the file without the disk prompt, so a save is
+found only on the disk it was written to.
+
+The harness's autook answers a box the frame it opens; a walk that types
+a command just after an autook'd box must wait for it to close first, or
+the first key typed closes it instead (the "ave game" of the first
+version). New conditions: box, rom, megacart, disk, drive.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

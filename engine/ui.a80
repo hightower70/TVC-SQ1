@@ -308,16 +308,27 @@ SV_FAIL_CLOSE:
         db      OS_CAS_CLOSEW
 SV_FAIL:
         ROM_LEAVE LD_SP
+        call    SV_BORDER
         ld      hl, SG_NOT_SAVED
         jr      SG_SAY
 SV_END:
         rst     $30
         db      OS_CAS_CLOSEW
         ROM_LEAVE LD_SP
+        call    SV_BORDER
         or      a
         ret     z
         ld      hl, SG_NOT_SAVED
         jr      SG_SAY
+
+        ; The border black again: the ROM's tape writing (the MegaCart's saves)
+        ; leaves its own colour there. Keeps F
+SV_BORDER:
+        push    af
+        xor     a
+        out     (PORT_BORDER), a
+        pop     af
+        ret
 
         ; HL = a region of SG_REGIONS -> DE = address, BC = length, HL the
         ; next; Z at the end

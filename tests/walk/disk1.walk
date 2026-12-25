@@ -1,0 +1,54 @@
+# The disk prompt back to disk 1, and saved games on two disks. From sq1.walk's state at Ulence
+# Flats (disk 2 in the drive):
+#   walk.exe FOLDER sq1.walk --disk DIR                          (saves r35.st)
+#   walk.exe FOLDER disk1.walk --disk DIR --from r35.st --resume
+# A saved game is a file on the disk that was in the drive: restore looks only there.
+save r35.st
+autook on
+until box=1 900         # (the arrival's text: closed by autook)
+wait 100
+expect room=35 and drive=2 and box=0
+
+# --- Save in slot 2: onto disk 2
+autook off
+wait 50
+type save game
+until box=1 900
+wait 50
+key 2 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+autook on
+mark saved on disk 2
+
+# --- Restart: room 2 is on disk 1, so "Please insert disk 1"
+autook off
+wait 50
+type restart game
+until box=1 900
+wait 50
+key Return 10
+autook on
+until room=2 3000       # (the disk prompt on the way: the harness puts disk 1 in)
+expect drive=1
+wait 100
+expect box=0
+mark restarted on disk 1
+
+# --- Restore slot 2 with disk 1 in: that game is on disk 2
+autook off
+wait 50
+type restore game
+until box=1 900
+wait 50
+key 2 10
+until box=1 900
+wait 50
+shot other_disk.png
+autook on
+wait 100
+expect room=2 and box=0 and drive=1
+mark restore from the other disk: not found

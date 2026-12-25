@@ -1,0 +1,122 @@
+# Saved games and restart on any medium: walk.exe FOLDER saves.walk [--sn | --disk DIR | --megacart ROM]
+# (engine/savegame.a80, engine/ui.a80: the slot boxes take a digit, so autook is off around them:
+# its Return would cancel)
+
+# --- Start: credits, the log-on, the alarm (as sq1.walk)
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+wait 100                # (the alarm's box: closed by autook, or the first key typed would close it)
+expect box=0
+
+# --- Save in slot 1 at the start of room 2
+autook off
+wait 50
+type save game
+until box=1 900
+wait 50
+shot save_ask.png
+keep sx x
+keep sy y
+key 1 10
+until box=0 300
+wait 10
+until rom=0 3000        # (the file written: on the MegaCart to the tape, about 40 s)
+wait 50
+expect box=0            # (a box now would say it could not be saved)
+shot saved.png
+autook on
+mark saved
+if megacart=1 then goto mcrestore
+
+# --- Somewhere else, then back by restore
+key Left 10
+until room=1 1500
+halt
+autook off
+wait 50
+type restore game
+until box=1 900
+wait 50
+shot restore_ask.png
+key 1 10
+until room=2 1500
+wait 300                # (v0 comes with the file; the room is set up after it, and keys
+expect box=0            # typed meanwhile go when it is done)
+expect x=sx and y=sy
+mark restored
+type look
+until box=1 300         # (the parser runs again: its answer in a box)
+wait 30
+shot look.png
+key Return 10
+until box=0 300
+autook on
+goto restored
+
+# --- The MegaCart: restore reads the cartridge, the save went to the tape: not found
+label mcrestore
+autook off
+wait 50
+type restore game
+until box=1 900
+wait 50
+key 1 10
+until box=1 900
+wait 50
+shot mc_restore.png
+autook on
+wait 100
+expect room=2 and box=0
+label restored
+
+# --- A slot never saved: its box, and the game goes on
+autook off
+wait 50
+type restore game
+until box=1 900
+wait 50
+key 9 10
+until box=1 900
+wait 50
+shot no_save.png
+autook on
+wait 100
+expect room=2
+
+# --- A save cancelled with ESC
+autook off
+wait 50
+type save game
+until box=1 900
+wait 50
+key Escape 10
+until box=0 300
+autook on
+wait 100
+expect room=2
+
+# --- Restart from room 1: the game begins again in room 2 (the alarm)
+key Left 10
+until room=1 1500
+halt
+autook off
+wait 50
+type restart game
+until box=1 900
+wait 50
+shot restart_ask.png
+key Return 10
+until room=2 3000
+until box=1 900         # (the alarm)
+wait 50
+shot restarted.png
+autook on
+wait 100
+expect score=0 and box=0
+mark restarted
