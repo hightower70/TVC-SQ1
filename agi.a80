@@ -173,6 +173,7 @@ PSG_IMAGE:                              ; an SN76489 card's player too (LOW_D)
         disp    LOW_D
         include "engine/psg.a80"
         ent
+        include "engine/psgdetect.a80"  ; (run at start, from here)
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient
 VMSG_IMAGE:

@@ -84,7 +84,7 @@ for r in sorted(rooms):
     unit = sym[p + 'PIC_DATA'] - sym[p + 'UNIT']
     pics = sym[p + 'UNIT_END'] - sym[p + 'PIC_DATA']
     dv = sum(size('V%03d.BIN' % v) for v in disk[r])
-    snd = max(size('S%03d.BIN' % r) - 4, 0)
+    snd = max(size('S%03d.BIN' % r) - 8, 0)
     msgs = [(n, size('M%03d.BIN' % n)) for n in rooms[r][0]]
     low = HEAP - pri - unit - dv
     u3 = U3_ROOM - pics

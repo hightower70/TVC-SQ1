@@ -24,8 +24,13 @@ A room's file S<nnn> (roomunits.py, its sounds only):
     dw  length of the streams' block (from the count on)
     dw  the room's views from files: their bytes (psg.a80 loads the block
         only if they all still fit below it)
+    dw  the table and the largest stream: their bytes (a room whose block
+        does not fit in the video RAM reads one stream at a time)
+    dw  the table's bytes (1 + 3 * count + 3)
     db  count
     count * (db number, dw offset from the count)
+    db  $ff, dw the block's length (the last stream's end: psg.a80 takes a
+        stream's end from the entry after it)
     the streams
 """
 
@@ -144,10 +149,20 @@ def psg(game, n):
 def room_block(game, numbers):
     """The room's sounds: count, the table, the streams (offsets from the count)."""
     numbers = sorted(numbers)
-    at = 1 + 3 * len(numbers)
+    at = 1 + 3 * len(numbers) + 3
     table = bytearray([len(numbers)])
     body = bytearray()
     for n in numbers:
         table += bytes([n]) + (at + len(body)).to_bytes(2, 'little')
         body += psg(game, n)
+    table += bytes([0xff]) + (at + len(body)).to_bytes(2, 'little')
     return bytes(table + body)
+
+
+def block_need(block):
+    """room_block()'s table length, and that plus its largest stream."""
+    count = block[0]
+    at = [block[2 + 3 * i] | block[3 + 3 * i] << 8 for i in range(count + 1)]
+    assert at[-1] == len(block)
+    table = 1 + 3 * count + 3
+    return table, table + max(b - a for a, b in zip(at, at[1:]))

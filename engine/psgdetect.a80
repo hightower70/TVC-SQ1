@@ -1,0 +1,71 @@
+        ;*********************************************************************
+        ; Which SN76489 card (psg.a80): run once at start from where it was
+        ; loaded (after PROGRAM_END: transient), so that the card player
+        ; below the program (LOW_D) has the room.
+        ;*********************************************************************
+
+DET_GAME        db      6, "JOY+SN"     ; the cards' names in their buffers
+DET_MAGIC       db      5, "SndMx"
+
+        ;---------------------------------------------------------------------
+        ; Start (after psg.a80 is copied to LOW_D): which card (PSG_TYPE,
+        ; PSG_PORT), its chip quiet. A card's name, length first, is at
+        ; $0040 + $30 * (slot - 1). Destroys: all
+PSG_DETECT:
+        ld      de, DET_GAME
+        call    PD_FIND
+        ld      a, PSG_GAME
+        jr      c, PD_FOUND
+        ld      de, DET_MAGIC
+        call    PD_FIND
+        ret     nc
+        ld      a, PSG_MAGIC
+PD_FOUND:
+        ld      (PSG_TYPE), a
+        ld      a, c
+        ld      (PSG_PORT), a
+        ld      a, (PSG_TYPE)
+        cp      PSG_GAME
+        jp      nz, PSG_MUTE
+        ld      a, c                    ; the Game Card: its chip's clock on
+        add     a, $0f
+        ld      c, a
+        ld      a, 8 + 7
+        out     (c), a
+        jp      PSG_MUTE
+
+        ; DE = the name -> carry, C = the port, if a card has it. Destroys:
+        ; A, B, HL
+PD_FIND:
+        ld      hl, $0040
+        ld      c, $10
+PD_SLOT:
+        push    de
+        push    hl
+        ld      a, (de)
+        inc     a
+        ld      b, a                    ; the length byte too
+PD_CMP:
+        ld      a, (de)
+        cp      (hl)
+        jr      nz, PD_NEXT
+        inc     de
+        inc     hl
+        djnz    PD_CMP
+        pop     hl
+        pop     de
+        scf
+        ret
+PD_NEXT:
+        pop     hl
+        pop     de
+        ld      a, l
+        add     a, $30
+        ld      l, a
+        ld      a, c
+        add     a, $10
+        ld      c, a
+        cp      $50
+        jr      nz, PD_SLOT
+        or      a
+        ret

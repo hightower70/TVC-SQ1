@@ -426,7 +426,9 @@ def main():
         spath = os.path.join(ROOT, 'S%03d.BIN' % r)
         disk_total = sum(files_done[v][0] for v in disk)                    # (psg.a80 leaves them room)
         if psg_block:
-            write_bin(spath, len(psg_block).to_bytes(2, 'little') + disk_total.to_bytes(2, 'little') + psg_block)
+            table, need = PSG.block_need(psg_block)
+            write_bin(spath, b''.join(x.to_bytes(2, 'little') for x in (len(psg_block), disk_total, need, table))
+                      + psg_block)
         elif os.path.exists(spath):
             os.remove(spath)
         with open(os.path.join(out_dir, 'w%03d.bin' % r), 'wb') as f:      # words, sounds: in the R file, before the unit

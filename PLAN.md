@@ -2352,15 +2352,15 @@ down). A room unit is read with exactly N bytes after checking that it
 fits below `HEAP_END`, so the read-to-end-of-file loop is gone. Saved
 games are still written by the ROM as CAS files (`AGISAVEn.CAS`).
 
-Storage (allrooms, 327 files, 1,030,262 bytes, about 1006 KB):
+Storage (allrooms, 327 files, 1,030,855 bytes, about 1007 KB):
 
 | files | count | bytes |
 |---|---:|---:|
-| SQ1.CAS (program) | 1 | 29,929 |
+| SQ1.CAS (program) | 1 | 30,067 |
 | Rnnn.BIN | 82 | 883,135 |
 | Mnnn.BIN | 99 | 55,023 |
 | Vnnn.BIN | 57 | 26,827 |
-| Snnn.BIN | 65 | 18,469 |
+| Snnn.BIN | 65 | 18,924 |
 | Onnn.BIN | 20 | 13,015 |
 | overlays | 3 | 3,864 |
 
@@ -2424,7 +2424,7 @@ and 94), each copied with the video RAM paged into page 2 and the rest
 of the ROM's paging kept (P_SAVE too, for the interrupt). PSG_PAGE is
 the paging that shows the streams: PSG_TICK pages it in for the frame's
 bytes, PSG_FIND for the table. Where they fit in neither place (room 70:
-900 bytes short) they go into the heap as before. The word file's place
+900 bytes short then) they went into the heap as before (now: one at a time, below). The word file's place
 starts right after logic 0's table now (WORDS_VOFF = VMSG_SIZE: 158
 bytes more, 3,438 in all), which is what rooms 64 and 67 needed.
 
@@ -2432,7 +2432,8 @@ bytes more, 3,438 in all), which is what rooms 64 and 67 needed.
 |---|---:|
 | after the word file | 62 |
 | over the speaker sounds | 2 (64, 67) |
-| in the heap, if there is room | 1 (70) |
+| one stream at a time | 1 (70) |
+| in the heap, if there is room | 0 |
 
 The SN walk now loads the streams in every room it visits but 70 (two
 of its four visits). Two script margins changed with the new timing:
@@ -2441,6 +2442,29 @@ else, and the retries from the checkpoint before room 78 vary little,
 since room 78 swallows a delay of up to 330 frames), and the walk to
 room 49 gets 1,500 frames. Both walks from boot: 202 of 202, no box
 wrong (169 boxes without a card, 154 with it).
+
+**Room 70's streams one at a time (2026-12-25).** Room 70's three
+streams (2,126 bytes) were 745 bytes short even over the speaker
+sounds, and the heap had room for them on two of four visits. Where
+the whole block fits nowhere in the video RAM but the table and the
+largest stream do, PSG_ROOM now loads only the table there (over the
+speaker sounds) and PSG_FIND reads a stream from S070.BIN into the
+place after it when its sound starts (PSG_HELD: the one there, so a
+sound played again is not read again). The S file's header has two
+more words for it (the table and the largest stream: 1,033 bytes in
+room 70; the table's length), and the table ends with an entry $FF
+whose offset is the block's end (a stream's end is the next entry's
+offset). A read takes 13-20 frames; room 70's first cycle reads two
+(its logic starts 62 or 63, then at once the music, 65). The room
+for the code below the program: the card detection runs once from
+the transient part after PROGRAM_END (psgdetect.a80) and the player's
+variables are in the cleared buffers below $0B00 (lowram.a80): 9
+bytes left below $16AC. A probe in the bar (with `dumpv`, the walk's
+new video RAM dump) found sounds 65 and 62 in the video RAM byte for
+byte as in the file and playing their full length (1,035 and 708
+frames). The SN walk loads the streams in every room it visits with
+an S file (room 70: four of four visits); both walks from boot: 202 of
+202, no box wrong.
 
 ## Sources
 

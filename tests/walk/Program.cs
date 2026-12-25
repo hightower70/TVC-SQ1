@@ -327,6 +327,15 @@ for (int index = start; index < script.Length && !failed; index++)
             File.WriteAllBytes(d[2], Enumerable.Range(0, int.Parse(d[1])).Select(i => machine.Core.Memory.Peek(UserRam(dumpAt + i))).ToArray());
             break;
         }
+        case "dumpv":
+        {
+            // dumpv SYMBOL|hex LENGTH FILE: the video RAM from that CPU address (as paged in at $8000)
+            string[] d = rest.Split(' ');
+            int dumpAt = symbols.TryGetValue(d[0], out int sv) ? sv : Convert.ToInt32(d[0], 16);
+            File.WriteAllBytes(d[2], Enumerable.Range(0, int.Parse(d[1])).Select(i => machine.Core.Memory.Peek(
+                new YATE.Core.Emulation.Debugging.TvcAddress((ushort)((dumpAt + i) & 0x3fff), YATE.Core.Emulation.Debugging.TvcBank.Vid0))).ToArray());
+            break;
+        }
         case "checkpoint" when rest == "off":
             checkpoint = null;
             break;

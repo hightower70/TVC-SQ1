@@ -44,7 +44,7 @@ for r in map(int, sys.argv[1:]):
     praw = int(re.search(r'after the priority data \((\d+)\)', src).group(1))
     big = max(int(x) for x in re.findall(r'PIC_DATA \+ (\d+) \+ 1536', src) or ['0'])
     need = max(big + RU.HEAP_OTHERS, int(re.search(r'LOOP_NEED\s+equ\s+(\d+)', src).group(1)))
-    snd = max(size('S%03d.BIN' % r) - 4, 0)
+    snd = max(size('S%03d.BIN' % r) - 8, 0)
     dviews = [(v, size('V%03d.BIN' % v)) for v in disk[r]]
     msgs = [(n, size('M%03d.BIN' % n)) for n in logics]
     print('=== room %d: logics %s, views %s, pictures %s' % (r, logics, views, pics))

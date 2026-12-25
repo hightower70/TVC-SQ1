@@ -35,6 +35,28 @@ MSG_BUF         ds      MSG_BUF_SIZE    ; packed messages from the files (below 
 
         ; savegame.a80
 PIC_SCRIPT      ds      PIC_SCRIPT_SIZE ; db bytes used after this one, then the script
+
+        ; psg.a80 (an SN76489 card; PSG_DETECT sets the first two)
+PSG_TYPE        ds      1               ; 0: no card
+PSG_PORT        ds      1               ; the chip's port: the card's slot * 16
+PSG_BLOCK       ds      2               ; the room's streams (agi2psg.py), 0: none
+PSG_PAGE        ds      1               ; the paging that shows them: the heap's or the video RAM's
+PSG_PTR         ds      2               ; the next byte; 0: nothing playing
+PSG_BASE        ds      2               ; the stream: its blocks' offsets are from here
+PSG_SKIP        ds      1               ; frames still to wait
+PSG_SUBLEN      ds      1               ; bytes left of a repeated block (0: none)
+PSG_SUBRET      ds      2               ; where the block returns to
+PSG_LATCH       ds      1               ; the Game Card: a tone's latch, waiting for its data byte
+PSG_DEMAND      ds      1               ; not 0: one stream at a time (PSG_FIND reads it)
+PSG_HELD        ds      1               ; then: the sound whose stream is at PSG_SLOT ($FF: none)
+PSG_SLOT        ds      2               ; its place (the video RAM, after the table)
+PR_LEN          ds      2               ; the S file's header: the block's length,
+PR_VIEWS        ds      2               ; its room's views from files (their bytes),
+PR_NEED         ds      2               ; its table and largest stream (their bytes),
+PR_TLEN         ds      2               ; its table's bytes
+PR_AT           ds      2               ; where the next bytes go (the video RAM; 0: nowhere)
+PR_PAGE         ds      1               ; the paging around a copy to the video RAM
+PF_LEN          ds      2               ; the stream PSG_FIND found: its length
 LOW_A_END:
         assert  BPE_TABLE == LOW_A
         assert  LOW_A_END <= $0b00
