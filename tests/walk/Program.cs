@@ -86,7 +86,7 @@ const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
 string loopLabel = "";                  // the label jumped to last, and how often in a row
 int loopJumps = 0;                      // (a runaway loop fails)
 var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
-    .Select(l => Regex.Match(l, @"^(\w+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
+    .Select(l => Regex.Match(l, @"^([\w.]+): EQU 0x([0-9A-F]+)")).Where(m => m.Success)
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
 int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"], diskNow = symbols["DISK_NOW"];
 int diskIn = from != null ? Read(diskNow) : 0;  // the disk in the drive (0: the first)
@@ -97,6 +97,7 @@ if (diskDir != null && from != null)
 }
 int foName = Sym("FO_NAME", -1);
 string lastFile = "";                   // the last game file FILE_OPEN had (the disk prompts')
+int rsAsked = Sym("UI.RS_ASKED", -1), sgName = Sym("UI.SG_NAME", -1), ovlDelta = Sym("OVL_DELTA", -1);
 const int DiskWatchFrom = 1500;         // (before the game has cleared it, DISK_NOW holds what BASIC left)
 bool autoOk = false;
 string okKey = "Return";                // autook's key (another: a typed line stays unsent)
@@ -808,9 +809,30 @@ async Task ClearBoxes()
 
 // The engine asks for the other disk (loader.a80, DISK_ASK): that image into drive A, then a key
 // FO_NAME's file (FILE_OPEN's; length first), as text
-string FileName()
+string FileName() => NameAt(Read(foName) | Read(foName + 1) << 8);
+
+// The file a disk prompt is for: restore's saved game (ui.a80: UI_RESTORE asks from RS_ASKED, in
+// AGIUI where it was read to: OVL_DELTA), or else the last game file
+string PromptFile()
 {
-    int at = Read(foName) | Read(foName + 1) << 8;
+    if (rsAsked >= 0 && sgName >= 0 && ovlDelta >= 0)
+    {
+        int delta = Read(ovlDelta) | Read(ovlDelta + 1) << 8;
+        int back = (rsAsked + delta) & 0xffff;
+        int sp = machine.Core.Cpu.Registers.SP;
+        for (int i = 0; i < 128; i += 2)
+        {
+            if ((ReadCpu(sp + i) | ReadCpu(sp + i + 1) << 8) == back)
+                return NameAt((sgName + delta) & 0xffff);
+        }
+    }
+
+    return lastFile;
+}
+
+// A name with its length first, as text
+string NameAt(int at)
+{
     int n = Read(at);
     if (n == 0 || n > 12)
         return "";
@@ -821,12 +843,13 @@ async Task SwapDisk()
 {
     diskIn = Read(diskNow);
     diskSwaps++;
+    string file = PromptFile();
     await machine.RunAsync(10);
     frame += 10;
     File.WriteAllBytes($"disk_{diskSwaps:D2}.png", Screenshot.Take(machine.Core).ToPng());
     var insert = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Insert Disk Image...");
     insert.InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
-    Console.WriteLine($"     disk {diskIn + 1} in at {frame} (disk_{diskSwaps:D2}.png, {lastFile})");
+    Console.WriteLine($"     disk {diskIn + 1} in at {frame} (disk_{diskSwaps:D2}.png, {file})");
     machine.Session.TypeKeys([KeyboardText.ParseKey("Return", 5)]);
     await machine.RunAsync(20);
     frame += 20;
