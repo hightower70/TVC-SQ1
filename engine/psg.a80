@@ -10,10 +10,14 @@
         ; it is never called but by PSG_TICK and PSG_ROOM, which return.
         ;
         ; The room's streams (file S<nnn>, only for a room with sounds) are
-        ; loaded at new.room below VIEW_LOW, as a view from a file is
-        ; (object.a80); roomunits.py asserts that they fit with the views.
-        ; A sound not there (no card, no room left) plays on the TVC's own
-        ; generator (sound.a80).
+        ; loaded at new.room into the free video RAM after the room's word
+        ; list and speaker sounds (SND_VBASE + ROOM_WLEN), or over the
+        ; speaker sounds where they do not fit after them (every sound of
+        ; the room is in the streams); the player pages the video RAM in to
+        ; read them (PSG_PAGE). Where they fit in neither, they go into the
+        ; heap below VIEW_LOW, as a view from a file does (object.a80), if
+        ; the room's views from files still fit. A sound not there (no card,
+        ; no room left) plays on the TVC's own generator (sound.a80).
         ;*********************************************************************
 
 PSG_GAME        equ     1               ; PSG_TYPE: the Game Card
@@ -22,6 +26,7 @@ PSG_MAGIC       equ     2               ; SoundMagic
 PSG_TYPE        db      0               ; 0: no card
 PSG_PORT        db      0               ; the chip's port: the card's slot * 16
 PSG_BLOCK       dw      0               ; the room's streams (agi2psg.py), 0: none
+PSG_PAGE        db      P_U0_U1_U2_U3   ; the paging that shows them: the heap's or the video RAM's
 PSG_PTR         dw      0               ; the next byte; 0: nothing playing
 PSG_BASE        dw      0               ; the stream: its blocks' offsets are from here
 PSG_SKIP        db      0               ; frames still to wait
@@ -34,6 +39,8 @@ DET_MAGIC       db      5, "SndMx"
 S_NAME          db      8, "S000.BIN"
 PR_LEN          dw      0               ; the file's block length,
 PR_VIEWS        dw      0               ; its room's views from files (their bytes)
+PR_AT           dw      0               ; where the next bytes go (the video RAM)
+PSG_CHUNK       equ     256             ; read through MSG_BUF (low RAM: the ROM can read into it)
 
         ;---------------------------------------------------------------------
         ; Start: which card (PSG_TYPE, PSG_PORT), its chip quiet. A card's
@@ -113,13 +120,17 @@ PD_NEXT:
         ret
 
         ;---------------------------------------------------------------------
-        ; new.room and restore, after VIEW_LOW is reset: the room's streams
-        ; (file S<nnn>) below it, if there is a card, the room has sounds
-        ; and all its views from files would still fit below them.
-        ; Destroys: A, BC, DE, HL
+        ; new.room and restore, after the room is loaded (its word file in
+        ; the video RAM) and VIEW_LOW is reset: the room's streams (file
+        ; S<nnn>), if there is a card and the room has sounds: into the
+        ; video RAM after the word file, or over its speaker sounds; else
+        ; below VIEW_LOW if all its views from files would still fit below
+        ; them. Destroys: A, BC, DE, HL
 PSG_ROOM:
         ld      hl, 0
         ld      (PSG_BLOCK), hl
+        ld      a, P_U0_U1_U2_U3
+        ld      (PSG_PAGE), a
         ld      a, (PSG_TYPE)
         or      a
         ret     z
@@ -136,13 +147,72 @@ PSG_ROOM:
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, S_NAME
         call    FILE_OPEN
-        jr      nz, PR_BACK
+        jp      nz, PR_BACK
         ld      de, PR_LEN              ; dw length, dw the views from files
         ld      bc, 4
         rst     $30
         db      OS_CAS_BKIN
         or      a
-        jr      nz, PR_CLOSE
+        jp      nz, PR_CLOSE
+        ld      hl, (ROOM_WLEN)         ; after the word file?
+        call    PR_FITS
+        jr      c, PR_VID
+        ld      hl, (ROOM_SOFF)         ; over its speaker sounds?
+        ld      a, h
+        or      l
+        jp      z, PR_HEAP
+        call    PR_FITS
+        jp      nc, PR_HEAP
+        push    hl
+        call    PR_VRAM_IN              ; no speaker sounds from now on
+        ld      hl, 0
+        ld      (SND_VBASE), hl
+        call    PR_VRAM_OUT
+        pop     hl
+PR_VID:
+        ld      de, SND_VBASE
+        add     hl, de
+        ld      (PR_AT), hl
+        push    hl
+PR_CHUNK:
+        ld      hl, (PR_LEN)            ; still to read
+        ld      a, h
+        or      l
+        jr      z, PR_VDONE
+        ld      bc, PSG_CHUNK
+        ld      a, h
+        or      a
+        jr      nz, PR_PART
+        ld      c, l
+        ld      b, 0
+PR_PART:
+        or      a
+        sbc     hl, bc
+        ld      (PR_LEN), hl
+        push    bc
+        ld      de, MSG_BUF
+        rst     $30
+        db      OS_CAS_BKIN
+        pop     bc
+        or      a
+        jr      nz, PR_VFAIL
+        call    PR_VRAM_IN
+        ld      hl, MSG_BUF
+        ld      de, (PR_AT)
+        ldir
+        ld      (PR_AT), de
+        call    PR_VRAM_OUT
+        jr      PR_CHUNK
+PR_VDONE:
+        pop     hl
+        ld      (PSG_BLOCK), hl
+        ld      a, P_U0_U1_VID_U3
+        ld      (PSG_PAGE), a
+        jr      PR_CLOSE
+PR_VFAIL:
+        pop     hl
+        jr      PR_CLOSE
+PR_HEAP:
         ld      hl, (PR_LEN)            ; room for both? (object.a80's test)
         ld      de, (PR_VIEWS)
         add     hl, de
@@ -175,14 +245,53 @@ PR_BACK:
         ROM_LEAVE LD_SP
         ret
 
+        ; HL = an offset from SND_VBASE: carry if the streams (PR_LEN) fit
+        ; from there in the word file's place. Keeps HL. Destroys: A, DE
+PR_FITS:
+        push    hl
+        ld      de, (PR_LEN)
+        add     hl, de
+        ld      de, WORDS_MAX + 1
+        or      a
+        sbc     hl, de
+        pop     hl
+        ret
+
+        ; Between the ROM's calls: the video RAM in page 2, the rest of the
+        ; ROM's paging kept (P_SAVE too: the interrupt puts it back); and
+        ; back. The load stack is below $8000. Destroys: A
+PR_VRAM_IN:
+        ld      a, (P_SAVE)
+        ld      (PR_PAGE), a
+        and     ~$20 & $ff              ; (bit 5: page 2, 0 the video RAM)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ret
+PR_VRAM_OUT:
+        ld      a, (PR_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ret
+PR_PAGE         db      0
+
         ;---------------------------------------------------------------------
         ; C = sound -> carry, HL = its stream, if the room's streams have
-        ; it. Destroys: A, B, DE
+        ; it (their table read with PSG_PAGE's paging; the game's paging
+        ; after: U2). Destroys: A, B, DE
 PSG_FIND:
         ld      hl, (PSG_BLOCK)
         ld      a, h
         or      l
         ret     z
+        ld      a, (PSG_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        call    PF_SEARCH
+        ld      a, P_U0_U1_U2_U3        ; (keeps the carry)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ret
+PF_SEARCH:
         ld      d, h
         ld      e, l
         ld      b, (hl)                 ; count
@@ -249,7 +358,7 @@ PT_GO:
         ld      a, h
         cp      $c0                     ; (the game's stack: U3)
         ret     c
-        ld      a, P_U0_U1_U2_U3        ; (the streams are in the heap)
+        ld      a, (PSG_PAGE)           ; (the heap or the video RAM)
         out     (PORT_PAGE), a
         ld      hl, (PSG_PTR)
         ld      a, (PSG_PORT)

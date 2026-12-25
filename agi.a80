@@ -180,7 +180,7 @@ VMSG_IMAGE:
         include "logic/vmsgs.a80"
 VMSG_SIZE       equ     $
         ent
-        assert  VMSG_SIZE <= WORDS_VOFF
+        assert  VMSG_SIZE <= $1000      ; (message.a80: a table below $1000 is in the video RAM)
 ITEM_NAMES_IMAGE:                       ; the item names (ITEM_VNAMES), transient too
         include "build/objnames.a80"
         assert  ITEM_NAMES_IMAGE + ITEM_NAMES_SIZE <= HEAP_END

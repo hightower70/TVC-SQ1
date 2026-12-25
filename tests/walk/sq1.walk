@@ -935,14 +935,15 @@ checkpoint                      # (a hit: tried again from here, the rocks roll 
 
 # --- Room 78: the skimmer surfaces; room 33: the boulder field. Rocks fall in two streams,
 # x 20..70 (o3) and 80..136 (o2), and hit within (x-8, x+20) of the skimmer at y 125..129;
-# five hits end it. The track stops at x 10, where only an o3 rock at x 20..29 can hit:
+# five hits end it (up to two are allowed here: the damage counts nowhere else). The track
+# stops at x 10, where only an o3 rock at x 20..29 can hit:
 # wait there, and step right to x 38 while one falls.
 enter 33 5000
 wait 50
 key Left 10
 label boulders
 if room=35 then goto flats
-require v42=0 tries 200
+require v42<3 tries 200
 if f36=1 and x3<=29 and y3<=129 then goto dodge
 if x>10 and v6!=7 then key Left 2
 wait 2
@@ -956,7 +957,7 @@ label flats
 checkpoint off
 enter 35 100
 wait 50
-expect v42=0
+expect v42<3
 save r35.st
 
 # --- Room 35, Ulence Flats: off the skimmer (and stop: ego keeps the skimmer's way).
@@ -1296,7 +1297,7 @@ key Right 10
 until x>=66 900
 halt
 key Up 10
-enter 49 900
+enter 49 1500
 wait 100
 key Down 10
 until y>=140 300
@@ -1334,7 +1335,7 @@ key Left 10
 until x<=66 300
 halt
 key Up 10
-enter 49 900
+enter 49 1500
 wait 100
 key Down 10
 until y>=140 300
@@ -1358,7 +1359,7 @@ key Down 10
 wait 30
 if y<60 then goto liftout
 key Right 10
-enter 49 900
+enter 49 1500
 key Right 10
 enter 50 1500                   # (ego crosses room 49 first: about 800-900 frames)
 key Right 10

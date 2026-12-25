@@ -2352,11 +2352,11 @@ down). A room unit is read with exactly N bytes after checking that it
 fits below `HEAP_END`, so the read-to-end-of-file loop is gone. Saved
 games are still written by the ROM as CAS files (`AGISAVEn.CAS`).
 
-Storage (allrooms, 327 files, 1,030,069 bytes, about 1006 KB):
+Storage (allrooms, 327 files, 1,030,262 bytes, about 1006 KB):
 
 | files | count | bytes |
 |---|---:|---:|
-| SQ1.CAS (program) | 1 | 29,736 |
+| SQ1.CAS (program) | 1 | 29,929 |
 | Rnnn.BIN | 82 | 883,135 |
 | Mnnn.BIN | 99 | 55,023 |
 | Vnnn.BIN | 57 | 26,827 |
@@ -2405,13 +2405,42 @@ its own cartridge), waits 900 frames and sends an empty line first.
 about 30 frames after its entry, and a second tap then started ego
 again. A failure prints the debugger log (`watch`, `when`).
 
-**Not in memory.** With the SN card, 19 rooms play their sounds on the
-TVC's own tone generator because their SN streams do not fit beside the
-room: 17, 18, 19, 20, 23, 24, 27, 34, 48, 49, 51, 53, 54, 62, 64, 67
-(the title music), and partly 35, 50, 70. The remedy is still 15.7
-step 9 (the streams in the video RAM). Room 70 reads its messages from
+**Not in memory.** With the SN card, 19 rooms played their sounds on
+the TVC's own tone generator because their SN streams did not fit
+beside the room in the heap: 17, 18, 19, 20, 23, 24, 27, 34, 48, 49, 51,
+53, 54, 62, 64, 67 (the title music), and partly 35, 50, 70. Fixed by
+the streams in the video RAM (below). Room 70 reads its messages from
 M070.BIN; room 8 leaves out picture 80 (never seen); some views are
 read from V files at room entry.
+
+**The SN streams in the video RAM (2026-12-25).** PSG_ROOM now reads a
+room's S file into the free video RAM where the room's word file
+already is (SND_VBASE .. ITEM_VNAMES): after the word list and speaker
+sounds, or, where that is too short, over the speaker sounds (their
+offset at SND_VBASE is cleared: every sound of the room is in the
+streams). The ROM cannot read into the video RAM, so the file comes in
+256-byte pieces through MSG_BUF (low RAM; PRI_BUF is empty in rooms 93
+and 94), each copied with the video RAM paged into page 2 and the rest
+of the ROM's paging kept (P_SAVE too, for the interrupt). PSG_PAGE is
+the paging that shows the streams: PSG_TICK pages it in for the frame's
+bytes, PSG_FIND for the table. Where they fit in neither place (room 70:
+900 bytes short) they go into the heap as before. The word file's place
+starts right after logic 0's table now (WORDS_VOFF = VMSG_SIZE: 158
+bytes more, 3,438 in all), which is what rooms 64 and 67 needed.
+
+| streams | rooms (of 65 with an S file) |
+|---|---:|
+| after the word file | 62 |
+| over the speaker sounds | 2 (64, 67) |
+| in the heap, if there is room | 1 (70) |
+
+The SN walk now loads the streams in every room it visits but 70 (two
+of its four visits). Two script margins changed with the new timing:
+room 33 allows two hits (five end the ride; the damage counts nowhere
+else, and the retries from the checkpoint before room 78 vary little,
+since room 78 swallows a delay of up to 330 frames), and the walk to
+room 49 gets 1,500 frames. Both walks from boot: 202 of 202, no box
+wrong (169 boxes without a card, 154 with it).
 
 ## Sources
 

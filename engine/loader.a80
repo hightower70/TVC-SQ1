@@ -60,6 +60,8 @@ LD_SP           dw      0
 ROM_PAGE        db      0               ; the paging before a ROM call (ROM_ENTER)
 LD_ADDR         dw      0
 ROOM_SOUNDS     db      0               ; non-zero: the room has sounds
+ROOM_WLEN       dw      0               ; the word file's length (SND_VBASE ..; psg.a80)
+ROOM_SOFF       dw      0               ; its sounds' offset from SND_VBASE, 0: none
 LOAD_NAME       db      8, "R000.BIN"
 FILE_LEFT       dw      0               ; the bytes of the open file not read yet (FILE_OPEN, FILE_BLOCK)
 
@@ -235,7 +237,10 @@ ROOM_WORDS:
         call    FILE_BLOCK
         ret     nz
 RW_COPY:
+        ld      hl, (LD_ADDR)
+        ld      (ROOM_WLEN), hl
         ld      hl, (PRI_BUF)           ; (dw its sounds' offset, 0: none)
+        ld      (ROOM_SOFF), hl
         ld      a, h
         or      l
         ld      (ROOM_SOUNDS), a        ; (psg.a80: a card's streams to load)

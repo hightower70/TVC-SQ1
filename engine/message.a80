@@ -28,7 +28,7 @@
         ;*********************************************************************
 
 VMSG_ADDR       equ     VIDEOMEM + $3000        ; lines 192-255 of the video RAM
-WORDS_VOFF      equ     $200                    ; (logic 0's table below it)
+WORDS_VOFF      equ     VMSG_SIZE               ; (logic 0's table below it: agi.a80)
 SND_VBASE       equ     VMSG_ADDR + WORDS_VOFF  ; the room's word file: dw its sounds' offset,
 WORDS_VADDR     equ     SND_VBASE + 2           ; the word list, the sounds (snd2tvc.py)
 ITEM_VNAMES     equ     VMSG_END - ITEM_NAMES_SIZE  ; the item names (inventory.a80)
