@@ -946,6 +946,8 @@ SC_SPLIT:
         xor     a
         ld      (ix + O_LOOPP), a
         ld      (ix + O_LOOPP + 1), a
+        ld      (ix + A_ODDCEL), a      ; the new cel may be unpacked at the old one's
+        ld      (ix + A_ODDCEL + 1), a  ; address (LG_REUSE): its odd-x rows are not these
         ret
 
         ; HL = the cel sizes of IX's loop: db cels, then width, height of

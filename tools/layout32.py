@@ -19,7 +19,10 @@ Called by logic2z80.py for each logic (Compiler.text4). Rules:
   * get.string: its prompt and the typed text (max) moved as one line.
   * OVERRIDES: texts shortened by hand where wrapping cannot help.
   * Texts with % (variables) are left to the engine (DISPLAY_MSG keeps
-    a line inside the 32 columns at run time), as are display.v and
+    a line inside the 32 columns at run time), and so is a blank text
+    (an eraser) at a column where the logic shows one: it has to cover
+    what it erases (the slot machine's "You Bet $%v" at 13: its eraser
+    moved to 9 left the bet's last digit). Also left: display.v and
     print.at (TX_PRINT_AT), except the display.v texts below: the
     engine can only move a line left, which does not help a line longer
     than 32 (its end is lost).
@@ -50,6 +53,12 @@ DISPLAY_V_TEXTS = {
     (64, 4): 'Thanks for playing Space Quest',  # the credits, at column 3: 33 characters do not fit
 }
 LAST_TEXT_ROW = 21                              # the text screen's play rows: 1..21
+
+# logic -> variables that hold a display.v column beside moved display texts:
+# each assignn of them moves SHIFT left too
+DISPLAY_V_COLUMNS = {
+    106: (62,),     # room 11's countdown (17..21) between ">>" (14) and "<<" (23): the
+}                   # digits stayed and covered "<<" once the markers had moved
 
 
 def text_of(b):
@@ -144,6 +153,15 @@ class Layout:
         return OVERRIDES.get((self.num, k), text_of(m))
 
     def run(self):
+        self.var_cols = set()                   # columns of texts with %: their erasers stay
+        for it in self.items:
+            if it[1] == 'act' and it[2] == 'display':
+                m = self.msg(it[3][2])
+                if m is not None and '%' in m:
+                    self.var_cols.add(it[3][1])
+        for it in self.items:
+            if it[1] == 'act' and it[2] == 'assignn' and it[3][0] in DISPLAY_V_COLUMNS.get(self.num, ()):
+                it[3][1] -= SHIFT
         runs, cur = [], []
         for it in self.items:
             if it[1] == 'act' and it[2] == 'display' and not (cur and it[0] in self.targets):
@@ -200,7 +218,8 @@ class Layout:
             row, col, k = it[3]
             t = self.msg(k)
             ents.append((it, row, col, t))
-        fixed = [e for e in ents if e[3] is None or '%' in e[3]]
+        fixed = [e for e in ents if e[3] is None or '%' in e[3]
+                 or (not e[3].strip() and e[2] in self.var_cols)]
         todo = [e for e in ents if e not in fixed]
         # blocks: consecutive rows, in code order
         blocks, cur = [], []

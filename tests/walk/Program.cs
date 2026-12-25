@@ -24,6 +24,7 @@ using YATE.Expansion.NanoSD;
 //                          to the checkpoint and on a little later, at most N times (default 40)
 //   shot FILE              screenshot
 //   save FILE              machine state
+//   load FILE              on from that state (made on the same medium); the checkpoint is dropped
 //   mark TEXT              print TEXT with the frame and the game's state
 //   eject, insert N        (--disk) drive A empty; SQ1_N.dsk in it (no key pressed)
 //   protect on|off         (--disk) drive A's disk write-protected or not (it stays for the next disk)
@@ -300,6 +301,21 @@ for (int index = start; index < script.Length && !failed; index++)
         case "save":
             File.WriteAllBytes(rest, machine.Session.SaveState());
             break;
+        case "load":
+        {
+            // load STATE: on from another state of this medium (a checkpoint is dropped); --disk: the
+            // disk the state had in the drive goes in
+            machine.Session.LoadState(File.ReadAllBytes(rest));
+            checkpoint = null;
+            if (diskDir != null)
+            {
+                diskIn = Read(diskNow);
+                ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Insert Disk Image...")
+                    .InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
+            }
+            Console.WriteLine($"     loaded {rest}: room {Read(roomNow)}");
+            break;
+        }
         case "poke":
         {
             // poke SYMBOL|hex BYTE...: writes the RAM (an engine fix into an old state)

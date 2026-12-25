@@ -2824,6 +2824,62 @@ another frame. The box is the logic's with 3 pixels' margin (39..55 x
 card), MegaCart and disks; the rock on the first try each time (the
 droid in the box after 6175, 1435 and 1840 frames).
 
+## 26. The rooms the main walk never shows (2026-12-25)
+
+sq1.walk wins the game but never enters rooms 11, 36, 46, 47, 52, 55, 56,
+58, 59, 60, 73, 77, 81, 82, 83, nor shows the intro story (logic 68).
+`tests/walk/offpath.walk` does, from sq1.walk's states (the harness's new
+`load STATE`; `autook on` after each, a state does not keep it):
+
+* **A** the intro story (boot, no key: f168 after the title's 4th round,
+  three pages, back to the title when the theme ends); room 11 (room 4's
+  blown door, `look at screen`: the self-destruct warning); 12 and 73
+  (`press dont touch button` with f79: the Daventry Zone, a death).
+* **B** the desert: 82 (room 30's top), 81 (30's left and bottom, 23's
+  right), 83 (22's and 23's bottom); eaten (83 entered at x 130: logic 83's
+  band ends at 135, ego is 7 wide; the original's rule) and the flesh piton
+  (about 250 cycles in one desert room).
+* **C** room 36: the powder, the mugger (needs Tiny's greeting first, f52;
+  let go, and shot for walking on), the cheap droid blowing up and its wreck
+  drawn into the picture.
+* **D** the ducts from room 57's vent (56, 60, 47, 52, out into 53) and the
+  hallways from 54 in the uniform (58, 59, 55, back to 54).
+* **E** room 46 (the Deltaur's guns) with `restart game`; room 77 with both
+  texts: the Star Generator's real timer from armed.st, and Arcada's clock
+  (poked from 17:18 to 0:15 instead of waiting 54000 frames).
+
+Not reachable in play: room 17 off the mesa (so 17 -> 81/82). Not tested:
+logic 46's other branch (ego leaving at x 60..80).
+
+**Found and fixed:**
+
+* **A split loop's cels at an odd x** (the death animations, views 90 and
+  104, drew as slanted stripes). A split loop is unpacked one cel at a time
+  into the same heap entry (LG_REUSE), so every cel has the same address;
+  ODD_CEL's cache (A_ODDCEL) is keyed by that address and kept cel 0's
+  odd-x rows, read at the new cel's width. SC_SPLIT now drops it too.
+* **Room 11's countdown** (logic 106: display.v at v62 = 17..21 between
+  ">>" at 14 and "<<" at 23): layout32 moved the markers 4 left, not the
+  digits, which then covered "<<". DISPLAY_V_COLUMNS: logic 106's assignn
+  to v62 moves 4 left too.
+* **The slot machine's bet** ("You Bet $30" for $3): the blank eraser at
+  column 13 was moved to 9 with the other constant texts, while the "%v"
+  texts it erases stay at 13 (left to the engine); now a blank text at a
+  column where the logic shows a "%" text keeps its column.
+
+Walk fixes for other media: room 35's start from flats.st can leave ego
+beside the skimmer (Down blocked: round it); at the bar door ego stops
+at a wall short of it above y 113 or below 117 (into its rows from
+either side); on disk keys typed while room 10 still loads are lost
+(wait first); a guard may block room 58's way to 59 and ego may pass the
+door in room 59 (from 58 the walk waits for the room with Right held,
+retrying when a guard blocks room 58: then back to x 62..64).
+
+**Results.** sq1.walk on the new build: 202/202 on SD (SN), MegaCart and
+disks. offpath.walk on each from those states: no failure, 95 boxes, 0
+differ (about 82000-87000 frames). Room 36's 1-pixel black bar beside
+the droid (seen once in a probe at x 115) did not show again.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
