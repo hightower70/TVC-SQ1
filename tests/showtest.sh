@@ -14,9 +14,14 @@ bash $S/say.sh $S/c1x.tvcstate so_r2 ' ' 100 > /dev/null 2>&1
 $Y run $S/so3.tvcstate --frames 100 --clock-stretching --cassette $TW --screenshot $S/sp_a.png > /dev/null 2>&1
 $Y run $S/so_r2.tvcstate --frames 100 --clock-stretching --cassette $TW --screenshot $S/sp_b.png > /dev/null 2>&1
 cd $S
+# (room 1's alarm light on the top shelf blinks every 20 frames or so, and the two runs are not
+# at the same frame: its rows, screen y 76..83 at x 300..379, are left out of the comparison)
 python -c "
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
+def shot(n):
+    im = Image.open(n + '.png').convert('RGB')
+    ImageDraw.Draw(im).rectangle((300, 76, 379, 83), fill=(0, 0, 0))
+    return im.crop((0, 60, 640, 220))
 for a, b in (('so3', 'so_r2'), ('sp_a', 'sp_b')):
-    x = Image.open(a + '.png').convert('RGB'); y = Image.open(b + '.png').convert('RGB')
-    print(a, b, 'differ in', ImageChops.difference(x.crop((0, 60, 640, 220)), y.crop((0, 60, 640, 220))).getbbox())
+    print(a, b, 'differ in', ImageChops.difference(shot(a), shot(b)).getbbox())
 "

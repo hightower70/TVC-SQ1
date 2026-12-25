@@ -1,9 +1,9 @@
-# usage: game2.sh FRAMES [STATE] -> run (AGI.CAS, or STATE) FRAMES; units from the folder; then VARS/loader state
+# usage: game2.sh FRAMES [STATE] -> run (SQ1.CAS, or STATE) FRAMES; units from the folder; then VARS/loader state
 . "$(dirname "$0")/paths.sh"
 cd "$ROOT"
 TW=$(cygpath -m $(pwd))
 g(){ grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
-IN=${2:-AGI.CAS}
+IN=${2:-SQ1.CAS}
 $Y run $IN --frames $1 --clock-stretching --cassette $TW --save-state $S/agi.tvcstate --screenshot $S/agi.png > $S/o2.txt 2>&1
 grep -i cassette $S/o2.txt | sort | uniq -c
 V=$(g VARS); C=$(g CYCLE_COUNT); M=$(g MISSING_LOGIC); H=$(g ROOM_HDR)
