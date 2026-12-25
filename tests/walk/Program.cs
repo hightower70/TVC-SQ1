@@ -25,6 +25,9 @@ using YATE.Expansion.NanoSD;
 //   shot FILE              screenshot
 //   save FILE              machine state
 //   mark TEXT              print TEXT with the frame and the game's state
+//   protect on|off         (--disk) drive A's disk write-protected or not (it stays for the next disk)
+//   disasm ADDR [N]        N instructions (default 20) from ADDR (hex) as the CPU sees memory now
+//   disfile PATH BASE ADDR [N]  the same from a ROM image file loaded at BASE (hex)
 // Every message box is read off the screen (its glyphs matched against the font) and checked against
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
 // boxes go to messages.log, every change of the score (room, script line) to score.log.
@@ -483,6 +486,42 @@ for (int index = start; index < script.Length && !failed; index++)
             }
 
             break;
+        case "protect":
+        {
+            if (diskDir == null)
+            {
+                Fail("protect: no floppy card (--disk)");
+                break;
+            }
+
+            bool want = rest == "on";
+            var item = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Write-Protected");
+            if (item.IsChecked != want)
+                item.Invoke!();
+            break;
+        }
+        case "disfile":
+        {   // disfile PATH BASE ADDR [N]: a ROM image loaded at BASE (all hex)
+            string[] d = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            byte[] img = File.ReadAllBytes(d[0]); int fb = Convert.ToInt32(d[1], 16);
+            var zd = new YATE.Emulator.Z80CPU.Z80Disassembler { ReadByte = a => a - fb >= 0 && a - fb < img.Length ? img[a - fb] : (byte)0 };
+            ushort pa = (ushort)Convert.ToInt32(d[2], 16);
+            for (int n = d.Length > 3 ? int.Parse(d[3]) : 20; n > 0; n--)
+            {
+                var ins = zd.Disassemble(pa);
+                Console.WriteLine($"     {pa:X4}  {ins.Bytes,-12} {ins.Asm}");
+                pa += ins.Length;
+            }
+            break;
+        }
+        case "disasm":
+        {
+            string[] d = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var dis = new YATE.Core.Emulation.Debugging.TvcDisassembler(machine.Core.Memory, new YATE.Core.Emulation.Debugging.SymbolTable());
+            foreach (var dl in dis.Disassemble((ushort)Convert.ToInt32(d[0], 16), d.Length > 1 ? int.Parse(d[1]) : 20))
+                Console.WriteLine("     " + dl);
+            break;
+        }
         case "show":
             Console.WriteLine("     " + string.Join(" ", rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(n => $"{n}={Value(n)}")));
             break;

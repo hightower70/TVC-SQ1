@@ -2649,6 +2649,45 @@ place (not on the MegaCart: the tape). Passes on SD, MegaCart and disks
 (AGISAVE1-9 in disk 1's root with the game's 101 files). New harness
 conditions: text, input, band.
 
+## 22. A save onto a write-protected disk (2026-12-25)
+
+**What happened.** VT-DOS answers a disk error (here "Write protected
+disk") with "Abort, Retry or Ignore (A/R/I)?" and waits for a key. The
+game's screen is not the ROM's editor screen, so the player saw red
+stripes over the picture and a game that seemed frozen; A did give
+"The game could not be saved.", but nothing said so.
+
+**VT-DOS's disk-error routine** (the VT-DOS book, 4.4.46, function 83H):
+a program's routine that VT-DOS calls instead of asking, with B = the
+error, C = the drive (A = $FF if Ignore may be offered), and that answers
+A = 0 (ask as usual), 1 Abort, 2 Retry, 3 Ignore. Abort gives the error to
+the call (CAS_CREATE / CAS_BKOUT), no message. The game cannot call
+function 83H (it is VT-BDOS through $0005, which the game's page 0 does
+not have), so the engine writes the routine's address where VT-DOS keeps
+it: the word at $DFF8 of the card's RAM (VT-DOS 1.1 and 1.2: `ld hl,($DFF8)
+/ ld a,h / or l` at ROM page 1 $CACB before the question at $CB01). The
+HBF card shows 4K of ROM at $C000 and its 4K RAM at $D000 when page 3 is
+EXT ($C0 in port 2) and port 3's bits 6-7 hold its slot (EXT ROM 2.1:
+OS_PORT3 $0B11). The slot is the one whose entry in the ROM's card table
+($0040 + slot * $30, page 0 below the game's $0100) reads 4,"DISK",0,0,0,
+"VT-DOS".
+
+**The engine** (ui.a80): UI_SAVE sets the routine (SV_HOOK, SV_ABORT: A =
+1) after ROM_ENTER (the stack is then off U3, which the card replaces for
+a moment) and clears it before ROM_LEAVE on both ends. Other errors
+while saving (no disk, a bad sector) fail the same way. Loading is left
+alone: a missing disk there still asks VT-DOS's question. No card table
+entry (SD cards, MegaCart, UPM): nothing is written.
+
+**Test** (tests/walk/savefail.walk, --disk; new harness command `protect
+on|off`: the drive's "Write-Protected" menu item): save onto the
+protected disk gives "The game could not be saved." at once, the screen
+whole; restore slot 1 asks for both disks and finds no game; protection
+off, the same save and restore work. Also `disasm ADDR [N]` (the memory
+as the CPU sees it) and `disfile PATH BASE ADDR [N]` (a ROM image) in the
+harness. saves.walk on SD, MegaCart and disks and disk1.walk pass on this
+build.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

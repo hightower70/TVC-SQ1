@@ -1,0 +1,71 @@
+# A save onto a write-protected disk: "The game could not be saved." and the game goes on; the
+# same save after the protection is off works. walk.exe FOLDER savefail.walk --disk DIR
+
+# --- Start: credits, the log-on, the alarm (as sq1.walk)
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+wait 100                # (the alarm's box: closed by autook, or the first key typed would close it)
+expect box=0
+
+# --- Protected: the save fails, with its box
+protect on
+autook off
+type save game
+until box=1 900
+wait 50
+key 1 10
+until box=0 300
+until box=1 3000        # (VT-DOS's error: "The game could not be saved.")
+wait 50
+shot save_failed.png
+key Return 10
+until box=0 300
+wait 50
+expect room=2 and box=0 and rom=0
+mark save refused
+
+# --- The game goes on: a command, then restore finds nothing in slot 1
+type look
+until box=1 300
+wait 30
+key Return 10
+until box=0 300
+type restore game
+until box=1 900
+wait 50
+key 1 10
+until box=1 3000        # ("There is no game saved in that slot.", after the other disk's prompts)
+wait 50
+shot nothing_saved.png
+key Return 10
+until box=0 300
+wait 50
+expect room=2 and box=0
+
+# --- Not protected: the same save works and restores
+protect off
+type save game
+until box=1 900
+wait 50
+key 1 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+mark saved
+type restore game
+until box=1 900
+wait 50
+key 1 10
+until box=0 1500
+wait 300
+expect room=2 and box=0
+autook on
+mark restored
