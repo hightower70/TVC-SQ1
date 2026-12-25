@@ -2792,8 +2792,37 @@ resident.
 **Results.** disk1.walk passes (restore from disk 2 after the swap,
 slot 9 on neither disk); after the swap the controller log shows the
   restore and the boot sector before the directory. diskerr.walk,
-  savefail.walk, saves.walk on SD, MegaCart and disks pass. Still open:
-  the room 19 rock on the disks from the start (section 23).
+  savefail.walk, saves.walk on SD, MegaCart and disks pass. The room 19
+  rock: section 25.
+
+## 25. The room 19 rock in the walk (2026-12-25)
+
+**What failed.** The whole walk from the start on the disks: in room 19
+the spider droid never came into the walk's box under the bridge (x
+40..54, y 141..147) in 12000 frames, 41 tries in a row. Kerona's thirst
+reminder comes up 7035 frames into each try (autook closes it).
+
+**What the droid does** (logged from kerona3.st with ego reaching the
+mesa at different frames, and with v236/v239 set by hand): it lands
+(v239, then the v236 countdown: f97) and follows ego into room 19, where
+ego is on the mesa (f92), so it wanders below. Sampled every 5 frames
+for 7000 frames: mostly along y 167; in the walk's box 2% of the time,
+in the logic's box (36..58 x 137..151) 4%. Every try behaved like that;
+the failed run's state was overwritten, so its exact droid is not
+known.
+
+**Why 41 tries did not help.** The checkpoint was after the landing, so
+every try started with the same droid in the same place. The random
+numbers take in the frame counter (logic.a80 RANDOM), so a later try
+wanders differently, but always from that one start.
+
+**Walk.** The checkpoint is now at kerona3.st, before room 18: a try that
+waits in vain goes back before the landing and lands the droid at
+another frame. The box is the logic's with 3 pixels' margin (39..55 x
+140..148: the droid moves a step or two before the logic looks).
+**Results.** The whole walk from the start: 202/202 on SD (with the SN
+card), MegaCart and disks; the rock on the first try each time (the
+droid in the box after 6175, 1435 and 1840 frames).
 
 ## Sources
 

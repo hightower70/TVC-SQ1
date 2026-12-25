@@ -557,6 +557,10 @@ save kerona3.st
 
 # --- Back over the mesa to room 23's cliff path: rooms 18, 19 (round the rock:
 # 37..64 x 56..64) and 20.
+checkpoint                      # (the rock's retries start here: a try that waits in vain
+                                # comes back before the droid lands, and lands it at another
+                                # frame (the random numbers take in the frame counter); from a
+                                # checkpoint after the landing every try saw the same droid)
 key Right 10
 until x>=133 900
 halt
@@ -567,9 +571,9 @@ halt
 key Down 10
 until y>=59 900
 halt
-until f97=1 3000                # (the spider droid lands first (logic 110: its random v239), here
-                                # or before: then it follows ego into room 19 and comes under the
-                                # bridge; landing in room 19 with ego on the mesa (f118) it wanders)
+until f97=1 3000                # (the spider droid lands first (logic 110: v239, then v236), here
+                                # or before: then it comes into room 19 after ego and wanders
+                                # below the mesa (ego is up: f92), now and then under the bridge)
 key Right 10
 enter 19 1500
 wait 10
@@ -593,11 +597,11 @@ halt
 until f96=0 9000                # (room 15's droid timer, restarted by the hologram's trip there,
                                 # runs out first: else its droid comes after the rock, and
                                 # Orat's cave cannot be done with a droid along)
-checkpoint
 autook Space                    # (Kerona's thirst reminder comes up meanwhile: closed with
 typeword push rock              # Return, it would send the typed line early)
-until x16>=40 and x16<=54 and y16>=141 and y16<=147 12000  # (the logic's box, 36..58 x 137..151,
-key Return                      # with room for a step before it looks)
+until x16>=39 and x16<=55 and y16>=140 and y16<=148 12000  # (the logic's box, 36..58 x 137..151,
+key Return                      # with room for a step or two before it looks: the droid is
+                                # in this one about 3% of the time, mostly it walks along y 167)
 wait 100
 autook on
 wait 300
