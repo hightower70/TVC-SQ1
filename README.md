@@ -93,8 +93,9 @@ MegaCart and disk:
 | `saves.walk`, `controls.walk`, `help.walk`, `misc.walk` | Saving, the keys, the help screen, the speed words, the inventory, quitting. |
 | `disk1.walk`, `diskerr.walk`, `savefail.walk` | Disk swaps, a missing disk, saving onto a write-protected disk. |
 
-To build the harness (it expects YATE checked out next to this repository's parent folders;
-see `tests/walk/walk.csproj`) and run a script:
+To build the harness, check out YATE in a folder named `YATE` beside this repository (or
+in any folder above it). Or point the build at your checkout with the `YATE_DIR`
+environment variable, or with `-p:YateDir=PATH`. Then build the harness and run a script:
 
 ```powershell
 dotnet build tests/walk -c Release -o walkbin
