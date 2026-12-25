@@ -32,7 +32,8 @@ OVERLAYS = ['AGIUI.BIN', 'AGITXT.BIN', 'AGIPIC.BIN']
 # Ulence Flats, the ship, space, the Deltaur, the end (the walk's order: tests/walk/sq1.walk)
 DISK2_ROOMS = {34, 35, 36, 37, 38, 39, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
                57, 58, 59, 60, 61, 62, 63, 64, 65, 70, 71, 75}
-BOTH_ROOMS = {13, 77, 92}           # the escape pod (also on the way back), the death screens
+BOTH_ROOMS = {0, 13, 77, 92}        # start and restart, the escape pod (also on the way back), the death screens
+ROOM0_FILES = ['M104.BIN']          # room 0 has no unit: logic 0 calls logic 104 there, its messages from the file
 SAVE_SLOTS = 9                      # root entries left for saved games (AGISAVE1..9)
 ROOT_ENTRIES = 112
 DISK_KB = 713                       # data clusters of 1 KB
@@ -62,6 +63,7 @@ def room_files():
         for n in re.findall(r'^R%03d\.MSG_(\d+): EQU 0x00000000$' % r, sym, re.M):
             files.append('M%s.BIN' % n)
         rooms[r] = files
+    rooms[0] = list(ROOM0_FILES)
     return rooms
 
 

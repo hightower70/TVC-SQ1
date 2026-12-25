@@ -360,11 +360,9 @@ PSG_TICK:
         ld      (PSG_SKIP), a
         ret
 PT_GO:
-        ld      hl, 0
-        add     hl, sp
-        ld      a, h
-        cp      $c0                     ; (the game's stack: U3)
-        ret     c
+        ld      a, (ROM_PAGE)           ; (a ROM call: its paging, its stack)
+        or      a
+        ret     nz
         ld      a, (PSG_PAGE)           ; (the heap or the video RAM)
         out     (PORT_PAGE), a
         ld      hl, (PSG_PTR)

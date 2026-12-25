@@ -193,13 +193,9 @@ STK_TIME:
         ret     nz
         inc     a                       ; (if this frame cannot: the next)
         ld      (SND_LEFT), a
-        ex      de, hl                  ; a ROM call? (its own stack, its own paging)
-        ld      hl, 0
-        add     hl, sp
-        ld      a, h
-        cp      $c0                     ; (the game's stack: U3)
-        ret     c
-        ex      de, hl
+        ld      a, (ROM_PAGE)           ; a ROM call? (its own paging; a DOS may
+        or      a                       ; put its stack anywhere, U3's addresses too)
+        ret     nz
         ld      a, P_U0_U1_VID_U3
         out     (PORT_PAGE), a
         ld      a, (hl)

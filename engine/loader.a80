@@ -88,15 +88,21 @@ FO_TRY:
         ld      a, DOS_NOT_FOUND
         ret     nz
         ld      (OVL_NEST + 5), sp      ; the overlay's ROM calls below this one's;
-        ld      sp, (ROM_SP)            ; it on the game's stack and paging
-        ld      a, (ROM_PAGE)
+        ld      a, (ROM_PAGE)           ; it on the game's paging and stack
         ld      (P_SAVE), a
         out     (PORT_PAGE), a
+        ld      b, a
+        call    ROM_DONE
+        ld      sp, (ROM_SP)
+        push    bc                      ; (OVL_LOAD's ROM_LEAVE clears ROM_PAGE)
         ld      hl, (FO_NAME)           ; (AGIUI's FILE_OPEN takes it)
         push    hl
         ld      a, OVL_DISK
         call    OVL_RUN
         pop     de
+        pop     bc
+        ld      a, b
+        ld      (ROM_PAGE), a
         ld      (ROM_SP), sp            ; (OVL_LOAD's ROM_ENTER took it)
         ld      sp, (OVL_NEST + 5)
         ld      hl, LOAD_STACK_TOP
@@ -180,6 +186,21 @@ FP_OUT:
         ld      (PR_LEN), hl
         ret
 PACK_NAME       db      11, "SQ1PACK.BIN"
+
+        ; The end of a ROM call (ROM_LEAVE; still on the load stack): our
+        ; interrupt routine back at $0038 (VT-DOS puts in its own, and the
+        ; ROM's handler would page out U3 with the game's stack in it), and
+        ; ROM_PAGE 0 (the interrupt may page again). Destroys: A
+ROM_DONE:
+        push    hl
+        ld      hl, INTERRUPT_ROUTINE
+        ld      (IRQ_VECTOR + 1), hl
+        ld      a, $c3                  ; JP
+        ld      (IRQ_VECTOR), a
+        xor     a
+        ld      (ROM_PAGE), a
+        pop     hl
+        ret
 
 
         ; DE = name: FILE_OPEN without the pack and the prompt

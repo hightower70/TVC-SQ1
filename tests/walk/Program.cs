@@ -76,8 +76,8 @@ else
         if (args.Contains("--sn")) { machine.Session.TypeKeys(KeyboardText.Parse("\n")); while (machine.Session.IsTyping) { await machine.RunAsync(5); } await machine.RunAsync(50); }
         machine.Session.TypeKeys(KeyboardText.Parse("LOAD \"SQ1\"\n"));   // (the card's menu off: the program by name)
         while (machine.Session.IsTyping) { await machine.RunAsync(5); }
-        await machine.RunAsync(diskDir != null ? 600 : 150);
-        machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
+        await machine.RunAsync(150);
+        if (diskDir == null) { machine.Session.TypeKeys(KeyboardText.Parse("RUN\n")); }   // (from a disk it is running: RUN would be keys to the game)
     }
 }
 
@@ -357,6 +357,26 @@ for (int index = start; index < script.Length && !failed; index++)
             int dumpAt = symbols.TryGetValue(d[0], out int sv) ? sv : Convert.ToInt32(d[0], 16);
             File.WriteAllBytes(d[2], Enumerable.Range(0, int.Parse(d[1])).Select(i => machine.Core.Memory.Peek(
                 new YATE.Core.Emulation.Debugging.TvcAddress((ushort)((dumpAt + i) & 0x3fff), YATE.Core.Emulation.Debugging.TvcBank.Vid0))).ToArray());
+            break;
+        }
+        case "stopat":
+        {
+            // stopat SYMBOL|hex FRAMES FILE: runs until the code there runs (or FRAMES), then the last
+            // 4000 instructions go to FILE (pc, bytes, registers)
+            string[] d = rest.Split(' ');
+            int at = symbols.TryGetValue(d[0], out int sv2) ? sv2 : Convert.ToInt32(d[0], 16);
+            machine.Debugger.TraceCapacity = 4000;
+            var bp = machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.Execute,
+                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+            });
+            var stop = await machine.RunAsync(int.Parse(d[1]));
+            Console.WriteLine($"     stopat: {stop.Reason} pc={machine.Core.Cpu.Registers.PC:X4}");
+            File.WriteAllLines(d[2], machine.Debugger.GetTrace().Select(e =>
+                $"{e.PC:X4} {e.Bytes & 0xff:X2}{e.Bytes >> 8 & 0xff:X2}{e.Bytes >> 16 & 0xff:X2}{e.Bytes >> 24:X2} {e.Location} af={e.AF:X4} bc={e.BC:X4} de={e.DE:X4} hl={e.HL:X4} sp={e.SP:X4}"));
+            machine.Debugger.Remove(bp.Number);
+            machine.Debugger.TraceCapacity = 0;
             break;
         }
         case "checkpoint" when rest == "off":

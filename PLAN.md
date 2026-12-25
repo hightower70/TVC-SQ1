@@ -2466,6 +2466,68 @@ frames). The SN walk loads the streams in every room it visits with
 an S file (room 70: four of four visits); both walks from boot: 202 of
 202, no box wrong.
 
+## 20. Deployment: SD card, MegaCart, two 720K disks (2026-12-25)
+
+`python tools/deploy.py` (after `build.ps1 -AllRooms`) writes `deploy/`:
+
+- **SD card** (`deploy/sd`, NanoSD and the like): the 231 files the game
+  opens, 980 KB: SQ1.CAS, the three overlays, every R and S file, the V
+  files of views left in their files, the O files, and only the M files
+  the assembler left out of the units (`Rnnn.MSG_nnn: EQU 0` in agi.sym)
+  plus M104 (room 0 has no unit: logic 0 calls logic 104 there).
+- **MegaCart** (`deploy/SQ1.ROM`, 1 MB): the same files, SQ1.CAS first,
+  through MegaCartImageBuilder (github.com/hightower70/MegaCart) in
+  uncompressed mode: the engine reads files in pieces and skips through
+  them. deploy.py stops if the builder had to compress. 68 KB free; the
+  card starts SQ1.CAS itself. The card replaces only the tape reads, so
+  save.game still goes to tape.
+- **Two 720K disks** (`deploy/SQ1_1.dsk`, `SQ1_2.dsk`, VT-DOS; made by
+  `tools/mkdisk` with YATE's FAT12 writer; `LOAD "SQ1"` starts it). FAT12
+  720K has 112 root entries and no sub-directories, so:
+  - The rooms are split. Disk 2 has the Deltaur and the Sarien ship
+    (DISK2_ROOMS: 34-65, 70, 71, 75); disk 1 has the rest and SQ1.CAS.
+    Rooms 0, 13, 77 and 92 (start/restart, the pod, death screens) are on
+    both. Each disk has the overlays.
+  - The files any room may need (the O files and the V files of no room's
+    list: views ego can carry) would take 49 entries on each disk. They
+    go into **SQ1PACK.BIN** on both disks: `dw length, db count, count ×
+    (4 name characters, dw offset, dw length)`, then the files.
+  - Disk 1: 99 files (13 entries free), 603 KB; disk 2: 93 files (19
+    free), 511 KB. deploy.py keeps 9 entries free for saved games.
+
+**Opening a file** (`FILE_OPEN`, loader.a80): the file itself; if VT-DOS
+answers A1h (not found), the pack (`FO_PACK`, resident: show.obj runs
+AGIPIC from the heap and opens O files, so AGIUI cannot be read in for
+it); then AGIUI's `OVL_DISK` entry: "Please insert disk n and press a
+key." (n the other disk, `DISK_NOW`), and the file is tried again. The
+overlay runs on the game's stack and paging while the outer ROM call is
+on hold; OVL_LOAD's `ROM_ENTER` writes its stack pointer into an
+instruction (`OVL_NEST`) so the overlay's ROM calls go below the
+waiting ones, and the stub does not nest (AGIUI.BIN itself missing:
+the error comes back).
+
+**VT-DOS and the interrupt.** VT-DOS puts its own handler at $0038
+during its calls. The first interrupt after a call then ran the ROM's
+handler with the game's stack in U3, which the ROM pages out: a crash.
+`ROM_LEAVE` now calls `ROM_DONE`: our `JP INTERRUPT_ROUTINE` back at
+$0038 and `ROM_PAGE` = 0. The interrupt's sound code (SOUND_TICK,
+PSG_TICK) used to test "SP in U3" to know the game was running; it
+tests `ROM_PAGE` = 0 now (a DOS may put its stack anywhere).
+
+**Room for it.** The disk code cost 272 bytes at first, and the walk
+failed in room 54 (ego's armed view no longer fitted). START, CRTC_INIT,
+IRQ_INIT, CTRL_INIT and the extra keys run once and now sit after
+PROGRAM_END (`engine/init.a80`), read over by the room units; the disk
+prompt and its text are in AGIUI. PROGRAM_END is $7746, 20 bytes below
+the build before the disk work.
+
+**The harness.** `walk.exe ... --disk DIR` boots with the HBF card
+(VT-DOS 1.2, DIR/SQ1_1.dsk in drive A) and types LOAD "SQ1"; when
+DISK_NOW changes it saves `disk_NN.png`, puts the other image in and
+presses a key. `--megacart ROM` boots the cartridge. `stopat ADDR FRAMES
+FILE` runs to an address with a 4000-instruction trace (how the
+interrupt crash was found).
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

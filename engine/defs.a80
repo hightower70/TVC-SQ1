@@ -51,6 +51,7 @@ P_U0_U1_VID_U3  equ     $90
         ld      a, (ROM_PAGE)
         ld      (P_SAVE), a
         out     (PORT_PAGE), a
+        call    ROM_DONE                ; (our interrupt back: a DOS puts in its own)
         pop     af
         ld      sp, (ROM_SP)
         endm
