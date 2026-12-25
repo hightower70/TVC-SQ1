@@ -2750,7 +2750,50 @@ that shifts a little).
   has no disk-change line; VT-DOS's interrupt routine at $DB99 only
   passes on to the ROM's, which our interrupt replaces while the game
   runs; the ROM's tick counter $0B1D is not read by VT-DOS). On a real
-  TVC the same restore after a swap may fail.
+  TVC the same restore after a swap may fail. Found and fixed: section 24.
+
+## 24. VT-DOS and a disk swap: its stale sectors (2026-12-25)
+
+**What happened** (disk1.walk, restore slot 2 after a restart). Logged
+with the harness's new `fdclog` (every command to the floppy controller,
+with track, sector and drive port): VT-DOS looks for AGISAVE2 on disk 1
+(boot sector, then the 7 directory sectors), the engine asks for disk 2,
+and VT-DOS reads disk 2's directory again, but only 6 of its 7 sectors:
+the last one (track 0, side 1, sector 5: entries 96-111) it still had
+in its buffer from disk 1, read just before. This build's disk 2 has one
+file more (room 27's V127.BIN), so AGISAVE2 is entry 96, in that sector;
+on the older builds' disks it was entry 95, in the sector before: they
+passed by luck. The boot sectors' volume IDs do not matter: VT-DOS does
+not read the boot sector at all after the swap.
+
+**How VT-DOS decides to look at a disk again.** Each drive's table (A:
+card RAM $D0EE) has a countdown at +9. Every access sets it to 100
+(page 1 $C01B); VT-DOS's tick (page 0 $CF17, from its interrupt routine)
+counts it down; at the next access, below 2 (page 0 $C158 ff.), VT-DOS
+forgets the head's track (restore, then the boot sector) and its kept
+sectors. Its routine at page 0 $C07A sets every drive's countdown to 1;
+VT-DOS runs it (internal function 0EH, B = $FF: buffers written, then
+$C07A) when a file is closed. While the game runs, the interrupt is the
+game's, so the countdown never falls: after "Please insert disk n" no
+time has passed for VT-DOS, however long the swap took, and the file
+search before the prompt closed nothing. The same on a real TVC.
+
+**Fix.** UI_DISK (both prompts: a game file, the restore's file) ends
+with DOS_FRESH: the card paged in as for DOS_HOOK (the two now share
+DOS_CARD) and $C07A called through VT-DOS's trampoline in card RAM
+(`call $DB2E / dw $C07A`: the word's bits 12-13 pick the ROM page). The
+routine and its helpers ($C095, $C0B3) are byte for byte the same at the
+same addresses in VT-DOS 1.1 and 1.2. The trampoline needs a stack and
+the game's is in U3 (the card's ROM while it is paged in), so DOS_CARD
+switches to 32 bytes inside the overlay (it is in the heap, below
+$C000). AGIUI: UI_END $563 -> $5A8 (1448 of OVL_NEED 1536); nothing
+resident.
+
+**Results.** disk1.walk passes (restore from disk 2 after the swap,
+slot 9 on neither disk); after the swap the controller log shows the
+  restore and the boot sector before the directory. diskerr.walk,
+  savefail.walk, saves.walk on SD, MegaCart and disks pass. Still open:
+  the room 19 rock on the disks from the start (section 23).
 
 ## Sources
 

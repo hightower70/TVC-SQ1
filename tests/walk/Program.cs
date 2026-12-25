@@ -31,6 +31,7 @@ using YATE.Expansion.NanoSD;
 //   pokecard ADDR VALUE    (--disk) a byte of the floppy card's memory (hex)
 //   discard ADDR [N]       (--disk) the same from the floppy card's memory ($C000 its ROM page, $D000 its RAM)
 //   disfile PATH BASE ADDR [N]  the same from a ROM image file loaded at BASE (hex)
+//   fdclog FRAMES          (--disk) run FRAMES, printing every floppy controller command and its registers
 // Every message box is read off the screen (its glyphs matched against the font) and checked against
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
 // boxes go to messages.log, every change of the score (room, script line) to score.log.
@@ -399,7 +400,54 @@ for (int index = start; index < script.Length && !failed; index++)
                     if (seen.Add(s)) Console.WriteLine("     write: " + s);
                 }
             }
-            machine.Debugger.Remove(bp.Number);
+            machine.Debugger.Remove(bp.Id);
+            frame = until;
+            break;
+        }
+        case "fdclog":
+        {
+            // fdclog FRAMES: for FRAMES, every command to the floppy card's controller (slot 0: ports $10-$14)
+            // with the track, sector and data registers and the drive/side port as last written, and the PC
+            var bps = new[] { 0x10, 0x11, 0x12, 0x13, 0x14 }.Select(port => machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.PortWrite,
+                Number = port,
+            })).ToArray();
+            var reg = new byte[5];
+            long until = frame + int.Parse(rest);
+            ulong end = machine.Core.TotalTStates + (ulong)int.Parse(rest) * 59904UL;
+            ulong frameStart = machine.Core.TotalTStates;
+            while (machine.Core.TotalTStates < end)
+            {
+                var stop = await machine.RunAsync(1);
+                if (stop.Reason == YATE.Core.Emulation.Debugging.DebugStopReason.Breakpoint && stop.Access is { } acc)
+                {
+                    reg[(acc.Address & 0xff) - 0x10] = acc.Value;
+                    if ((acc.Address & 0xff) == 0x10)
+                    {
+                        long f = frame + (long)((machine.Core.TotalTStates - frameStart) / 59904UL);
+                        Console.WriteLine($"     fdc {f}: cmd {reg[0]:X2} trk {reg[1]} sec {reg[2]} data {reg[3]} drv {reg[4]:X2} pc {stop.InstructionAddress:X4} disk {(diskDir != null ? diskIn : 0)}");
+                    }
+                }
+                else if (machine.Core.TotalTStates - frameStart >= 59904UL * 5)
+                {
+                    frame += 5;
+                    frameStart = machine.Core.TotalTStates;
+                    if (diskDir != null && Read(diskNow) != diskIn)
+                    {
+                        await SwapDisk();
+                    }
+                    await Watch();
+                    if (autoOk && Read(winOpen) != 0 && !machine.Session.IsTyping)
+                    {
+                        await PressOk();
+                    }
+                }
+            }
+            foreach (var bp in bps)
+            {
+                machine.Debugger.Remove(bp.Id);
+            }
             frame = until;
             break;
         }
@@ -438,7 +486,7 @@ for (int index = start; index < script.Length && !failed; index++)
             Console.WriteLine($"     stopat: {stop.Reason} pc={machine.Core.Cpu.Registers.PC:X4} frame {frame}");
             File.WriteAllLines(d[2], machine.Debugger.GetTrace().Select(e =>
                 $"{e.PC:X4} {e.Bytes & 0xff:X2}{e.Bytes >> 8 & 0xff:X2}{e.Bytes >> 16 & 0xff:X2}{e.Bytes >> 24:X2} {e.Location} af={e.AF:X4} bc={e.BC:X4} de={e.DE:X4} hl={e.HL:X4} sp={e.SP:X4}"));
-            machine.Debugger.Remove(bp.Number);
+            machine.Debugger.Remove(bp.Id);
             machine.Debugger.TraceCapacity = 0;
             break;
         }

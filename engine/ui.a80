@@ -335,10 +335,28 @@ SV_END:
         ; Ignore" on a screen that is not the ROM's, and waits. The card is the
         ; slot whose entry in the ROM's card table ($0040 + slot * $30) is
         ; 4,"DISK",0,0,0,"VT-DOS"; none (the SD cards, the MegaCart, UPM):
-        ; nothing. The stack is not used while page 3 is the card's (it may
-        ; be in U3). START sets DISK_ERR (its own copy: init.a80), UI_SAVE
-        ; SV_ABORT for its while. Destroys: AF, BC, DE
+        ; nothing. While page 3 is the card's, SH_STACK is the stack (the
+        ; game's is in U3). START sets DISK_ERR (its own copy: init.a80),
+        ; UI_SAVE SV_ABORT for its while. Destroys: AF, BC, DE
 DOS_HOOK:
+        ld      de, SH_SET
+        jr      DOS_CARD
+
+        ; After a disk swap: VT-DOS checks each drive's disk again at its
+        ; next access. It keeps sectors of the disk (the last one read,
+        ; FAT, directory) as long as a drive's countdown (drive table + 9:
+        ; 100 at each access, less at each of its own ticks) is above 1;
+        ; it only ticks while its interrupt routine runs, never while the
+        ; game's does, so after "Please insert disk n" it read the other
+        ; disk's directory with the old disk's last sector in it (PLAN.md
+        ; 24). Its own reset (closing a file: all buffers written, each
+        ; countdown 1) is $C07A in the card's ROM page 0, the same in
+        ; VT-DOS 1.1 and 1.2; called through its trampoline in card RAM
+        ; ($DB2E, dw page << 12 | address). Destroys: AF, BC, DE, HL
+DOS_FRESH:
+        ld      de, SH_FRESH
+DOS_CARD:
+        ld      (SH_CALL + 1), de
         ld      de, $0040
         ld      b, 0
 SH_SLOT:
@@ -361,6 +379,8 @@ SH_CMP:
         jr      nz, SH_CMP
         pop     de
         pop     hl
+        ld      (SH_SP), sp
+        ld      sp, SH_STACK_END
         ld      a, i                    ; (P/V: IFF2)
         push    af
         di
@@ -375,14 +395,23 @@ SH_CMP:
         ld      a, (P_SAVE)             ; page 3: the slot's card
         or      $c0
         out     (PORT_PAGE), a
-        ld      ($dff8), hl
+SH_CALL:
+        call    SH_SET                  ; (DOS_CARD puts the action here)
         ld      a, (P_SAVE)
         out     (PORT_PAGE), a
         ld      a, (OS_PORT3)
         out     ($03), a
         pop     af
+        ld      sp, (SH_SP)
         ret     po
         ei
+        ret
+SH_SET:
+        ld      ($dff8), hl
+        ret
+SH_FRESH:
+        call    $db2e
+        dw      $c07a
         ret
 SH_NEXT:
         pop     de
@@ -396,6 +425,9 @@ SH_NEXT:
         ret
 SH_NAME         db      "VT-DOS"
 SH_NAME_LEN     equ     $ - SH_NAME
+SH_SP           dw      0
+SH_STACK        ds      32              ; (the trampoline and $C07A: about 20 bytes)
+SH_STACK_END:
 
         ; The disk-error routine of a save (DOS_HOOK): B = the error, C = the
         ; drive -> A = 1, abort (VT-DOS gives its error to the ROM's call)
@@ -580,7 +612,7 @@ UI_DISK:
         call    WIN_CLOSE
         pop     af
         ld      (VARS + V_WINDOW_TIMER), a
-        ret
+        jp      DOS_FRESH               ; (the disk may be another now)
 UD_TEXT:
         db      "Please insert disk "
 UD_DIGIT:
