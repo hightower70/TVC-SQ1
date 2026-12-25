@@ -1,8 +1,7 @@
 # uitest.sh: after a build: pixel checks, inventory (inv1/inv2), selection (sel), save + restore (svrs),
 # no-file + restart (rst)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
-SW=$(cygpath -m $S)
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 bash $S/svrs.sh
 echo "== inventory"
 bash $S/key.sh $S/c1x.tvcstate inv1 9 0 150

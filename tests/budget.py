@@ -17,7 +17,9 @@ the planned memory model:
     unpacking the picture again
 python tests/budget.py [GROUP]; SOUND_FIRST=1: the streams before the messages"""
 import os, re, sys, json, itertools
-ROOT = 'D:/Projects/Retro/TVC/agi/TVCAGI'
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
 B = ROOT + '/allrooms'
 sys.path.insert(0, ROOT + '/tools')
 os.chdir(B)
@@ -42,7 +44,7 @@ if os.path.exists(sw):
         m = re.match(r'\s*(\d+)\s+\d+\s+\d+\s+\S+\s+(\d+)', l)
         if m: measured[int(m.group(1))] = int(m.group(2))
 
-game = agiread.Game('D:/Projects/Retro/TVC/agi/sq1')
+game = agiread.Game(GAME)
 build = json.load(open('manifest.json'))['build']
 refs = RU.logic_refs(game)
 rooms = RU.contents(game, build, refs)

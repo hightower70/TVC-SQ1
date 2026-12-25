@@ -1,5 +1,8 @@
 import sys, re, glob, os, json
-root='D:/Projects/Retro/TVC/agi/TVCAGI/'
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
+root = ROOT + '/'
 owner={}
 for f in glob.glob(root+'engine/*.a80'):
     for line in open(f, encoding='utf-8', errors='replace'):

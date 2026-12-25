@@ -1,8 +1,11 @@
 # pricmp.py DUMP PIC "adds;..." : the engine's priority data vs pic2tvc's after the adds
 import sys
-sys.path.insert(0, 'D:/Projects/Retro/TVC/agi/TVCAGI/tools')
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
+sys.path.insert(0, TOOLS)
 import agiread, pic2tvc as P
-game = agiread.Game('D:/Projects/Retro/TVC/agi/sq1')
+game = agiread.Game(GAME)
 dump = open(sys.argv[1], 'rb').read()
 pri = [list(r) for r in agiread.render_picture(game.raw('PIC', int(sys.argv[2])))[1]]
 before = P.priority_rle(pri)

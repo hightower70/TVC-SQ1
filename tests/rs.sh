@@ -1,8 +1,7 @@
 # rs.sh SLOT: from r1b (before the cartridge): F7, the slot; rs2.png; items, score, room, ego's x y
 # beside those of c1x (the state that was saved)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
-SW=$(cygpath -m $S)
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 g(){ grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
 V=$(g VARS)
 O=$(g OBJ_TABLE)

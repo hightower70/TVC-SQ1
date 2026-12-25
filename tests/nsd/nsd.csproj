@@ -5,10 +5,28 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Automation\YATE.Automation.csproj" />
-    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.NanoSD\YATE.Expansion.NanoSD.csproj" />
-    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.GameCard\YATE.Expansion.GameCard.csproj" />
-    <ProjectReference Include="..\..\..\..\..\YATE\YATE.Expansion.SoundMagic\YATE.Expansion.SoundMagic.csproj" />
+
+  <!-- Where YATE (github.com/hightower70/YATE) is checked out, the first that is given:
+       dotnet build -p:YateDir=PATH, the YATE_DIR environment variable, or a folder named
+       YATE in this project's folder or any folder above it (beside this repository). -->
+  <PropertyGroup>
+    <_YateDir>$(YateDir)</_YateDir>
+    <_YateDir Condition="'$(_YateDir)' == ''">$(YATE_DIR)</_YateDir>
+    <_YateParent Condition="'$(_YateDir)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), 'YATE\YATE.Automation\YATE.Automation.csproj'))</_YateParent>
+    <_YateDir Condition="'$(_YateDir)' == '' and '$(_YateParent)' != ''">$(_YateParent)\YATE</_YateDir>
+    <_YateDir Condition="'$(_YateDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(_YateDir)'))</_YateDir>
+    <_YateFound Condition="'$(_YateDir)' != '' and Exists('$(_YateDir)YATE.Automation\YATE.Automation.csproj')">true</_YateFound>
+  </PropertyGroup>
+
+  <Target Name="CheckYate" BeforeTargets="PrepareForBuild;_CheckForInvalidConfigurationAndPlatform">
+    <Error Condition="'$(_YateFound)' != 'true'"
+           Text="YATE not found ('$(_YateDir)'). Check it out beside this repository, set YATE_DIR, or build with -p:YateDir=PATH." />
+  </Target>
+
+  <ItemGroup Condition="'$(_YateFound)' == 'true'">
+    <ProjectReference Include="$(_YateDir)YATE.Automation\YATE.Automation.csproj" />
+    <ProjectReference Include="$(_YateDir)YATE.Expansion.NanoSD\YATE.Expansion.NanoSD.csproj" />
+    <ProjectReference Include="$(_YateDir)YATE.Expansion.GameCard\YATE.Expansion.GameCard.csproj" />
+    <ProjectReference Include="$(_YateDir)YATE.Expansion.SoundMagic\YATE.Expansion.SoundMagic.csproj" />
   </ItemGroup>
 </Project>

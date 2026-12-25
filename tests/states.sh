@@ -1,7 +1,7 @@
 # states.sh: after a build, the base states again and the picture checks
 # r1.tvcstate (start, room 1), room2.tvcstate (room 2), r1b.tvcstate (room 1 entered from room 2)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests; SW=$(cygpath -m $S); Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 bash $S/game2.sh 300 > /dev/null; cp $S/agi.tvcstate $S/r1.tvcstate; echo "room 1: $(bash $S/gcheck.sh $S/r1.tvcstate 1 | tail -1)"
 bash $S/room2.sh > /dev/null; echo "room 2: $(bash $S/gcheck.sh $S/room2.tvcstate 2 | tail -1)"
 V=$(grep "^VARS: " agi.sym | sed 's/.*0x0000//')

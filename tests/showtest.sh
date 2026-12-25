@@ -1,8 +1,7 @@
 # showtest.sh: after a build: states, c1x; show.obj(215) at c1x's next logic 0 (so1: box up),
 # closed with a space (so3) vs c1x with a space (so_r2); then 100 frames more of both (sp_a, sp_b)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
-Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 TW=$(cygpath -m $(pwd))
 bash $S/states.sh
 bash $S/cart.sh > /dev/null

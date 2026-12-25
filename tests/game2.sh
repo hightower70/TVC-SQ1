@@ -1,6 +1,6 @@
 # usage: game2.sh FRAMES [STATE] -> run (AGI.CAS, or STATE) FRAMES; units from the folder; then VARS/loader state
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests; SW=$(cygpath -m $S); Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 TW=$(cygpath -m $(pwd))
 g(){ grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
 IN=${2:-AGI.CAS}

@@ -5,7 +5,9 @@ the loop cache's need. The heap starts at PROGRAM_END (the group buffer in
 U3, as planned), not at today's PRI_BUF.
 python tests/roomparts.py ROOM... (after .\\build.ps1 -AllRooms)"""
 import os, re, sys, json
-ROOT = 'D:/Projects/Retro/TVC/agi/TVCAGI'
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
 B = ROOT + '/allrooms'
 sys.path.insert(0, ROOT + '/tools')
 os.chdir(B)
@@ -21,7 +23,7 @@ for l in open(B + '/agi.sym'):
     if m: sym[m.group(1)] = int(m.group(2), 16)
 HEAP = 0xC000 - sym['PROGRAM_END']
 
-game = agiread.Game('D:/Projects/Retro/TVC/agi/sq1')
+game = agiread.Game(GAME)
 build = json.load(open('manifest.json'))['build']
 refs = RU.logic_refs(game)
 rooms = RU.contents(game, build, refs)

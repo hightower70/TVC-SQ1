@@ -1,7 +1,7 @@
 # cart.sh: from r1b.tvcstate: v50 = 2, flag 35, ego at the cartridge slot; take the cartridge, then try to
 # put it down, then take it again (item 1: get / has)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests; SW=$(cygpath -m $S); Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 g(){ grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
 V=$(g VARS); F=$((0x$(g FLAGS)+4)); O=$(g OBJ_TABLE)
 cur=$(python $S/memdump.py $SW/r1b.tvcstate $(printf %X $F) 1 | awk '{print $2}')

@@ -1,10 +1,13 @@
 import re, glob
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
 sym = {}
-for line in open('D:/Projects/Retro/TVC/agi/TVCAGI/allrooms/agi.sym'):
+for line in open(ROOT + '/allrooms/agi.sym'):
     m = re.match(r'(\S+): EQU 0x([0-9A-F]+)', line)
     if m: sym[m.group(1)] = int(m.group(2), 16)
 rows = []
-for f in sorted(glob.glob('D:/Projects/Retro/TVC/agi/TVCAGI/allrooms/gen/build/room_*.a80')):
+for f in sorted(glob.glob(ROOT + '/allrooms/gen/build/room_*.a80')):
     r = int(f[-7:-4]); t = open(f).read()
     a = re.search(r'PIC_DATA \+ (\d+) \+ (\d+) <= HEAP_END', t)
     loop = int(a.group(1))

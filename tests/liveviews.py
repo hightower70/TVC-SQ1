@@ -6,13 +6,15 @@ Sarien ship's 119) load different views in different rooms.
 python tests/liveviews.py [ROOM...]: per room the views counted today and
 those left, with their packed sizes (after .\\build.ps1 -AllRooms)"""
 import os, re, sys, json
-ROOT = 'D:/Projects/Retro/TVC/agi/TVCAGI'
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
 B = ROOT + '/allrooms'
 sys.path.insert(0, ROOT + '/tools')
 os.chdir(B)
 import agiread, roomunits as RU, logic2z80 as L
 
-game = agiread.Game('D:/Projects/Retro/TVC/agi/sq1')
+game = agiread.Game(GAME)
 build = json.load(open('manifest.json'))['build']
 refs = RU.logic_refs(game)
 rooms = RU.contents(game, build, refs)

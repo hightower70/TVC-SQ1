@@ -1,9 +1,7 @@
 # cmd.sh STATE ROUTINE "hex arg bytes" OUT: at the next logic 0, ROUTINE runs as a logic command
 # with those argument bytes (then logic 0 as usual) -> OUT.tvcstate, the machine at the command's start
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
-SW=$(cygpath -m $S)
-Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 TW=$(cygpath -m $(pwd))
 g() { grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
 L0=$(g CYCLE_LOGIC0)

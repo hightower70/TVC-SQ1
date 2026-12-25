@@ -3,7 +3,17 @@
 Scripts that build states in YATE and check the game. Run them from Git Bash
 after a build of the project (they read `agi.sym` / `agi.lst` of the build in
 the project folder). Outputs (states, screenshots, dumps) are written here and
-ignored by git. They use the YATE CLI at `D:\Projects\Retro\YATE\YATE.Cli\bin\Release\net10.0\yate.exe`.
+ignored by git. They use YATE's command line tool (YATE.Cli, a Release build), found by
+`paths.sh` (`paths.py` for the Python scripts):
+
+- the `YATE` environment variable, the path of `yate.exe` itself, or else
+- `YATE_DIR`, the YATE checkout: `$YATE_DIR/YATE.Cli/bin/Release/net10.0/yate.exe`, or else
+- that path under a folder named `YATE` in the project's folder or any folder above it (YATE
+  checked out beside this repository).
+
+The same scripts find the project from their own place, and the Python scripts read the game's
+folder from `manifest.json` (`"game"`). The harnesses `nsd/` and `walk/` find YATE's sources the
+same way at build time: `-p:YateDir=PATH`, `YATE_DIR`, or a `YATE` folder above.
 
 After `.\build.ps1 -Game -RoomFallback 1` (rooms 1 and 2):
 

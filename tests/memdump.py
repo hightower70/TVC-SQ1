@@ -1,8 +1,9 @@
 # memdump.py STATE LABEL LEN [LABEL LEN ...]: memory at symbols of agi.sym
 import re, subprocess, sys
-ROOT = 'D:/Projects/Retro/TVC/agi/TVCAGI'
-Y = 'D:/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe'
-S = 'D:/Projects/Retro/TVC/agi/TVCAGI/tests'
+import os, sys  # noqa: E401 (for tests/paths.py, also under python -I)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import ROOT, S, TOOLS, GAME, yate  # noqa: E402,F401
+Y = yate()
 syms = {}
 for line in open(ROOT + '/agi.sym'):
     m = re.match(r'^([\w.]+): EQU 0x([0-9A-F]+)', line)

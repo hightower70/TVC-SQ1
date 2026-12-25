@@ -1,7 +1,7 @@
 # svrs.sh: after a build: states, take the cartridge (c1x), save in slot 1 (F5), then from r1b (c1x made quiet: quiet.sh)
 # restore slot 1 (F7): rs2.png and the state compared with c1x
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 bash $S/states.sh
 bash $S/cart.sh > /dev/null
 bash $S/say.sh $S/c1.tvcstate c1x ' ' 100 > /dev/null

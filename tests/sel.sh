@@ -1,9 +1,7 @@
 # sel.sh: from c1x (cartridge carried): flag 13, items 2, 3, 9 carried too; Ctrl+I (sel1.png),
 # then INV_CUR := 2 and RETURN: v25 should be 3 (Gadget? list: 1, 2, 3, 9 -> index 2 = item 3)
-cd /d/Projects/Retro/TVC/agi/TVCAGI
-S=/d/Projects/Retro/TVC/agi/TVCAGI/tests
-SW=$(cygpath -m $S)
-Y=/d/Projects/Retro/YATE/YATE.Cli/bin/Release/net10.0/yate.exe
+. "$(dirname "$0")/paths.sh"
+cd "$ROOT"
 g(){ grep "^$1: " agi.sym | sed 's/.*0x0000//'; }
 F=$(g FLAGS)
 I=$(g ITEM_ROOM)
