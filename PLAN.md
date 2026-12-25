@@ -2638,6 +2638,17 @@ for the arrival's text: `enter 35` gets 600 frames. Results on this
 build: sq1.walk 202/202 on SD+SN, MegaCart and disks; saves.walk,
 help.walk and death.walk on all three; disk1.walk.
 
+**The keys walked** (tests/walk/controls.walk): Alt+2 and Ctrl+S turn the
+sound off and on (f9, the status line); Alt+3 puts the last line back,
+Ctrl+C clears it; Alt+4 and Ctrl+I open the status screen (a text band:
+harness condition `band`); Alt+5, Alt+7 and Alt+9 open their boxes and
+ESC goes back; Alt+Z asks to quit and ESC keeps playing; "pause game"
+waits for a key; ESC alone (the PC's menus) does nothing. Then all 9
+slots saved (slot 1 twice), and restoring 2, 9 and 1 gives each its
+place (not on the MegaCart: the tape). Passes on SD, MegaCart and disks
+(AGISAVE1-9 in disk 1's root with the game's 101 files). New harness
+conditions: text, input, band.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

@@ -29,7 +29,8 @@ using YATE.Expansion.NanoSD;
 // the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
 // boxes go to messages.log, every change of the score (room, script line) to score.log.
 // COND: vN, fN (a flag, = 1 / = 0), x, y (ego), room, score, box (a message box open), rom (a ROM
-// call running), megacart, disk (the medium), drive (the disk in it), with = != < > <= >=; "and" joins conditions.
+// call running), megacart, disk (the medium), drive (the disk in it), text (the text screen), input
+// (the characters typed on the input line), band (text bands open: the status screen), with = != < > <= >=; "and" joins conditions.
 // Each command prints a line; at the end (or at a failure) the text screen, the state and a screenshot.
 string folder = args[0];
 string[] script = File.ReadAllLines(args[1]);
@@ -884,6 +885,9 @@ int Value(string name) => name switch
     "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
     "typing" => machine.Session.IsTyping ? 1 : 0, // keys still queued
     "box" => Read(winOpen) != 0 ? 1 : 0,        // a message box is open
+    "text" => Read(symbols["TEXT_MODE"]) != 0 ? 1 : 0, // the text screen (help, status)
+    "input" => Read(symbols["INPUT_LEN"]),       // characters typed on the input line
+    "band" => Read(symbols["BAND_COUNT"]),       // text bands open (the status screen, boxes)
     "rom" => Read(symbols["ROM_PAGE"]) != 0 ? 1 : 0, // a ROM call runs (a file, the tape)
     "megacart" => megaRom != null ? 1 : 0,       // the medium
     "disk" => diskDir != null ? 1 : 0,

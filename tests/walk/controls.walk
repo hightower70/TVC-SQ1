@@ -1,0 +1,232 @@
+# The keys the help screen names (tools/tvckeys.py), pause, and all 9 save slots:
+#   walk.exe FOLDER controls.walk [--sn | --disk DIR | --megacart ROM]
+# (the F keys are Alt + 1..9, 0: engine/input.a80; Tab is Ctrl+I)
+
+# --- Start: credits, the log-on, the alarm (as sq1.walk)
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+wait 100                # (the alarm's box: closed by autook, or the first key typed would close it)
+expect box=0
+
+# --- Alt+2 and Ctrl+S: the sound off and on (f9; the status line says so)
+expect f9=1
+key Alt+2 10
+wait 30
+expect f9=0
+shot sound_off.png
+key Ctrl+S 10
+wait 30
+expect f9=1
+
+# --- Alt+3: the last line typed again; Ctrl+C: the line cleared
+type look
+wait 100
+expect box=0 and input=0
+key Alt+3 10
+wait 20
+expect input=4
+key Ctrl+C 10
+wait 20
+expect input=0
+typeword look around
+expect input=11
+key Ctrl+C 10
+wait 20
+expect input=0
+
+# --- Alt+4: see object (the item list first: none yet), Ctrl+I: the status screen
+autook off
+key Alt+4 10
+wait 100
+expect band>0 and box=0         # (the status screen is a text band)
+shot see_object.png
+key Escape 10
+wait 100
+expect band=0 and box=0
+key Ctrl+I 10
+wait 100
+expect band>0 and box=0
+shot status.png
+key Return 10
+wait 100
+expect band=0 and box=0
+
+# --- Alt+5, Alt+7, Alt+9: their boxes; ESC goes back to the game
+key Alt+5 10
+until box=1 300
+wait 50
+shot alt5_save.png
+key Escape 10
+until box=0 300
+key Alt+7 10
+until box=1 300
+wait 50
+key Escape 10
+until box=0 300
+key Alt+9 10
+until box=1 300
+wait 50
+shot alt9_restart.png
+key Escape 10
+until box=0 300
+wait 50
+expect room=2 and box=0
+
+# --- Alt+Z: quit asks; ESC keeps playing
+key Alt+Z 10
+until box=1 300
+wait 50
+shot altz_quit.png
+key Escape 10
+until box=0 300
+wait 50
+expect room=2
+
+# --- "pause game": a box until a key; ESC alone (the PC's menus) does nothing here
+type pause game
+until box=1 300
+wait 50
+shot pause.png
+key Return 10
+until box=0 300
+wait 50
+key Escape 10
+wait 50
+expect room=2 and box=0
+autook on
+mark keys
+
+# --- All 9 save slots (not the MegaCart's: each goes to the tape): 1-8 here, 9 further left,
+# then 1 again there; restoring 2, 9 and 1 gives each its place
+if megacart=1 then goto end
+autook off
+type save game
+until box=1 900
+wait 50
+key 1 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 2 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 3 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 4 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 5 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 6 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 7 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 8 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+keep x1 x
+key Left 10
+until x<=70 600
+halt
+wait 20
+keep x9 x
+type save game
+until box=1 900
+wait 50
+key 9 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+type save game
+until box=1 900
+wait 50
+key 1 10
+until box=0 300
+wait 10
+until rom=0 3000
+wait 50
+expect box=0
+mark 9 slots saved
+type restore game
+until box=1 900
+wait 50
+key 2 10
+until box=0 1500
+wait 300
+expect x=x1 and box=0
+type restore game
+until box=1 900
+wait 50
+key 9 10
+until box=0 1500
+wait 300
+expect x=x9 and box=0
+key Right 10
+until x>=90 600
+halt
+type restore game
+until box=1 900
+wait 50
+key 1 10
+until box=0 1500
+wait 300
+expect x=x9 and box=0           # (slot 1 saved again over the first)
+autook on
+mark 9 slots restored
+label end
