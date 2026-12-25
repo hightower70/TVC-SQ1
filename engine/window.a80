@@ -926,7 +926,10 @@ ROW_SHOWN:
         ret
 
         ;---------------------------------------------------------------------
-        ; Word wrap of TEXT_BUF into LINES (WRAP_W columns, \n breaks).
+        ; Word wrap of TEXT_BUF into LINES (WRAP_W columns, \n breaks). A
+        ; line breaks at its last space that fits (a line of exactly WRAP_W
+        ; characters before a space too); the spaces at a break are left
+        ; out; a word longer than a line is cut.
         ; Output: LINE_COUNT, LINE_MAX. Destroys: A, BC, DE, HL, IX
 WRAP_TEXT:
         ld      hl, TEXT_BUF
@@ -968,6 +971,9 @@ WT_NEWLINE:
         inc     hl
         jr      WT_END
 WT_FULL:
+        ld      a, b                    ; a space just past the width: the line fits
+        cp      " "
+        jr      z, WT_SPACES
         ld      a, d
         or      e
         jr      z, WT_END               ; one long word: cut
@@ -975,7 +981,12 @@ WT_FULL:
         sub     (ix + 0)
         ld      c, a
         ex      de, hl
-        inc     hl                      ; on after the space
+WT_SPACES:                              ; on after the spaces of the break
+        ld      a, (hl)
+        cp      " "
+        jr      nz, WT_END
+        inc     hl
+        jr      WT_SPACES
 WT_END:
         ld      (ix + 2), c
         ld      a, (LINE_MAX)
