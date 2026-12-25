@@ -37,7 +37,7 @@ if (Environment.GetEnvironmentVariable("FROM") is { } fromState)
 }
 else if (args.Length > 5 && args[5] == "folder")
 {
-    machine.Core.Memory.LoadProgram(PortableTvcProgramFileLoader.Load(Path.Combine(folder, "AGI.CAS")));
+    machine.Core.Memory.LoadProgram(PortableTvcProgramFileLoader.Load(Path.Combine(folder, "SQ1.CAS")));
     machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
 }
 else

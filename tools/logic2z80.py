@@ -498,7 +498,7 @@ def main():
         with open(os.path.join(ROOT, 'gen', 'logic', 'logic_%03d.a80' % num), 'w') as f:
             f.write(text)
         if not report:
-            write_cas(os.path.join(ROOT, 'M%03d.CAS' % num), c.msg_data)
+            write_bin(os.path.join(ROOT, 'M%03d.BIN' % num), c.msg_data)
         if getattr(c, 'vram_text', None):
             vram.append(c.vram_text)
     if not report:
@@ -518,12 +518,11 @@ def main():
         link(nums, used, build['resident_logics'])
 
 
-def write_cas(path, data):
-    """A TVC buffered file (UPM header, as the room units have) holding data."""
-    n = 128 + len(data)
-    head = bytes([1, 0, (n // 128) & 255, n // 32768, n % 128]) + bytes(123)
+def write_bin(path, data):
+    """A game file: dw the length of the rest, then data (engine/loader.a80,
+    FILE_OPEN)."""
     with open(path, 'wb') as f:
-        f.write(head + data)
+        f.write(len(data).to_bytes(2, 'little') + data)
 
 
 # Commands that are right as nothing (their arguments skipped), and why

@@ -27,8 +27,8 @@
         ;*********************************************************************
 
 ADD_OBJ         equ     U3_DATA_END     ; a scratch object for SPRITE_PLACE / DRAW_CEL
-PIC_NAME        db      6, "AGIPIC"
-SHOW_NAME       db      4, "O000"       ; show.obj's file (roomunits.py)
+PIC_NAME        db      10, "AGIPIC.BIN"
+SHOW_NAME       db      8, "O000.BIN"       ; show.obj's file (roomunits.py)
 
         ; show.obj(view): the heap emptied, AGIPIC at its start (the room
         ; units leave OVL_NEED there), its entry 1 (engine/pic.a80)

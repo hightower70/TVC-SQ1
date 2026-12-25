@@ -603,17 +603,9 @@ PIC_SHOW:
         ld      (PS_OK), a
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, SHOW_NAME
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
+        call    FILE_OPEN
         jr      nz, PS_BACK
-        ld      de, PS_LEN
-        ld      bc, 2
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
-        jr      nz, PS_CLOSE
-        ld      hl, (PS_LEN)
+        ld      (PS_LEN), hl
         ld      (PS_LEFT), hl
         ld      hl, SAVE_POOL
         ld      (PS_AT), hl

@@ -33,9 +33,9 @@ for r in rooms:
             nxt = min(b for b in marks if b > a)
             vsize[int(m.group(1))] = nxt - a
 for f in os.listdir('.'):
-    m = re.match(r'V(\d{3})\.CAS$', f)
+    m = re.match(r'V(\d{3})\.BIN$', f)
     if m and int(m.group(1)) not in vsize:
-        vsize[int(m.group(1))] = os.path.getsize(f) - 128
+        vsize[int(m.group(1))] = os.path.getsize(f)
 
 
 def truth(test, room):

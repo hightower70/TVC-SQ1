@@ -185,7 +185,7 @@ ITEM_NAMES_IMAGE:                       ; the item names (ITEM_VNAMES), transien
         include "build/objnames.a80"
         assert  ITEM_NAMES_IMAGE + ITEM_NAMES_SIZE <= HEAP_END
 L0_IMAGE:                               ; logic 0's messages (its M file), copied to U3 at start
-        incbin  "M000.CAS", 128
+        incbin  "M000.BIN", 2
         assert  $ - L0_IMAGE == L0_MSG_SIZE
         assert  L0_MSG_SIZE > 0
         assert  $ <= HEAP_END
@@ -197,10 +197,8 @@ L0_IMAGE:                               ; logic 0's messages (its M file), copie
 
         ;---------------------------------------------------------------------
         ; The overlay (engine/overlay.a80): its own file, relocatable
-        output  "AGIUI.CAS"
-UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
-        db      1, 0, (UI_FILE_LEN / 128) & 255, UI_FILE_LEN / 32768, UI_FILE_LEN % 128   ; UPM header: buffered file
-        ds      123, 0
+        output  "AGIUI.BIN"
+        dw      UI.UI_TABLE_END - UI.UI_START   ; the length of the rest (loader.a80: FILE_OPEN)
         org     0
         module  UI
         include "engine/ui.a80"
@@ -208,10 +206,8 @@ UI_FILE_LEN     equ     128 + UI.UI_TABLE_END - UI.UI_START
         assert  UI.UI_END <= OVL_NEED           ; the room units leave the heap this much (the table is not kept)
         outend
 
-        output  "AGITXT.CAS"
-TXT_FILE_LEN    equ     128 + TXT.TXT_TABLE_END - TXT.TXT_START
-        db      1, 0, (TXT_FILE_LEN / 128) & 255, TXT_FILE_LEN / 32768, TXT_FILE_LEN % 128
-        ds      123, 0
+        output  "AGITXT.BIN"
+        dw      TXT.TXT_TABLE_END - TXT.TXT_START
         org     $6000                   ; (outside AGIUI's and AGIPIC's addresses: engine/txt.a80)
         module  TXT
         include "engine/txt.a80"
@@ -219,10 +215,8 @@ TXT_FILE_LEN    equ     128 + TXT.TXT_TABLE_END - TXT.TXT_START
         assert  TXT.TXT_END <= TXT.TXT_START + OVL_NEED
         outend
 
-        output  "AGIPIC.CAS"
-PIC_FILE_LEN    equ     128 + PIC.PIC_TABLE_END - PIC.PIC_START
-        db      1, 0, (PIC_FILE_LEN / 128) & 255, PIC_FILE_LEN / 32768, PIC_FILE_LEN % 128
-        ds      123, 0
+        output  "AGIPIC.BIN"
+        dw      PIC.PIC_TABLE_END - PIC.PIC_START
         org     $4000                   ; (outside UI's addresses: engine/pic.a80)
         module  PIC
         include "engine/pic.a80"
@@ -233,7 +227,7 @@ PIC_FILE_LEN    equ     128 + PIC.PIC_TABLE_END - PIC.PIC_START
 
         ;---------------------------------------------------------------------
         ; The transient area: the priority data of the room's picture, then
-        ; its unit (gen/build/room_NNN.a80, each written to RNNN.CAS)
+        ; its unit (gen/build/room_NNN.a80, each written to RNNN.BIN)
 PRI_BUF         equ     PROGRAM_END     ; (nothing needs it aligned)
 HEAP_END        equ     $c000           ; the loop heap: unpacked loops (object.a80)
         include "build/rooms.a80"

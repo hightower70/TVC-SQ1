@@ -31,7 +31,7 @@ PSG_LATCH       db      0               ; the Game Card: a tone's latch, waiting
 
 DET_GAME        db      6, "JOY+SN"     ; the cards' names in their buffers
 DET_MAGIC       db      5, "SndMx"
-S_NAME          db      4, "S000"
+S_NAME          db      8, "S000.BIN"
 PR_LEN          dw      0               ; the file's block length,
 PR_VIEWS        dw      0               ; its room's views from files (their bytes)
 
@@ -135,9 +135,7 @@ PSG_ROOM:
         call    NAME_DIGITS
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, S_NAME
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
+        call    FILE_OPEN
         jr      nz, PR_BACK
         ld      de, PR_LEN              ; dw length, dw the views from files
         ld      bc, 4

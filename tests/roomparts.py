@@ -12,8 +12,8 @@ os.chdir(B)
 import agiread, roomunits as RU
 
 COMPOSE, GROUP = 10752, 1536
-size = lambda f: os.path.getsize(f) - 128 if os.path.exists(f) else 0
-MSG0 = size('M000.CAS')
+size = lambda f: os.path.getsize(f) - 2 if os.path.exists(f) else 0
+MSG0 = size('M000.BIN')
 U3_ROOM = COMPOSE - GROUP - MSG0
 sym = {}
 for l in open(B + '/agi.sym'):
@@ -44,9 +44,9 @@ for r in map(int, sys.argv[1:]):
     praw = int(re.search(r'after the priority data \((\d+)\)', src).group(1))
     big = max(int(x) for x in re.findall(r'PIC_DATA \+ (\d+) \+ 1536', src) or ['0'])
     need = max(big + RU.HEAP_OTHERS, int(re.search(r'LOOP_NEED\s+equ\s+(\d+)', src).group(1)))
-    snd = max(size('S%03d.CAS' % r) - 4, 0)
-    dviews = [(v, size('V%03d.CAS' % v)) for v in disk[r]]
-    msgs = [(n, size('M%03d.CAS' % n)) for n in logics]
+    snd = max(size('S%03d.BIN' % r) - 4, 0)
+    dviews = [(v, size('V%03d.BIN' % v)) for v in disk[r]]
+    msgs = [(n, size('M%03d.BIN' % n)) for n in logics]
     print('=== room %d: logics %s, views %s, pictures %s' % (r, logics, views, pics))
     rows = [('priority data (unpacked %d + add.to.pic room %d)' % (praw, pri - praw), pri, 'low')]
     rows += [('unit header and tables', header, 'low')]

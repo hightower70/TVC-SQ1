@@ -1,5 +1,5 @@
         ;*********************************************************************
-        ; Room units: one file per room ("R001" ...), read with the
+        ; Room units: one file per room ("R001.BIN" ...), read with the
         ; operating system's file functions (RST 30h, the cassette class:
         ; tape, or a disk when a DOS has taken the class over; YATE reads
         ; the files beside the program, or of --cassette).
@@ -18,6 +18,10 @@
         ;           (the U3 part, before the unit in the file: ROOM_U3_PART)
         ;   +16 dw  messages: db count, then db logic, dw address (0: in its
         ;           M file) each (message.a80)
+        ;
+        ; The game's files (all but the program, SQ1.CAS) are plain binary
+        ; files: dw the length of the rest, read with two character reads
+        ; (FILE_OPEN), then the rest, read with block reads.
         ;
         ; The file: dw length, the room's word list and sounds (read into
         ; PRI_BUF, copied into the video RAM: WORDS_VADDR, parser.a80);
@@ -43,11 +47,11 @@ RH_LOOP_NEED    equ     12
 RH_PIC_DATA     equ     14
 RH_MSGS         equ     16
 
+OS_CAS_CHIN     equ     $d1
 OS_CAS_BKIN     equ     $d2
 OS_CAS_OPEN     equ     $d3
 OS_CAS_CLOSE    equ     $d4
 OS_ERR_EOF      equ     $ec             ; the tape's error past the end (a NanoSD card: $fd)
-OS_EOF          equ     $0b6e           ; the ROM's flag: not 0 once the end of the file is read
 
 ROOM_HDR        dw      0               ; the unit in memory (0: none)
 ROOM_NOW        db      $ff             ; its room number
@@ -56,7 +60,44 @@ LD_SP           dw      0
 ROM_PAGE        db      0               ; the paging before a ROM call (ROM_ENTER)
 LD_ADDR         dw      0
 ROOM_SOUNDS     db      0               ; non-zero: the room has sounds
-LOAD_NAME       db      4, "R000"
+LOAD_NAME       db      8, "R000.BIN"
+FILE_LEFT       dw      0               ; the bytes of the open file not read yet (FILE_OPEN, FILE_BLOCK)
+
+        ; DE = name: that file opened, its length read (two character
+        ; reads: the first two bytes of every game file) into FILE_LEFT,
+        ; HL. Called between ROM_ENTER and ROM_LEAVE. Output: A = 0, or the
+        ; ROM's error (Z: opened). Destroys: BC, DE
+FILE_OPEN:
+        rst     $30
+        db      OS_CAS_OPEN
+        or      a
+        ret     nz
+        rst     $30
+        db      OS_CAS_CHIN
+        or      a
+        ret     nz
+        ld      l, c
+        push    hl
+        rst     $30
+        db      OS_CAS_CHIN
+        pop     hl
+        ld      h, c
+        ld      (FILE_LEFT), hl
+        or      a
+        ret
+
+        ; DE = where to, BC = bytes: a block read from the open file,
+        ; counted off FILE_LEFT. Output: A = 0, or the ROM's error (Z: read).
+        ; Destroys: BC, DE, HL
+FILE_BLOCK:
+        ld      hl, (FILE_LEFT)
+        or      a
+        sbc     hl, bc
+        ld      (FILE_LEFT), hl
+        rst     $30
+        db      OS_CAS_BKIN
+        or      a
+        ret
 
         ; A = room: its unit into memory (nothing to do if it is there).
         ; Carry: loaded. Destroys A, BC, DE, HL
@@ -75,9 +116,7 @@ ROOM_LOAD:
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         push    bc                      ; C = room
         ld      de, LOAD_NAME
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
+        call    FILE_OPEN
         jp      nz, RL_FAIL
         call    ROOM_WORDS              ; the file starts with them
         or      a
@@ -87,9 +126,7 @@ ROOM_LOAD:
         jp      nz, RL_FAIL_CLOSE
         ld      de, LD_ADDR             ; where the unit goes
         ld      bc, 2
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
+        call    FILE_BLOCK
         jp      nz, RL_FAIL_CLOSE
         ld      hl, (LD_ADDR)           ; below the transient area: not a unit
         ld      de, PRI_BUF
@@ -100,22 +137,18 @@ ROOM_LOAD:
         ld      (ROOM_HDR), hl
         ld      a, $ff
         ld      (ROOM_NOW), a
+        ld      hl, (LD_ADDR)           ; the rest: the unit; within the transient area?
+        ld      bc, (FILE_LEFT)
+        add     hl, bc
+        jp      c, RL_FAIL_CLOSE
+        ex      de, hl
         ld      hl, HEAP_END
-        ld      de, (LD_ADDR)
         or      a
         sbc     hl, de
-        ld      b, h
-        ld      c, l                    ; up to the end of the transient area
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
-        jr      z, RL_READ
-        cp      OS_ERR_EOF              ; (shorter than that: the usual case)
-        jr      z, RL_READ
-        ld      a, (OS_EOF)             ; (a card has its own error for it)
-        or      a
-        jp      z, RL_FAIL_CLOSE
-RL_READ:
+        jp      c, RL_FAIL_CLOSE
+        ld      de, (LD_ADDR)
+        call    FILE_BLOCK
+        jp      nz, RL_FAIL_CLOSE
         rst     $30
         db      OS_CAS_CLOSE
         pop     bc
@@ -153,18 +186,14 @@ RL_READ:
 ROOM_U3_PART:
         ld      de, LD_ADDR             ; (its length, for now)
         ld      bc, 2
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
+        call    FILE_BLOCK
         ret     nz
         ld      bc, (LD_ADDR)
         ld      a, b
         or      c
         ret     z
         ld      de, PRI_BUF
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
+        call    FILE_BLOCK
         ret     nz
         ld      a, (P_SAVE)             ; the ROM's paging, kept
         push    af
@@ -196,18 +225,14 @@ ROOM_WORDS:
         ld      (hl), $ff
         ld      de, LD_ADDR             ; (its length, for now)
         ld      bc, 2
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
+        call    FILE_BLOCK
         ret     nz
         ld      bc, (LD_ADDR)
         ld      a, b
         or      c
         jr      z, RW_COPY
         ld      de, PRI_BUF
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
+        call    FILE_BLOCK
         ret     nz
 RW_COPY:
         ld      hl, (PRI_BUF)           ; (dw its sounds' offset, 0: none)

@@ -651,7 +651,7 @@ VA_DONE:
 DV_MAX          equ     16
 VIEW_LOW        dw      HEAP_END        ; the lowest view loaded: the loop heap ends here
 DV_COUNT        db      0
-VIEW_NAME       db      4, "V000"
+VIEW_NAME       db      8, "V000.BIN"
 VL_NUM          db      0
 VL_LEN          dw      0
 VL_AT           dw      0
@@ -677,16 +677,9 @@ VIEW_LOAD:
         call    NAME_DIGITS
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, VIEW_NAME
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
-        jr      nz, VL_BACK
-        ld      de, VL_LEN
-        ld      bc, 2
-        rst     $30
-        db      OS_CAS_BKIN
-        or      a
-        jr      nz, VL_CLOSE
+        call    FILE_OPEN
+        jr      nz, VL_FAIL
+        ld      (VL_LEN), hl            ; (the file's length: the view's)
         call    VL_ROOM
         jr      nc, VL_CLOSE
         ld      (VL_AT), hl
@@ -705,6 +698,9 @@ VIEW_LOAD:
 VL_CLOSE:
         rst     $30
         db      OS_CAS_CLOSE
+        jr      VL_BACK
+VL_FAIL:
+        ld      (LOAD_ERROR), a
 VL_BACK:
         ROM_LEAVE LD_SP
         ld      a, (VL_OK)

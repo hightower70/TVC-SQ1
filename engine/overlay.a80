@@ -1,6 +1,6 @@
         ;*********************************************************************
         ; The overlays: code read in when it runs and relocated where it
-        ; was read to. AGIUI (engine/ui.a80, the file AGIUI.CAS): status,
+        ; was read to. AGIUI (engine/ui.a80, the file AGIUI.BIN): status,
         ; save.game, restore.game and restart.game; each time one of them
         ; runs, the loop heap is emptied (its loops are unpacked again when
         ; drawn) and the overlay read to its start. AGIPIC (engine/pic.a80):
@@ -26,7 +26,7 @@ OVL_RESTORE     equ     2
 OVL_RESTART     equ     3
 CURSOR_KEYS     equ     (1 << KEY_BIT_LEFT) | (1 << KEY_BIT_RIGHT) | (1 << KEY_BIT_UP) | (1 << KEY_BIT_DOWN)
 
-OVL_NAME        db      5, "AGIUI"
+OVL_NAME        db      9, "AGIUI.BIN"
 OVL_HDR         dw      0, 0, 0         ; its size (without the table), relocations, address
 OVL_ENTRY       db      0
 OVL_AT          dw      0               ; where it is read to
@@ -41,7 +41,7 @@ TXT_PAUSE       equ     2
 TXT_VERSION     equ     3
 TXT_QUIT        equ     4
 TXT_PRINT_AT    equ     5
-TXT_NAME        db      6, "AGITXT"
+TXT_NAME        db      10, "AGITXT.BIN"
 
 A_GET_STRING:
         ld      bc, 5 << 8 | TXT_GET_STRING
@@ -105,9 +105,7 @@ OVL_LOAD:
         ld      (OVL_ENTRY), a
         ld      (OVL_AT), hl
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
+        call    FILE_OPEN
         jp      nz, OR_FAIL
         ld      de, OVL_HDR
         ld      bc, 6

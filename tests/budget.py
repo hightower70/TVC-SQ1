@@ -26,8 +26,8 @@ import agiread, roomunits as RU
 COMPOSE = 10752
 GROUP = int(sys.argv[1]) if len(sys.argv) > 1 else 1536
 ROW = 256                                   # a play row: 4 lines of 64 bytes
-size = lambda f: os.path.getsize(f) - 128 if os.path.exists(f) else 0
-MSG0 = size('M000.CAS')
+size = lambda f: os.path.getsize(f) - 2 if os.path.exists(f) else 0
+MSG0 = size('M000.BIN')
 U3_ROOM = COMPOSE - GROUP - MSG0
 sym = {}
 for l in open(B + '/agi.sym'):
@@ -83,9 +83,9 @@ for r in sorted(rooms):
     pri = sym[p + 'UNIT'] - sym['PRI_BUF']
     unit = sym[p + 'PIC_DATA'] - sym[p + 'UNIT']
     pics = sym[p + 'UNIT_END'] - sym[p + 'PIC_DATA']
-    dv = sum(size('V%03d.CAS' % v) for v in disk[r])
-    snd = max(size('S%03d.CAS' % r) - 4, 0)
-    msgs = [(n, size('M%03d.CAS' % n)) for n in rooms[r][0]]
+    dv = sum(size('V%03d.BIN' % v) for v in disk[r])
+    snd = max(size('S%03d.BIN' % r) - 4, 0)
+    msgs = [(n, size('M%03d.BIN' % n)) for n in rooms[r][0]]
     low = HEAP - pri - unit - dv
     u3 = U3_ROOM - pics
     res = place(low, u3, big, need, msgs, snd)

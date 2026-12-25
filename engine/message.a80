@@ -44,7 +44,7 @@ STRING_COUNT    equ     5                       ; SQ1 uses s0..s4
 
 MSG_TOP         dw      MSG_BUF                 ; (MSG_BUF: lowram.a80) a nested %m on top
 MF_LOGIC        db      0
-ML_NAME         db      4, "M000"
+ML_NAME         db      8, "M000.BIN"
 ML_SKIP         dw      0
 ML_LEN          dw      0
 ML_SP           dw      0
@@ -349,9 +349,7 @@ MSG_LOAD:
         jp      nc, ML_NONE
         ROM_ENTER ML_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, ML_NAME
-        rst     $30
-        db      OS_CAS_OPEN
-        or      a
+        call    FILE_OPEN
         jr      nz, ML_FAIL
 ML_SKIPPING:
         ld      hl, (ML_SKIP)
