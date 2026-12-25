@@ -2577,9 +2577,17 @@ says "There is no game saved in that slot". The tape writing left the
 ROM's border colour: SV_BORDER sets it black again after a save.
 disk1.walk resumes sq1.walk's state at Ulence Flats (disk 2 in), saves
 in slot 2 (onto disk 2), restarts: "Please insert disk 1" for R002.BIN,
-and the game begins in room 2. Restoring slot 2 then says it is not
-saved: UI_RESTORE opens the file without the disk prompt, so a save is
-found only on the disk it was written to.
+and the game begins in room 2. Restoring slot 2 then asks for disk 2
+and the game is back at Ulence Flats: UI_RESTORE, given VT-DOS's A1h,
+asks for the other disk (UI_DISK) and tries again; not there either, it
+asks for the first disk back and says there is no such game (slot 9 in
+disk1.walk). On SD and the MegaCart a missing save is another error:
+no prompt.
+
+Room 27's acid drips: sq1.walk waited for drips 2 and 3 to start over
+at once; their timers are random, and after the restore change shifted
+the timing, the SD walk did not get it in 41 tries. It now crosses in
+two steps, stopping in the gap between them (x 102..108).
 
 The harness's autook answers a box the frame it opens; a walk that types
 a command just after an autook'd box must wait for it to close first, or

@@ -2,7 +2,7 @@
 # Flats (disk 2 in the drive):
 #   walk.exe FOLDER sq1.walk --disk DIR                          (saves r35.st)
 #   walk.exe FOLDER disk1.walk --disk DIR --from r35.st --resume
-# A saved game is a file on the disk that was in the drive: restore looks only there.
+# A saved game is a file on the disk that was in the drive: restore asks for the other disk.
 save r35.st
 autook on
 until box=1 900         # (the arrival's text: closed by autook)
@@ -38,17 +38,30 @@ wait 100
 expect box=0
 mark restarted on disk 1
 
-# --- Restore slot 2 with disk 1 in: that game is on disk 2
+# --- Restore slot 2 with disk 1 in: "Please insert disk 2", and the game at Ulence Flats again
 autook off
 wait 50
 type restore game
 until box=1 900
 wait 50
 key 2 10
+until room=35 1500      # (the disk prompt on the way: the harness puts disk 2 in)
+autook on
+wait 300
+expect drive=2 and box=0 and score=110
+mark restored from disk 2
+
+# --- A slot on neither disk: disk 1 asked for, then disk 2 back, then not found
+autook off
+wait 50
+type restore game
 until box=1 900
 wait 50
-shot other_disk.png
+key 9 10
+until box=1 900         # (the harness answers the disk prompts: the box says not found)
+wait 50
+shot no_save.png
 autook on
 wait 100
-expect room=2 and box=0 and drive=1
-mark restore from the other disk: not found
+expect room=35 and drive=2 and box=0
+mark slot 9 on neither disk

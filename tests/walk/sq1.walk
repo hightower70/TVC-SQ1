@@ -520,7 +520,12 @@ until v31>=25 900
 key Right 10
 until x>=92 300
 halt
-until v32>=22 and v33>=28 2000
+until v32>=22 2000              # (drip 2 just started over: on to the gap before drip 3, x 102..108;
+key Right 10                    # both at once can take long, the timers being random)
+until x>=103 300
+halt
+expect x<=107
+until v33>=28 2000
 key Right 10
 until x>=145 600
 enter 26 900
@@ -865,7 +870,12 @@ until v31>=25 900
 key Right 10
 until x>=92 300
 halt
-until v32>=22 and v33>=28 2000
+until v32>=22 2000              # (drip 2 just started over: on to the gap before drip 3, x 102..108;
+key Right 10                    # both at once can take long, the timers being random)
+until x>=103 300
+halt
+expect x<=107
+until v33>=28 2000
 key Right 10
 until x>=145 600
 enter 26 900

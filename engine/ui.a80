@@ -401,16 +401,22 @@ SG_SLOT:
         ld      (SG_NAME + 8), a
         ret
 
+        ; Not on the disk in the drive (VT-DOS's A1h: only from the disks):
+        ; the other disk is asked for and the file tried there; not there
+        ; either, the first disk is asked for again and there is no such game
 UI_RESTORE:
         ld      hl, SG_ASK_RESTORE
         call    SG_SLOT
         ret     c
+        xor     a
+        ld      (RS_ASKS), a
+RS_OPEN:
         ROM_ENTER LD_SP                   ; (the ROM pages out U3; its paging is put back)
         ld      de, SG_NAME
         rst     $30
         db      OS_CAS_OPEN
         or      a
-        jr      nz, RS_NONE
+        jr      nz, RS_MISSING
         ld      de, SG_CHECK
         ld      bc, SG_MAGIC_LEN
         rst     $30
@@ -448,10 +454,22 @@ RS_WRONG:
         ROM_LEAVE LD_SP
         ld      hl, SG_OTHER
         jp      SG_SAY
+RS_MISSING:
+        ROM_LEAVE LD_SP                   ; (keeps A)
+        cp      DOS_NOT_FOUND
+        jr      nz, RS_NONE
+        ld      hl, RS_ASKS
+        inc     (hl)
+        ld      a, (hl)
+        push    af
+        call    UI_DISK
+        pop     af
+        dec     a
+        jr      z, RS_OPEN              ; (the other disk: once more)
 RS_NONE:
-        ROM_LEAVE LD_SP
         ld      hl, SG_NO_FILE
         jp      SG_SAY
+RS_ASKS         db      0               ; the disk prompts of this restore
 
         ;---------------------------------------------------------------------
         ; FILE_OPEN's file is neither on the disk nor in its pack (on the
