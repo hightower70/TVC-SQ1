@@ -64,6 +64,7 @@ FO_NAME         ds      2               ; the name FILE_OPEN opens
 FP_ENTRY        ds      8               ; a pack entry: 4 characters of the name, dw offset, dw length
 FP_COUNT        ds      1               ; entries still to read
 FP_READ         ds      2               ; the pack's bytes read
+FO_ASKS         ds      1               ; FILE_OPEN: the disk prompts for this file
 DISK_NOW        ds      1               ; the disk in the drive: 0 the first, 1 the second (ui.a80)
 LOW_A_END:
         assert  BPE_TABLE == LOW_A

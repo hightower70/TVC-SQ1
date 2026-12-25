@@ -2504,7 +2504,10 @@ overlay runs on the game's stack and paging while the outer ROM call is
 on hold; OVL_LOAD's `ROM_ENTER` writes its stack pointer into an
 instruction (`OVL_NEST`) so the overlay's ROM calls go below the
 waiting ones, and the stub does not nest (AGIUI.BIN itself missing:
-the error comes back).
+the error comes back). After two prompts (both disks tried, the first
+one back in: `FO_ASKS`) the file counts as not found, as on an SD card.
+A file from the pack gives its length in HL like any other (a missing
+`ld hl, (FILE_LEFT)` gave ego view 193 in room 1).
 
 **VT-DOS and the interrupt.** VT-DOS puts its own handler at $0038
 during its calls. The first interrupt after a call then ran the ROM's
@@ -2513,20 +2516,55 @@ handler with the game's stack in U3, which the ROM pages out: a crash.
 $0038 and `ROM_PAGE` = 0. The interrupt's sound code (SOUND_TICK,
 PSG_TICK) used to test "SP in U3" to know the game was running; it
 tests `ROM_PAGE` = 0 now (a DOS may put its stack anywhere).
+Writing the three bytes of the vector is a race: an interrupt after the
+address bytes but before the JP ran VT-DOS's first byte (a one-byte
+instruction) and then our address as code, which ended in the ROM's
+reset at room 70. `ROM_DONE` now leaves the vector alone when it is
+already ours (SD, MegaCart) and otherwise writes it with interrupts off,
+restoring their state from IFF2 (`ld a, i`, read twice: an interrupt
+taken during the first read shows IFF2 as 0). An unconditional EI there
+broke start-up.
+
+**new.room and the old picture.** NEW_ROOM loads the new unit, then
+closes the popup (WIN_PLAY_CLEAR), which redrew the old picture with its
+add.to.pic cels, whose views were the old unit's. Leaving room 37 for 13
+asked for V107.BIN (silently missing on SD). PIC_SHOWN is cleared first
+now, as show.pic already did.
 
 **Room for it.** The disk code cost 272 bytes at first, and the walk
 failed in room 54 (ego's armed view no longer fitted). START, CRTC_INIT,
 IRQ_INIT, CTRL_INIT and the extra keys run once and now sit after
 PROGRAM_END (`engine/init.a80`), read over by the room units; the disk
-prompt and its text are in AGIUI. PROGRAM_END is $7746, 20 bytes below
-the build before the disk work.
+prompt and its text are in AGIUI. PROGRAM_END is $7753 (the build before the disk
+work: $775A).
 
 **The harness.** `walk.exe ... --disk DIR` boots with the HBF card
 (VT-DOS 1.2, DIR/SQ1_1.dsk in drive A) and types LOAD "SQ1"; when
 DISK_NOW changes it saves `disk_NN.png`, puts the other image in and
-presses a key. `--megacart ROM` boots the cartridge. `stopat ADDR FRAMES
-FILE` runs to an address with a 4000-instruction trace (how the
-interrupt crash was found).
+presses a key, and prints the file asked for. `--megacart ROM` boots the
+cartridge. `stopat ADDR FRAMES FILE [CONDITION]` runs to an address (a
+YATE condition, e.g. `a==107` or `sp>=0x1680 && sp<0x16B0`) with a
+30000-instruction trace, dismissing boxes and swapping disks meanwhile
+(how the crashes were found). The harness reads the game's variables
+from the RAM itself: during a DOS call the CPU sees a ROM at page 0, and
+reading through it gave false disk swaps.
+
+**The MegaCart loader** (github.com/hightower70/MegaCart, a fix in that
+repository: MegaCartLoader/ramfunctions.a80). Each 16K page of the image
+starts with an 8-byte header ("MOPS" and the page switch). The block
+read, `NONCOMPRESSED_COPY`, returned when the count ran out before it
+checked for the page end: a block ending with a page's last byte left
+the address at 0 of the old page, and the next read began with its
+header. Room 14's unit (its U3 part ended there) gave "MO" as its load
+address and the room did not load. Fixed by checking the page end
+first; tested with an image padded so that R014.BIN sits as it did
+(fails with the old loader, loads with the new). The loader is in the
+image (MegaCartImageBuilder embeds it), so the builder was rebuilt.
+
+**Result** (2026-12-25): the walkthrough 202/202 on SD with the SN card,
+on the MegaCart, and from the two disks. The disk walk asks once: for
+disk 2 on reaching Ulence Flats (R035.BIN); the rest of the walk (the
+flats, space, the Deltaur) is disk 2 rooms, its pack and BOTH_ROOMS.
 
 ## Sources
 

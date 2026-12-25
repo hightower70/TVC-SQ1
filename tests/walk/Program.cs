@@ -89,6 +89,8 @@ var symbols = File.ReadLines(Path.Combine(folder, "agi.sym"))
     .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => Convert.ToInt32(g.First().Groups[2].Value, 16));
 int winOpen = symbols["WIN_OPEN"], roomNow = symbols["ROOM_NOW"], diskNow = symbols["DISK_NOW"];
 int diskIn = from != null ? Read(diskNow) : 0;  // the disk in the drive (0: the first)
+int foName = Sym("FO_NAME", -1);
+string lastFile = "";                   // the last game file FILE_OPEN had (the disk prompts')
 const int DiskWatchFrom = 1500;         // (before the game has cleared it, DISK_NOW holds what BASIC left)
 bool autoOk = false;
 string okKey = "Return";                // autook's key (another: a typed line stays unsent)
@@ -359,20 +361,67 @@ for (int index = start; index < script.Length && !failed; index++)
                 new YATE.Core.Emulation.Debugging.TvcAddress((ushort)((dumpAt + i) & 0x3fff), YATE.Core.Emulation.Debugging.TvcBank.Vid0))).ToArray());
             break;
         }
+        case "romwrites":
+        {
+            // romwrites hex LENGTH FRAMES: for FRAMES, every write there by code at $C000 and up (the ROM,
+            // a cartridge or card): its instruction and address, each once
+            string[] d = rest.Split(' ');
+            int at = Convert.ToInt32(d[0], 16);
+            var bp = machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
+            {
+                Kind = YATE.Core.Emulation.Debugging.BreakpointKind.MemoryWrite,
+                Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+                Length = int.Parse(d[1]),
+            });
+            var seen = new HashSet<string>();
+            long until = frame + int.Parse(d[2]);
+            ulong end = machine.Core.TotalTStates + (ulong)int.Parse(d[2]) * 59904UL;
+            while (machine.Core.TotalTStates < end)
+            {
+                var stop = await machine.RunAsync(1);
+                if (stop.Reason == YATE.Core.Emulation.Debugging.DebugStopReason.Breakpoint && stop.InstructionAddress >= (d.Length > 3 ? Convert.ToInt32(d[3], 16) : 0xc000))
+                {
+                    string s = $"{stop.InstructionAddress:X4} {stop.Location} -> {stop.Access}";
+                    if (seen.Add(s)) Console.WriteLine("     write: " + s);
+                }
+            }
+            machine.Debugger.Remove(bp.Number);
+            frame = until;
+            break;
+        }
         case "stopat":
         {
-            // stopat SYMBOL|hex FRAMES FILE: runs until the code there runs (or FRAMES), then the last
-            // 4000 instructions go to FILE (pc, bytes, registers)
+            // stopat SYMBOL|hex FRAMES FILE [CONDITION]: runs until the code there runs (or FRAMES), then the last
+            // 30000 instructions go to FILE (pc, bytes, registers)
             string[] d = rest.Split(' ');
             int at = symbols.TryGetValue(d[0], out int sv2) ? sv2 : Convert.ToInt32(d[0], 16);
-            machine.Debugger.TraceCapacity = 4000;
+            machine.Debugger.TraceCapacity = 30000;
             var bp = machine.Debugger.Add(new YATE.Core.Emulation.Debugging.Breakpoint
             {
                 Kind = YATE.Core.Emulation.Debugging.BreakpointKind.Execute,
                 Address = new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at),
+                Condition = d.Length > 3 ? string.Join(' ', d[3..]) : null,
             });
-            var stop = await machine.RunAsync(int.Parse(d[1]));
-            Console.WriteLine($"     stopat: {stop.Reason} pc={machine.Core.Cpu.Registers.PC:X4}");
+            var stop = await machine.RunAsync(0);
+            for (int left = int.Parse(d[1]); left > 0; left -= 5)   // (in steps: boxes are dismissed, disks swapped)
+            {
+                stop = await machine.RunAsync(Math.Min(5, left));
+                if (stop.Reason == YATE.Core.Emulation.Debugging.DebugStopReason.Breakpoint)
+                {
+                    break;
+                }
+                frame += Math.Min(5, left);
+                if (diskDir != null && Read(diskNow) != diskIn)
+                {
+                    await SwapDisk();
+                }
+                await Watch();
+                if (autoOk && Read(winOpen) != 0 && !machine.Session.IsTyping)
+                {
+                    await PressOk();
+                }
+            }
+            Console.WriteLine($"     stopat: {stop.Reason} pc={machine.Core.Cpu.Registers.PC:X4} frame {frame}");
             File.WriteAllLines(d[2], machine.Debugger.GetTrace().Select(e =>
                 $"{e.PC:X4} {e.Bytes & 0xff:X2}{e.Bytes >> 8 & 0xff:X2}{e.Bytes >> 16 & 0xff:X2}{e.Bytes >> 24:X2} {e.Location} af={e.AF:X4} bc={e.BC:X4} de={e.DE:X4} hl={e.HL:X4} sp={e.SP:X4}"));
             machine.Debugger.Remove(bp.Number);
@@ -498,6 +547,12 @@ async Task Run(int frames)
     {
         await machine.RunAsync(Math.Min(5, left));
         frame += Math.Min(5, left);
+        if (diskDir != null && foName >= 0)
+        {
+            string name = FileName();
+            if (!name.StartsWith("AGI") && !name.StartsWith("SQ1"))
+                lastFile = name;
+        }
         if (diskDir != null && (from != null || frame >= DiskWatchFrom) && Read(diskNow) != diskIn)
         {
             await SwapDisk();
@@ -746,6 +801,16 @@ async Task ClearBoxes()
 }
 
 // The engine asks for the other disk (loader.a80, DISK_ASK): that image into drive A, then a key
+// FO_NAME's file (FILE_OPEN's; length first), as text
+string FileName()
+{
+    int at = Read(foName) | Read(foName + 1) << 8;
+    int n = Read(at);
+    if (n == 0 || n > 12)
+        return "";
+    return new string(Enumerable.Range(1, n).Select(i => (char)Read(at + i)).ToArray());
+}
+
 async Task SwapDisk()
 {
     diskIn = Read(diskNow);
@@ -755,7 +820,7 @@ async Task SwapDisk()
     File.WriteAllBytes($"disk_{diskSwaps:D2}.png", Screenshot.Take(machine.Core).ToPng());
     var insert = ((IPortableTvcConfigurableExpansion)card).GetMenuItems()[0].Items!.Single(i => i.Text == "Insert Disk Image...");
     insert.InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
-    Console.WriteLine($"     disk {diskIn + 1} in at {frame} (disk_{diskSwaps:D2}.png)");
+    Console.WriteLine($"     disk {diskIn + 1} in at {frame} (disk_{diskSwaps:D2}.png, {lastFile})");
     machine.Session.TypeKeys([KeyboardText.ParseKey("Return", 5)]);
     await machine.RunAsync(20);
     frame += 20;
@@ -776,7 +841,8 @@ async Task PressOk()
     frame += 20;
 }
 
-byte Read(int address) => machine.Core.Memory.Read((ushort)address);
+byte Read(int address) => machine.Core.Memory.Peek(UserRam(address));   // (the RAM: in a DOS call the CPU may see a ROM)
+byte ReadCpu(int address) => machine.Core.Memory.Read((ushort)address);
 
 int Value(string name) => name switch
 {
@@ -788,7 +854,7 @@ int Value(string name) => name switch
     "pc" => machine.Core.Cpu.Registers.PC,
     "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
     "typing" => machine.Session.IsTyping ? 1 : 0, // keys still queued
-    _ when Regex.IsMatch(name, @"^c\d+$") => Read(int.Parse(name[1..])), // a byte as the CPU sees it now
+    _ when Regex.IsMatch(name, @"^c\d+$") => ReadCpu(int.Parse(name[1..])), // a byte as the CPU sees it now
     "sp" => machine.Core.Cpu.Registers.SP,
     _ when Regex.IsMatch(name, @"^[xy]\d+$") => Read(Ego + 64 * int.Parse(name[1..]) + (name[0] == 'x' ? 1 : 2)),
     _ when Regex.IsMatch(name, @"^b\d+$") => Read(Ego + 64 * int.Parse(name[1..])), // the object's first byte (flags)

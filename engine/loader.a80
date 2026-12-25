@@ -71,36 +71,55 @@ DOS_NOT_FOUND   equ     $a1             ; VT-DOS: the file is not on the disk
         ; reads: the first two bytes of every game file) into FILE_LEFT.
         ; Not on the disk (VT-DOS's A1h): from the disk's pack (FO_PACK),
         ; or AGIUI's OVL_DISK asks for the other disk and it is tried again
-        ; (not when AGIUI itself is being read: OVL_NEST). Called between
+        ; (not when AGIUI itself is being read: OVL_NEST); asked for both
+        ; disks and still missing: not found, as on an SD card. Called between
         ; ROM_ENTER and ROM_LEAVE. Output: A = 0, or the ROM's error (Z:
         ; opened). Destroys: BC, DE, HL
 FILE_OPEN:
         ld      (FO_NAME), de
+        xor     a
+        ld      (FO_ASKS), a
 FO_TRY:
         call    FO_PLAIN
         ret     z
         cp      DOS_NOT_FOUND
         ret     nz
         call    FO_PACK
-        ret     z
+        jr      nz, FO_ASK
+        ld      hl, (FILE_LEFT)         ; (the length in HL, as FO_PLAIN gives it)
+        ret
+FO_ASK:
         ld      a, (OVL_NEST + 5)       ; (OVL_LOAD's ld sp, LOAD_STACK_TOP)
         cp      low(LOAD_STACK_TOP)
         ld      a, DOS_NOT_FOUND
         ret     nz
+        ld      a, (FO_ASKS)
+        inc     a
+        ld      (FO_ASKS), a
+        cp      3
+        jr      c, FO_OTHER
+        ld      a, DOS_NOT_FOUND        ; (the first disk is back in)
+        or      a
+        ret
+FO_OTHER:
         ld      (OVL_NEST + 5), sp      ; the overlay's ROM calls below this one's;
         ld      a, (ROM_PAGE)           ; it on the game's paging and stack
         ld      (P_SAVE), a
         out     (PORT_PAGE), a
         ld      b, a
         call    ROM_DONE
+        ld      a, (FO_ASKS)
+        ld      c, a
         ld      sp, (ROM_SP)
-        push    bc                      ; (OVL_LOAD's ROM_LEAVE clears ROM_PAGE)
+        push    bc                      ; (OVL_LOAD's ROM_LEAVE clears ROM_PAGE; its FILE_OPEN FO_ASKS)
         ld      hl, (FO_NAME)           ; (AGIUI's FILE_OPEN takes it)
         push    hl
         ld      a, OVL_DISK
         call    OVL_RUN
         pop     de
         pop     bc
+        ld      a, c
+        ld      (FO_ASKS), a
         ld      a, b
         ld      (ROM_PAGE), a
         ld      (ROM_SP), sp            ; (OVL_LOAD's ROM_ENTER took it)
@@ -191,15 +210,46 @@ PACK_NAME       db      11, "SQ1PACK.BIN"
         ; interrupt routine back at $0038 (VT-DOS puts in its own, and the
         ; ROM's handler would page out U3 with the game's stack in it), and
         ; ROM_PAGE 0 (the interrupt may page again). Destroys: A
+ROM_BACK:                               ; ROM_LEAVE: the game's paging back, then ROM_DONE. Keeps all
+        push    af
+        ld      a, (ROM_PAGE)
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        call    ROM_DONE
+        pop     af
+        ret
 ROM_DONE:
+        xor     a
+        ld      (ROM_PAGE), a
+        ld      a, (IRQ_VECTOR)         ; still ours (no DOS)? then nothing to do
+        cp      $c3                     ; JP
+        jr      nz, RD_SET
+        push    hl
+        ld      hl, (IRQ_VECTOR + 1)
+        ld      a, l
+        cp      low(INTERRUPT_ROUTINE)
+        jr      nz, RD_HL
+        ld      a, h
+        cp      high(INTERRUPT_ROUTINE)
+RD_HL:
+        pop     hl
+        ret     z
+RD_SET:                                 ; not while an interrupt can come: between the
+        ld      a, i                    ; bytes it would run VT-DOS's first byte (a one-
+        jp      pe, RD_ON               ; byte instruction), then ours as code. P/V: IFF2
+        ld      a, i                    ; (read again: one taken during the first reads 0)
+RD_ON:
+        di
+        push    af
         push    hl
         ld      hl, INTERRUPT_ROUTINE
         ld      (IRQ_VECTOR + 1), hl
         ld      a, $c3                  ; JP
         ld      (IRQ_VECTOR), a
-        xor     a
-        ld      (ROM_PAGE), a
         pop     hl
+        pop     af
+        ret     po                      ; (they were off: they stay off)
+        ei
         ret
 
 
