@@ -515,6 +515,7 @@ halt
 key Right 10
 until x>=74 900
 halt
+checkpoint                      # (the drips' timers can stay out of step for long: tried again)
 until v31>=25 900
 key Right 10
 until x>=92 300
@@ -523,6 +524,7 @@ until v32>=22 and v33>=28 2000
 key Right 10
 until x>=145 600
 enter 26 900
+checkpoint off
 wait 20
 halt
 expect score=53
@@ -858,6 +860,7 @@ halt
 key Right 10
 until x>=74 900
 halt
+checkpoint                      # (the drips' timers can stay out of step for long: tried again)
 until v31>=25 900
 key Right 10
 until x>=92 300
@@ -866,6 +869,7 @@ until v32>=22 and v33>=28 2000
 key Right 10
 until x>=145 600
 enter 26 900
+checkpoint off
 wait 20
 halt
 
@@ -1296,6 +1300,45 @@ enter 49 900
 wait 100
 key Down 10
 until y>=140 300
+# --- The guards' talk (logic 122): in the uniform, a Sarien in room 54 (v160 = 1, rolled on
+# entry) talks back. Up the elevator again until one has walked in, beside him: talked to (+1)
+# until he asks "Do you own King's Quest II?" (f218), "yes" (+5), a kiss (+1). Back to room 49.
+checkpoint
+key Up 10
+enter 54 1500
+wait 30
+require v160=1 tries 60
+checkpoint off
+label ready54talk
+wait 2
+if control=0 then goto ready54talk
+key Down 10
+until y>=104 100
+halt
+key Right 10
+until x>=100 300
+halt
+wait 100
+label talk54
+type talk sarien
+wait 100
+if f218=1 then goto answer54
+expect score<164                 # (a question every few talks: looped)
+goto talk54
+label answer54
+type yes
+until score=168 300
+type kiss sarien
+until score=169 300
+key Left 10
+until x<=66 300
+halt
+key Up 10
+enter 49 900
+wait 100
+key Down 10
+until y>=140 300
+
 checkpoint                      # (room 48's droid may stand in the way at the lift: tried again)
 key Left 10
 enter 48 900
@@ -1344,7 +1387,7 @@ key Right 10
 until x>=118 300
 halt
 type get grenade
-until score=163 900
+until score=170 900
 wait 400
 key Left 10
 until x<=104 300
@@ -1352,7 +1395,7 @@ halt
 key Up 10
 until y<=126 300
 halt
-until score=166 900
+until score=173 900
 
 # --- Room 50 from the walkway: the grenade falls to the floor below ego's x, onto the
 # guard (77,153; +5). Down by the lift, search him for the remote (+3), the force field
@@ -1366,6 +1409,43 @@ halt
 type drop grenade
 wait 300
 expect f171=1
+# --- The second grenade (+1): once the first has gone, shown the card again. Back east along
+# the walkway, the counter spot as before, then back to room 50's walkway.
+key Right 10
+enter 51 3000
+wait 100
+key Down 10
+until y>=120 900
+halt
+key Right 10
+until x>=103 900
+halt
+wait 30
+type show card                  # (the droid goes for a gun again: the grenade can be taken meanwhile)
+wait 30
+key Down 10
+until y>=137 300
+halt
+key Right 10
+until x>=118 300
+halt
+type get grenade
+until score=179 900
+wait 100
+key Left 10
+until x<=104 300
+halt
+key Up 10
+until y<=126 300
+halt
+wait 500                        # (the droid back with no gun to give: leaving before, ego is a thief)
+key Left 10
+enter 50 1500
+wait 100
+key Left 10
+until x<=75 900
+halt
+
 key Left 10
 enter 49 2000
 key Left 10
@@ -1407,7 +1487,7 @@ halt
 type search guard
 wait 60
 type press button
-until score=177 900
+until score=185 900
 key Right 10
 until x>=88 300
 halt
@@ -1453,7 +1533,7 @@ key Up 10
 until y<=86 300
 halt
 key Alt+6
-until score=187 900
+until score=195 900
 save armed.st
 
 # --- The keypad gives up after 15 seconds of the game clock: back in room 50 on the
@@ -1508,7 +1588,7 @@ until y>=100 100
 halt
 key Alt+6
 wait 150
-require score=190               # (no Sarien this time, or a miss: entered again, for all 194 points)
+require score=198               # (no Sarien this time, or a miss: entered again, for all 202 points)
 key Down 10
 until y>=104 100
 halt
@@ -1557,6 +1637,6 @@ type press button
 enter 43 3000
 enter 63 6000
 enter 64 6000
-until score=194 9000
+until score=202 9000
 shot theend.png
 save theend.st

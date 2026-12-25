@@ -20,6 +20,9 @@ using YATE.Expansion.NanoSD;
 //   shot FILE              screenshot
 //   save FILE              machine state
 //   mark TEXT              print TEXT with the frame and the game's state
+// Every message box is read off the screen (its glyphs matched against the font) and checked against
+// the message (TEXT_BUF): the characters, and the lines against a word wrap at WRAP_W columns; the
+// boxes go to messages.log, every change of the score (room, script line) to score.log.
 // COND: vN, fN (a flag, = 1 / = 0), x, y (ego), room, score, with = != < > <= >=; "and" joins conditions.
 // Each command prints a line; at the end (or at a failure) the text screen, the state and a screenshot.
 string folder = args[0];
@@ -30,9 +33,17 @@ var machine = new TvcMachine();
 var host = new Host();
 var card = new NanoSDExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
 {
-    ["SlotIndex"] = "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = "true"
+    ["SlotIndex"] = "0", ["FilesystemFolder"] = folder, ["MenuStatus"] = "false"
 }, host);
-machine.Core.Expansions.SetInstalledExpansions([card]);
+if (args.Contains("--sn"))   // a SoundMagic card in slot 1: the SN streams of each room (rooms.log)
+{
+    machine.Core.Expansions.SetInstalledExpansions([card, new YATE.Expansion.SoundMagic.SoundMagicExpansionPlugin()
+        .CreateRuntimeExpansion(new Dictionary<string, string> { ["SlotIndex"] = "1" }, host)]);
+}
+else
+{
+    machine.Core.Expansions.SetInstalledExpansions([card]);
+}
 machine.Core.ClockStretchingEnabled = true;
 machine.PowerOn();
 if (from != null)
@@ -41,8 +52,12 @@ if (from != null)
 }
 else
 {
+    await machine.RunAsync(args.Contains("--sn") ? 900 : 150);   // (a sound card: BASIC is ready later)
+    if (args.Contains("--sn")) { machine.Session.TypeKeys(KeyboardText.Parse("\n")); while (machine.Session.IsTyping) { await machine.RunAsync(5); } await machine.RunAsync(50); }
+    machine.Session.TypeKeys(KeyboardText.Parse("LOAD \"SQ1\"\n"));   // (the card's menu off: the program by name)
+    while (machine.Session.IsTyping) { await machine.RunAsync(5); }
     await machine.RunAsync(150);
-    machine.Session.TypeKeys(KeyboardText.Parse("yyyy\n"));
+    machine.Session.TypeKeys(KeyboardText.Parse("RUN\n"));
 }
 
 const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
@@ -58,6 +73,13 @@ int oks = 0;
 long frame = 0;
 int lineNo = 0;
 bool failed = false;
+int lastScore = -1;
+string lastBox = "";
+Dictionary<ulong, char> glyphs = null;
+var scoreLog = new List<(long Frame, string Text)>();
+var roomLog = new List<(long Frame, int Room, bool Sounds, bool Sn, bool Card)>();
+int lastRoom = -1;
+var boxLog = new List<(long Frame, int Room, bool Ok, string Text, List<string> Seen, List<string> Wanted)>();
 byte[] checkpoint = null;
 Dictionary<string, int> kept = [];
 int checkpointLine = 0, attempts = 0;
@@ -332,6 +354,7 @@ for (int index = start; index < script.Length && !failed; index++)
                 attempts++;
                 machine.Session.LoadState(checkpoint);
                 (autoOk, frame) = (checkpointAutoOk, checkpointFrame);
+                Rewind();
                 Console.WriteLine($"     require {rest}: no, try {attempts + 1} from line {checkpointLine + 1}");
                 await Run(7 * attempts * attempts % 997 + attempts);   // spread out: nearby frames can roll alike
                 index = checkpointLine;
@@ -376,6 +399,8 @@ for (int index = start; index < script.Length && !failed; index++)
                 }
 
                 machine.Session.TypeKeys([KeyboardText.ParseKey(arrows[Read(Vars + 6)], 5)]);
+                await ArrowTaken(1);    // a cycle has taken the tap (a room just entered may run none
+                                        // for 30 frames: a second tap then would start ego again)
                 for (int f = 0; f < 20 && Read(Vars + 6) != 0; f++)
                 {
                     await Run(1);
@@ -401,6 +426,7 @@ for (int index = start; index < script.Length && !failed; index++)
 
 Console.WriteLine(string.Join('\n', machine.ReadTextScreen()).TrimEnd('\n'));
 Console.WriteLine(State());
+WriteLogs();
 File.WriteAllBytes(shotAt, Screenshot.Take(machine.Core).ToPng());
 File.WriteAllBytes("last.st", machine.Session.SaveState()); // where it ended, also after a failure
 if (saveAt != null && !failed)
@@ -416,22 +442,231 @@ static YATE.Core.Emulation.Debugging.TvcAddress UserRam(int at) =>
 
 async Task Run(int frames)
 {
-    if (!autoOk)
-    {
-        await machine.RunAsync(frames);
-        frame += frames;
-        return;
-    }
-
     for (int left = frames; left > 0; left -= 5)
     {
         await machine.RunAsync(Math.Min(5, left));
         frame += Math.Min(5, left);
-        if (Read(winOpen) != 0 && !machine.Session.IsTyping)
+        await Watch();
+        if (autoOk && Read(winOpen) != 0 && !machine.Session.IsTyping)
         {
             await PressOk();
         }
     }
+}
+
+// --- the score and the message boxes, watched ---------------------------------------------------
+
+// each room entered: has it sounds, and (with --sn) were its SN streams loaded (at any time of the stay)?
+void WatchRoom()
+{
+    int room = Read(roomNow);
+    if (room != lastRoom)
+    {
+        lastRoom = room;
+        roomLog.Add((frame, room, false, false, Read(symbols["PSG_TYPE"]) != 0));
+    }
+
+    if (roomLog.Count > 0)
+    {
+        var e = roomLog[^1];
+        bool sounds = Read(symbols["ROOM_SOUNDS"]) != 0;
+        bool sn = Read(symbols["PSG_BLOCK"]) != 0 || Read(symbols["PSG_BLOCK"] + 1) != 0;
+        roomLog[^1] = (e.Frame, e.Room, e.Sounds || sounds, e.Sn || sn, e.Card || Read(symbols["PSG_TYPE"]) != 0);
+    }
+}
+
+// the score's changes and the boxes seen; dropped past the frame a checkpoint goes back to
+async Task Watch()
+{
+    WatchRoom();
+    int score = Read(Vars + 3);
+    if (lastScore < 0)
+    {
+        lastScore = score;
+    }
+    else if (score != lastScore)
+    {
+        string what = $"{frame,7} room {Read(Vars),3}  {score - lastScore,3:+0;-0} -> {score,3}  line {lineNo}: {script[Math.Max(lineNo, 1) - 1].Split('#')[0].Trim()}";
+        scoreLog.Add((frame, what));
+        Console.WriteLine("     score " + what.TrimStart());
+        lastScore = score;
+    }
+
+    if (Read(winOpen) == 0)
+    {
+        lastBox = "";
+        return;
+    }
+
+    if (BoxKey() != lastBox)
+    {
+        await CheckBox();
+    }
+}
+
+void Rewind()
+{
+    scoreLog.RemoveAll(e => e.Frame > frame);
+    boxLog.RemoveAll(e => e.Frame > frame);
+    roomLog.RemoveAll(e => e.Frame > frame);
+    lastRoom = -1;
+    lastScore = Read(Vars + 3);
+    lastBox = "";
+}
+
+byte Ram(int address) => machine.Core.Memory.Peek(UserRam(address));
+
+int Sym(string name, int otherwise) => symbols.TryGetValue(name, out int at) ? at : otherwise;
+
+string BoxText()
+{
+    var text = new System.Text.StringBuilder();
+    for (int i = 0; i < 512 && Ram(0xfc00 + i) != 0; i++)
+    {
+        text.Append((char)Ram(0xfc00 + i));
+    }
+
+    return text.ToString();
+}
+
+string BoxKey() => $"{Ram(symbols["WIN_R0"])},{Ram(symbols["WIN_R1"])},{Ram(symbols["BOX_C0"])},{Ram(symbols["LINE_COUNT"])}|{BoxText()}";
+
+// the box's lines read off the video RAM: glyph cells (2 bytes a row in the 4-colour mode, ink in
+// the high nibbles) matched against the font
+async Task CheckBox()
+{
+    lastBox = BoxKey();
+    if (glyphs == null)
+    {
+        glyphs = [];
+        int first = Sym("FONT_FIRST", 32), last = Sym("FONT_LAST", 126), font = symbols["FONT_DATA"];
+        for (int c = first; c <= last; c++)
+        {
+            ulong key = 0;
+            for (int r = 0; r < 8; r++)
+            {
+                key = key << 8 | Ram(font + 8 * (c - first) + r);
+            }
+
+            glyphs.TryAdd(key, (char)c);
+        }
+    }
+
+    string text = BoxText();
+    List<string> wanted = Wrap(text, Ram(symbols["WRAP_W"])).Select(l => l.TrimEnd()).ToList();
+    List<string> seen = ReadBox();
+    for (int same = 0, waited = 0; !seen.SequenceEqual(wanted) && same < 10 && waited < 150; waited++)
+    {
+        await machine.RunAsync(1);  // (still being drawn?)
+        frame++;
+        List<string> now = Read(winOpen) != 0 ? ReadBox() : seen;
+        same = now.SequenceEqual(seen) ? same + 1 : 0;
+        seen = now;
+    }
+
+    bool ok = seen.SequenceEqual(wanted);
+    boxLog.Add((frame, Read(Vars), ok, text, seen, wanted));
+    if (!ok)
+    {
+        Console.WriteLine($"     MESSAGE DIFFERS at {frame}: \"{text.Replace("\n", "\\n")}\"");
+    }
+}
+
+List<string> ReadBox()
+{
+    int r0 = Ram(symbols["WIN_R0"]), c0 = Ram(symbols["BOX_C0"]), width = Ram(symbols["BOX_W"]) - 2;
+    var seen = new List<string>();
+    for (int i = 0; i < Ram(symbols["LINE_COUNT"]); i++)
+    {
+        var row = new System.Text.StringBuilder();
+        for (int col = c0 + 1; col < c0 + 1 + width; col++)
+        {
+            row.Append(Glyph((r0 + 2) * 4 + 8 * i, col));
+        }
+
+        seen.Add(row.ToString().TrimEnd());
+    }
+
+    return seen;
+}
+
+char Glyph(int line, int col)
+{
+    ulong key = 0;
+    for (int r = 0; r < 8; r++)
+    {
+        int at = (line + r) * 64 + 2 * col;
+        byte a = machine.Core.Memory.Peek(new YATE.Core.Emulation.Debugging.TvcAddress((ushort)at, YATE.Core.Emulation.Debugging.TvcBank.Vid0));
+        byte b = machine.Core.Memory.Peek(new YATE.Core.Emulation.Debugging.TvcAddress((ushort)(at + 1), YATE.Core.Emulation.Debugging.TvcBank.Vid0));
+        if (((a | b) & 0x0f) != 0)
+        {
+            return '#';            // not a glyph
+        }
+
+        key = key << 8 | (byte)~(a | b >> 4);   // (black on white: inverse)
+    }
+
+    return glyphs.TryGetValue(key, out char c) ? c : '#';
+}
+
+// a word wrap at width columns: a line breaks at its last space that fits, the spaces there left
+// out (a word longer than the line is cut), a line feed breaks it too; at most 19 lines
+// (window.a80's PRINT_LINES)
+static List<string> Wrap(string text, int width)
+{
+    var lines = new List<string>();
+    int at = 0;
+    while (at < text.Length && lines.Count < 19)
+    {
+        int feed = text.IndexOf('\n', at), end = feed < 0 ? text.Length : feed;
+        if (end - at <= width)
+        {
+            lines.Add(text[at..end]);
+            at = end + 1;
+            continue;
+        }
+
+        int space = text.LastIndexOf(' ', at + width, width + 1);   // (one just past the width: the line fits)
+        if (space <= at)
+        {
+            lines.Add(text.Substring(at, width));
+            at += width;
+        }
+        else
+        {
+            lines.Add(text[at..space]);
+            for (at = space; at < text.Length && text[at] == ' '; at++)
+            {
+                // (the spaces at a break left out)
+            }
+        }
+    }
+
+    return lines;
+}
+
+void WriteLogs()
+{
+    File.WriteAllLines("score.log", scoreLog.Select(e => e.Text).Append($"score {Read(Vars + 3)} of {Read(Vars + 7)}"));
+    var log = new List<string>();
+    int n = 0;
+    foreach (var box in boxLog)
+    {
+        log.Add($"#{++n} frame {box.Frame} room {box.Room}: {(box.Ok ? "ok" : "DIFFERS")}");
+        log.AddRange(box.Seen.Select(l => "  | " + l));
+        if (!box.Ok)
+        {
+            log.Add("  wanted:");
+            log.AddRange(box.Wanted.Select(l => "  > " + l));
+        }
+    }
+
+    log.Add($"{boxLog.Count} boxes, {boxLog.Count(b => !b.Ok)} differ, {boxLog.Select(b => b.Text).Distinct().Count()} different texts");
+    File.WriteAllLines("messages.log", log);
+    File.WriteAllLines("rooms.log", roomLog.GroupBy(e => e.Room).OrderBy(g => g.Key)
+        .Select(g => $"room {g.Key,3}: {(g.Any(e => e.Sounds) ? "sounds" : "no sounds")}" +
+                     (g.Any(e => e.Card) && g.Any(e => e.Sounds) ? (g.All(e => e.Sn || !e.Sounds) ? ", SN streams loaded" : ", SN streams NOT loaded") : "") +
+                     $" ({g.Count()} entries; sounds in {g.Count(e => e.Sounds)}, SN loaded in {g.Count(e => e.Sn)})"));
 }
 
 // with autook: a box still up would take the next key for itself
@@ -439,7 +674,7 @@ async Task Run(int frames)
 // at v6, or a press again would stop the walk the first one started
 async Task ArrowTaken(int wanted)
 {
-    for (int f = 0; wanted != 0 && f < 40 && (machine.Session.IsTyping || Read(symbols["CURSOR_DOWN"]) != 0); f++)
+    for (int f = 0; wanted != 0 && f < 150 && (machine.Session.IsTyping || Read(symbols["CURSOR_DOWN"]) != 0); f++)
     {
         await Run(1);
     }
@@ -455,6 +690,11 @@ async Task ClearBoxes()
 
 async Task PressOk()
 {
+    if (BoxKey() != lastBox)
+    {
+        await CheckBox();
+    }
+
     oks++;
     File.WriteAllBytes($"ok_{oks:D3}.png", Screenshot.Take(machine.Core).ToPng());
     Console.WriteLine($"     ok {oks} at {frame} (ok_{oks:D3}.png)");
@@ -514,6 +754,10 @@ string State() => $"room={Read(Vars)} score={Read(Vars + 3)} ego={Read(Ego + 1)}
 void Fail(string why)
 {
     Console.WriteLine($"FAILED at line {lineNo}: {why}");
+    foreach (string l in machine.Debugger.Log.TakeLast(40))
+    {
+        Console.WriteLine("     " + l);   // what watch / when logged up to here
+    }
     failed = true;
 }
 

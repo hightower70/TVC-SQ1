@@ -2338,6 +2338,81 @@ machine blocked his way back, and he never left. Room 48 (the
 Deltaur's lift) is tried again from a checkpoint when its droid stands
 between ego and the lift.
 
+## 19. One CAS file, the rest plain binaries; the whole walk checked (2026-12-25)
+
+**The files.** Only the program is a CAS file now: `SQ1.CAS` (made by
+TVCTape from agi.bin; `LOAD "SQ1"`, or picked in the NanoSD menu). Every
+other game file is a plain binary, `[dw N][N bytes]`: `Rnnn.BIN` (room
+units), `Mnnn.BIN` (messages), `Vnnn.BIN` (views read at room entry),
+`Snnn.BIN` (sound card streams), `Onnn.BIN` (add.to.pic pictures) and the
+overlays `AGIUI.BIN`, `AGITXT.BIN`, `AGIPIC.BIN`. The engine opens a file
+by its full name, reads N with two `CAS_CHIN` calls and the rest with
+`CAS_BKIN` (`FILE_OPEN`, `FILE_BLOCK` in loader.a80; `FILE_LEFT` counts
+down). A room unit is read with exactly N bytes after checking that it
+fits below `HEAP_END`, so the read-to-end-of-file loop is gone. Saved
+games are still written by the ROM as CAS files (`AGISAVEn.CAS`).
+
+Storage (allrooms, 327 files, 1,030,069 bytes, about 1006 KB):
+
+| files | count | bytes |
+|---|---:|---:|
+| SQ1.CAS (program) | 1 | 29,736 |
+| Rnnn.BIN | 82 | 883,135 |
+| Mnnn.BIN | 99 | 55,023 |
+| Vnnn.BIN | 57 | 26,827 |
+| Snnn.BIN | 65 | 18,469 |
+| Onnn.BIN | 20 | 13,015 |
+| overlays | 3 | 3,864 |
+
+The largest room units are R057 (18,443), R053 (18,202) and R062.
+
+**The message check.** The walk harness now checks every print box
+against the text: it reads the glyphs back from the video RAM (TEXT4:
+2 bytes a glyph row, inverse ink) and compares them with `TEXT_BUF`
+wrapped by a reference wrap (break at the last space that fits, the
+spaces at a break skipped, long words cut, at most 19 lines). It found
+two faults in `WRAP_TEXT`: a line of exactly 29 characters followed by
+a space was broken a word early ("You are startled by the sound"), and
+a double space at a break began the next line with a space. Both fixed.
+It writes messages.log (every box), score.log (every point, with its
+room and script line) and rooms.log (per room: sounds, and with `--sn`
+whether the SN streams loaded).
+
+Display texts are not boxes: the intro (logic 68) shows pre-spaced
+40-column lines with `display.v`, which the build left to the engine;
+the engine can only move a line left, so lines up to 36 long lost their
+ends. layout32.py now wraps the three intro pages again to 32 columns,
+centred (`DISPLAY_V_PAGES`; page 2 needs 17 rows for 16 messages, so its
+last message carries two lines), and shortens the credits' first line
+(`DISPLAY_V_TEXTS`). The slot machine's and the timer's `display.v`
+texts fit already. The intro also stopped after its first page:
+`sound(n, f)` did not reset f when the sound started, so once the title
+music had ended, logic 67 restarted it every cycle and skipped the rest
+of its logic (logic 68 among it). It resets f now, as AGI does.
+
+**All 202 points.** The walk now takes the 8 points it left out: the
+guard conversation in room 54 in the Sarien uniform (logic 122: "talk
+sarien" +1, "yes" to the King's Quest question +5, "kiss sarien" +1)
+and a second gas grenade in the armory (logic 51: show the card again;
+wait at the counter until the droid is back, or it shoots ego as a
+thief). Final runs from boot, one go each: 202 of 202 without a card
+(132 boxes, none wrong) and with the SN card (139 boxes, none wrong).
+
+Harness: it boots with the NanoSD menu off and types `LOAD "SQ1"` /
+`RUN`. `--sn` puts a SoundMagic card in slot 1 (the Game Card starts
+its own cartridge), waits 900 frames and sends an empty line first.
+`halt` waits until a cycle has taken its tap: room 3 runs no cycle for
+about 30 frames after its entry, and a second tap then started ego
+again. A failure prints the debugger log (`watch`, `when`).
+
+**Not in memory.** With the SN card, 19 rooms play their sounds on the
+TVC's own tone generator because their SN streams do not fit beside the
+room: 17, 18, 19, 20, 23, 24, 27, 34, 48, 49, 51, 53, 54, 62, 64, 67
+(the title music), and partly 35, 50, 70. The remedy is still 15.7
+step 9 (the streams in the video RAM). Room 70 reads its messages from
+M070.BIN; room 8 leaves out picture 80 (never seen); some views are
+read from V files at room entry.
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a
