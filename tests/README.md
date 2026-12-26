@@ -52,6 +52,10 @@ as in an earlier shot), `save FILE`,
 `dump SYMBOL LEN FILE`, `watch SYMBOL[+N] [LEN]` / `when SYMBOL [CONDITION]` + `log` (memory writes
 and code runs, through the debugger). Names: `vN fN x y room score xN yN bN mN`, `seen` (ego's
 centre on the screen), `drawn` (its drawn rectangle not empty).
+A video of a walk (YATE's recorder: Windows' H.264 and AAC, or ffmpeg if it is found): a run with
+`--tries FILE` notes the tries each checkpoint took, then the same run with `--tries FILE --video
+OUT.mp4` goes at once to the try that worked, so the video holds no failed go
+(`walk/sq1.tries` is the walkthrough's with the SN76489 card, `--sn`).
 `route.py PIC X Y X0 Y0 X1 Y1` plans a walk over a picture's control lines (fewest turns, the hidden
 columns' slide); `logicwords.py ROOM` prints a logic's parser checks with the words; `pri3.py`
 and `prirow.py` print reference and engine priority rows; `entryscan.py [ROOM ...]` lists where ego,

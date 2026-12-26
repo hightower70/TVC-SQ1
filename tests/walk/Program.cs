@@ -95,6 +95,13 @@ else
         if (diskDir == null) { machine.Session.TypeKeys(KeyboardText.Parse("RUN\n")); }   // (from a disk it is running: RUN would be keys to the game)
     }
 }
+// --video FILE.mp4: YATE's recorder (Windows' H.264 and AAC, or ffmpeg). --tries FILE: the tries each
+// checkpoint took, written by a run without the file; a run with it goes at once to the try that worked
+// (the machine is deterministic: the same state, the same delay), so the video holds no failed go.
+string triesPath = Option("--tries");
+Queue<int> triesKnown = triesPath != null && File.Exists(triesPath) ? new(File.ReadAllLines(triesPath).Select(int.Parse)) : null;
+List<int> triesTaken = [];
+var recorder = Option("--video") is string videoPath ? VideoRecorder.Start(machine.Session, videoPath) : null;
 
 const ushort Vars = 0x0200, Flags = 0x0300, Ego = 0x0348;
 string loopLabel = "";                  // the label jumped to last, and how often in a row
@@ -573,6 +580,16 @@ for (int index = start; index < script.Length && !failed; index++)
         case "checkpoint":
             checkpoint = machine.Session.SaveState();
             (checkpointLine, checkpointAutoOk, checkpointFrame, attempts) = (index, autoOk, frame, 0);
+            triesTaken.Add(0);
+            if (triesKnown != null && triesKnown.TryDequeue(out int known) && known > 0)
+            {
+                attempts = known;           // (as require does it, with the try that worked)
+                triesTaken[^1] = known;
+                machine.Session.LoadState(checkpoint);
+                Rewind();
+                Console.WriteLine($"     checkpoint: on with try {attempts + 1} (--tries)");
+                await Run(7 * attempts * attempts % 997 + attempts);
+            }
             break;
         case "require":
             // require COND [tries N]: at most N goes again from the checkpoint (default 40)
@@ -592,6 +609,7 @@ for (int index = start; index < script.Length && !failed; index++)
 
                 // as a player would: back to the checkpoint, a little later this time
                 attempts++;
+                triesTaken[^1] = attempts;
                 machine.Session.LoadState(checkpoint);
                 (autoOk, frame) = (checkpointAutoOk, checkpointFrame);
                 Rewind();
@@ -739,6 +757,15 @@ Console.WriteLine(State());
 WriteLogs();
 File.WriteAllBytes(shotAt, Screenshot.Take(machine.Core).ToPng());
 File.WriteAllBytes("last.st", machine.Session.SaveState()); // where it ended, also after a failure
+if (recorder != null)
+{
+    recorder.Stop();
+    Console.WriteLine($"video: {recorder.Path}, {recorder.Duration}, {recorder.EncoderName}, {recorder.RepeatedPictures} pictures repeated" + (recorder.Error != null ? $", {recorder.Error.Message}" : ""));
+}
+if (triesPath != null && triesKnown == null)
+{
+    File.WriteAllLines(triesPath, triesTaken.Select(t => t.ToString()));
+}
 if (saveAt != null && !failed)
 {
     File.WriteAllBytes(saveAt, machine.Session.SaveState());
