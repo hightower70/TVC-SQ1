@@ -1765,7 +1765,7 @@ checkpoint off
 autook off
 halt
 key Left 10
-until box=1 1500                # "...disintegrated by contact with the robot droid."
+until box=1 3000                # "...disintegrated by contact with the robot droid." (it wanders first)
 wait 30
 shot j9_droid.png
 key Return 10

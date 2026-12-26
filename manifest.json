@@ -18,8 +18,8 @@
       "why": "16: ego's entrances at x 2..8 (the hidden strip), the Sarien walking out at x 131..155"
     },
     "3": {
-      "offset": 22,
-      "why": "22: the add.to.pic at x 126..149 (logic 3) (tools/colcheck.py)"
+      "offset": 32,
+      "why": "32 (22..32 fit): ego coming in from the right stops at the dead crewman (add.to.pic at x 126..149) at x 150..156: in view (tests/walk/entryscan.py)"
     },
     "4": {
       "offset": 26,

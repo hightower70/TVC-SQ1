@@ -54,4 +54,6 @@ and code runs, through the debugger). Names: `vN fN x y room score xN yN bN mN`,
 centre on the screen), `drawn` (its drawn rectangle not empty).
 `route.py PIC X Y X0 Y0 X1 Y1` plans a walk over a picture's control lines (fewest turns, the hidden
 columns' slide); `logicwords.py ROOM` prints a logic's parser checks with the words; `pri3.py`
-and `prirow.py` print reference and engine priority rows. nsd's `FROM=state` starts from a state.
+and `prirow.py` print reference and engine priority rows; `entryscan.py [ROOM ...]` lists where ego,
+coming in from a side, stops in the hidden columns (walls, add.to.pic boxes, objects). nsd's
+`FROM=state` starts from a state.

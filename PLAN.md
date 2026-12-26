@@ -2180,6 +2180,12 @@ underflow on the next room change).
   the hidden columns instead was tried and dropped: rooms 9, 28, 51, 53, 57
   and 62 have their ways between on-screen places through them (room 9's
   airlock). `tests/walk/edges.walk` checks room 5's left side.
+  `tests/walk/entryscan.py` lists where ego coming in from a side stops in
+  the hidden columns: mostly sloped walls (as in AGI, now drawn at the
+  edge); an add.to.pic in rooms 3 and 5 (the dead crewman, ego stops at it
+  at x 150 / 147); one base-line row of an object in rooms 4, 6, 18 and 19.
+  Room 3's offset is 32 since (22..32 fit): ego at the crewman is in view.
+  Room 5 allows 20..22 only: ego there is drawn half at the edge.
 - Priority data reaches over `$8000` in big rooms (room 9: 5238 bytes from
   `$75BC`); it is read with U2 paged in, as it must be. A memory read from a
   debugger at a frame boundary may see the video RAM there instead.
