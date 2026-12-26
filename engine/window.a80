@@ -1186,17 +1186,23 @@ A_TEXT_SCREEN:
         ld      hl, TEXT_MODE
         ld      a, (hl)
         or      a
-        ret     nz
+        jr      nz, TS_AGAIN
         inc     (hl)
         call    TS_UNBAND
         ld      bc, TS_R0 << 8 | TS_R1
         ld      a, (TEXT_FG)
         ld      d, a
         call    BAND_OPEN
+TS_ROWS:
         xor     a                       ; the status row blank
         call    CLEAR_ROW
         ld      a, 22                   ; the input row: blank, drawn again next cycle
         jp      CLEAR_ROW
+TS_AGAIN:                               ; on the text screen already (a key in logic 68's
+        call    TS_UNBAND               ; story takes room 67 to room 69): cleared again
+        ld      bc, ROW_PLAY0 << 8 | ROW_PLAY1 + 1
+        call    TS_BLANK
+        jr      TS_ROWS
 
         ; graphics: the play field back (the status line, the input line)
 A_GRAPHICS:

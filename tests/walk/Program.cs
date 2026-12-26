@@ -23,6 +23,7 @@ using YATE.Expansion.NanoSD;
 //   checkpoint [off]       a state to go back to; require COND [tries N]: if COND does not hold, back
 //                          to the checkpoint and on a little later, at most N times (default 40)
 //   shot FILE              screenshot
+//   same FILE              fails if the screen is not as in FILE (an earlier shot; FILE.now.png then)
 //   save FILE              machine state
 //   load FILE              on from that state (made on the same medium); the checkpoint is dropped
 //   gone                   the game has left (quit): message boxes are no longer read
@@ -300,6 +301,15 @@ for (int index = start; index < script.Length && !failed; index++)
             break;
         case "shot":
             File.WriteAllBytes(rest, Screenshot.Take(machine.Core).ToPng());
+            break;
+        case "same":
+            // same FILE: the screen as in an earlier shot (the same image, so the same PNG bytes)
+            if (!Screenshot.Take(machine.Core).ToPng().AsSpan().SequenceEqual(File.ReadAllBytes(rest)))
+            {
+                File.WriteAllBytes(Path.ChangeExtension(rest, ".now.png"), Screenshot.Take(machine.Core).ToPng());
+                Fail($"same {rest}: the screen differs");
+            }
+
             break;
         case "save":
             File.WriteAllBytes(rest, machine.Session.SaveState());

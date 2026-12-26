@@ -1,0 +1,31 @@
+# The log-on screen (room 69): walk.exe FOLDER logon.walk [--sn | --disk DIR | --megacart ROM]
+# Room 69 calls text.screen. A key in room 67 goes there from the title, or from the intro story
+# (logic 68), which is already on the text screen: text.screen must clear it there too (it once
+# left the story's lines behind the prompt). Both ways the screen must be the same.
+save logon0.st
+
+# --- From the title: a key before the story (it starts at about frame 1750)
+wait 1500
+key Return 5
+until room=69 3000
+wait 100
+expect text=1
+shot logon.png
+
+# --- From the story: a key while its first page is shown
+load logon0.st
+until room=67 3000
+until f168=1 6000
+until text=1 300
+wait 200
+key Return 5
+until room=69 3000
+wait 100
+same logon.png
+mark story cleared
+
+# --- The name, and graphics back in room 2
+type Roger
+until room=2 600
+wait 100
+expect text=0 and room=2

@@ -47,7 +47,8 @@ messages and views it left in their files.
 `walk.exe FOLDER SCRIPT [--from state] [--save state] [--shot out.png]` (writes `last.st` after
 every run). Commands: `wait N`, `type TEXT`, `key NAME [N]`, `until COND [N]`, `enter ROOM [N]`,
 `expect COND`, `require COND` (else back to the last `checkpoint` and again, a little later),
-`halt`, `autook on|off` (dismiss message boxes), `show NAMES`, `shot FILE`, `save FILE`,
+`halt`, `autook on|off` (dismiss message boxes), `show NAMES`, `shot FILE`, `same FILE` (the screen
+as in an earlier shot), `save FILE`,
 `dump SYMBOL LEN FILE`, `watch SYMBOL[+N] [LEN]` / `when SYMBOL [CONDITION]` + `log` (memory writes
 and code runs, through the debugger). Names: `vN fN x y room score xN yN bN mN`.
 `route.py PIC X Y X0 Y0 X1 Y1` plans a walk over a picture's control lines (fewest turns, the hidden
