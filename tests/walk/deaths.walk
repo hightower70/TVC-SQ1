@@ -314,7 +314,9 @@ wait 100
 type buckle belt
 wait 100
 type press power button
-wait 300
+wait 30
+until v31=0 1500                # the hand back (input again; on disk it reads its views first)
+wait 20
 expect f81=0
 type move lever
 wait 300
@@ -878,7 +880,7 @@ key Right 10
 until x>=74 900
 halt
 key Right 10
-until x>=86 300
+until x>=84 300                 # (the drip may stop ego at 85)
 halt
 expect x>=84 and x<=91          # (under drip 1)
 mark room 27: under the acid

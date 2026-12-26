@@ -253,7 +253,9 @@ wait 100
 type buckle belt
 wait 100
 type press power button
-wait 300
+wait 30
+until v31=0 1500                # the hand back (input again; on disk it reads its views first)
+wait 20
 type press autonav button
 wait 300
 expect f81=1

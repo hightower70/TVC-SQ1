@@ -1,0 +1,58 @@
+        ;*********************************************************************
+        ; A room change with a floppy (ROOM_LOAD's RS_HOOK, a call only with
+        ; a VT-DOS card: init.a80). In U3 below the pending codes (DISK_U3,
+        ; copied at start: agi.a80)
+        ;*********************************************************************
+
+ICON_LINE       equ     PLAY_LINE + (PLAY_HEIGHT - ICON_ROWS) / 2
+ICON_COL        equ     (SCREEN_WIDTH - 4) / 2
+
+        ; Not on the text screen (one mode anyway): the play field cleared
+        ; (0 is black in every mode), the disk (ICON) drawn in its middle in
+        ; the 4-colour format, and the text bands' mode held (MODE_HOLD) until
+        ; the new picture is on the screen (PIC_REDRAW: MODE_FREE), so the
+        ; disk stays while the new room reads its views and sounds too. Its
+        ; mask $FD, not $FC (MODE_TEXT has bit 1 clear): ROM_DONE's LOAD_FREE
+        ; leaves it, and LOAD_SCREEN adds none over it. Destroys: A, BC, DE, HL
+ROOM_SCREEN:
+        ld      a, (TEXT_MODE)
+        or      a
+        ret     nz
+        ld      a, MODE_TEXT
+        call    MODE_HOLD
+        ld      a, $fd
+        ld      (IR_MODE_AND + 1), a
+        VID_IN
+        ld      a, PLAY_LINE
+        ld      bc, PLAY_HEIGHT << 8 | 0
+        call    FILL_LINES
+        ld      a, ICON_LINE
+        ld      c, ICON_COL
+        call    LINE_ADDR
+        ex      de, hl
+        ld      de, ICON
+        ld      b, ICON_ROWS
+RS_ROW:
+        push    bc
+        ld      b, 2
+RS_BYTE:
+        ld      a, (de)                 ; 8 pixels: 2 bytes of colour 1 (the high nibble)
+        and     $f0
+        ld      (hl), a
+        inc     hl
+        ld      a, (de)
+        rlca
+        rlca
+        rlca
+        rlca
+        and     $f0
+        ld      (hl), a
+        inc     hl
+        inc     de
+        djnz    RS_BYTE
+        ld      bc, SCREEN_WIDTH - 4
+        add     hl, bc
+        pop     bc
+        djnz    RS_ROW
+        VID_OUT
+        ret

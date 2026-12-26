@@ -66,6 +66,8 @@ FP_COUNT        ds      1               ; entries still to read
 FP_READ         ds      2               ; the pack's bytes read
 FO_ASKS         ds      1               ; FILE_OPEN: the disk prompts for this file
 DISK_NOW        ds      1               ; the disk in the drive: 0 the first, 1 the second (ui.a80)
+HOLD_LOW        ds      HOLD_LOW_SIZE   ; the floppy's disk icon and mode routines (engine/holdlow.a80,
+                                        ; copied at start: agi.a80)
 LOW_A_END:
         assert  BPE_TABLE == LOW_A
         assert  LOW_A_END <= $0b00
@@ -119,7 +121,7 @@ LOAD_STACK_TOP:
         assert  LOAD_STACK_TOP <= $16ac
 
 LOW_D           equ     LOAD_STACK_TOP  ; an SN76489 card's player (psg.a80, copied at start: agi.a80)
-        assert  PSG_CODE_END <= $16ac
+        assert  LOW_D_END <= $16ac
 
 LOW_C           equ     $1700           ; the font (FONT_DATA, copied at start: agi.a80)
         assert  FONT_DATA == LOW_C

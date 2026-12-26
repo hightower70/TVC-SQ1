@@ -109,7 +109,9 @@ wait 100
 type buckle belt
 wait 100
 type press power button
-wait 300
+wait 30
+until v31=0 1500                # the hand back (input again; on disk it reads its views first)
+wait 20
 type press autonav button
 wait 300
 expect f81=1
@@ -724,7 +726,10 @@ type kick droid                 # msg 25
 wait 30
 type fix droid                  # msg 36
 wait 30
-key Up 10                       # out to room 39 and back: the wreck is in the picture
+key Right 10                    # out to room 39 and back: the wreck is in the picture.
+until x>=103 100                # (first past the wrecked droid, o10: where it fell
+halt                            # depends on the timing, up to x 89..100 at y 95)
+key Up 10
 enter 39 1500
 wait 30
 halt

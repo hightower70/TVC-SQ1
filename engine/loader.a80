@@ -77,6 +77,8 @@ DOS_NOT_FOUND   equ     $a1             ; VT-DOS: the file is not on the disk
         ; opened). Destroys: BC, DE, HL
 FILE_OPEN:
         ld      (FO_NAME), de
+LS_HOOK:                                ; a call with a floppy (init.a80): a mode
+        ld      bc, LOAD_SCREEN         ; held while it reads (hold.a80)
         xor     a
         ld      (FO_ASKS), a
 FO_TRY:
@@ -219,6 +221,7 @@ ROM_BACK:                               ; ROM_LEAVE: the game's paging back, the
         pop     af
         ret
 ROM_DONE:
+        call    LOAD_FREE
         xor     a
         ld      (ROM_PAGE), a
         ld      a, (IRQ_VECTOR)         ; still ours (no DOS)? then nothing to do
@@ -295,6 +298,8 @@ ROOM_LOAD:
         ret     z
         ld      c, a
         push    bc
+RS_HOOK:                                ; a call with a floppy (init.a80): the field
+        ld      bc, ROOM_SCREEN         ; black, a disk on it (diskscr.a80)
         call    SOUND_STOP              ; (its notes are in the words' old place)
         pop     bc
         ld      a, c
@@ -485,6 +490,7 @@ RL_BAD:
         ; drawn again, interrupts off, VT-DOS's vector and paging back, and
         ; A = 2: retry. Only AF, BC, DE, HL may change
 DISK_ERR:
+        call    LOAD_FREE               ; (the prompt on the input band)
         ld      a, (P_SAVE)
         ld      (DE_PAGE), a
         ld      a, (IRQ_VECTOR)

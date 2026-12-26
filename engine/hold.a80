@@ -1,0 +1,35 @@
+        ;*********************************************************************
+        ; The screen while the floppy reads (with holdlow.a80 and diskscr.a80).
+        ; Copied below the program at start, after the SN76489 player (LOW_D:
+        ; agi.a80, lowram.a80); the program itself keeps only the hooks, so
+        ; the room memory stays as it was.
+        ;
+        ; VT-DOS reads with interrupts off and its own interrupt routine, so
+        ; the splits stop and the screen stays in the mode set last: half
+        ; of it drawn in the wrong mode. While a file is read the interrupt
+        ; sets one mode at every split instead (IR_MODE_AND, IR_MODE_OR:
+        ; irq.a80), so the one left on the screen is that one.
+        ;*********************************************************************
+
+        ; A file opened with a floppy (FILE_OPEN's LS_HOOK, a call only with
+        ; a VT-DOS card: init.a80), no popup, not the text screen (one mode
+        ; anyway), no hold yet (ROOM_SCREEN's): the play field's mode held,
+        ; so the picture stays right and only the text bands are garbled for
+        ; the while. ROM_DONE ends it (LOAD_FREE). Destroys: A, HL
+LOAD_SCREEN:
+        ld      a, (TEXT_MODE)
+        ld      hl, WIN_OPEN
+        or      (hl)
+        ret     nz
+        ld      a, (IR_MODE_AND + 1)
+        inc     a
+        ret     nz
+        ld      a, MODE_16
+
+        ; A = the mode to hold (mask $FC: LOAD_FREE ends it); waits until a
+        ; frame interrupt has set it. Interrupts on. Destroys: A, HL
+MODE_HOLD:
+        ld      (IR_MODE_OR + 1), a
+        ld      a, $fc                          ; (the volume bits kept)
+        ld      (IR_MODE_AND + 1), a
+        jp      WAIT_FRAME

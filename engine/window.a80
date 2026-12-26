@@ -622,6 +622,7 @@ PIC_REDRAW:
         ld      a, (TEXT_MODE)
         or      a
         ret     nz
+        call    MODE_FREE               ; (the floppy's hold after a room change: diskscr.a80)
         ld      hl, (PIC_VISUAL)
         ld      a, h
         or      l

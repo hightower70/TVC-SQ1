@@ -34,7 +34,7 @@ and makes the TVC files from them.
 | --- | --- | --- |
 | SD card (NanoSD and the like) | `deploy/sd/` | Copy the folder's files to the card and start `SQ1.CAS`. |
 | MegaCart (1 MB cartridge) | `deploy/SQ1.ROM` | The card starts the game itself. Saved games go to tape. |
-| Two 720 KB floppies (VT-DOS) | `deploy/SQ1_1.dsk`, `deploy/SQ1_2.dsk` | `LOAD "SQ1"` from disk 1. The game asks for the other disk when it needs it. |
+| Two 720 KB floppies (VT-DOS) | `deploy/SQ1_1.dsk`, `deploy/SQ1_2.dsk` | `LOAD "SQ1"` from disk 1. The game asks for the other disk when it needs it. While a room loads, the play field is black with a disk icon. |
 
 ## Keys
 

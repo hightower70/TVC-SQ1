@@ -889,6 +889,33 @@ variables. A room whose file is missing keeps the old unit unloaded
 After loading, `OBJECTS_NEW_ROOM` looks up ego's view again in the new
 unit (ego keeps its view number across rooms, as in AGI).
 
+**The screen while the floppy reads.** VT-DOS reads with interrupts off
+and with its own interrupt routine, so the mode splits stop and half of
+the screen is shown in the wrong mode. With a VT-DOS card the interrupt
+sets a single mode at every split while a file is read (`MODE_HOLD`: the
+mode byte is ANDed with `$FC` and the held mode ORed in), so the mode left
+on screen is always that one. At start `IDOS_HOOK` turns the loader's two
+hooks (`LS_HOOK`, `RS_HOOK`: `LD BC,nn`) into calls when it finds the card;
+on SD cards, NanoSD and the MegaCart nothing changes.
+- A room change (`ROOM_SCREEN`) clears the play field (0 is black in every
+  mode), draws a 16 × 15 disk icon in it in the 4-colour format, and holds
+  the text bands' mode (mask `$FD`) until the new picture is on the screen
+  (`PIC_REDRAW` calls `MODE_FREE`). The icon stays while the new room reads
+  its views and sounds.
+- Any other read (`LOAD_SCREEN`, from `FILE_OPEN`) holds 16 colours, so the
+  picture stays right and only the thin text bands look scrambled for a
+  moment. There is none while a popup is open, on the text screen (one mode
+  anyway) or over the room's hold. It ends with the ROM call (`ROM_DONE`:
+  `LOAD_FREE`) and in `DISK_ERR` (its prompt is on the input band).
+
+The routines take no room memory: they sit in free bytes copied there at
+start (`hold.a80` after the SN76489 player, up to `$16AC`; `holdlow.a80`
+after LOW_A's buffers; `diskscr.a80` in U3 between AGIPIC's variables and
+the pending codes). The program keeps only the hooks, 15 bytes. A first
+version kept the routines in the program (164 bytes): room 54's loop heap
+then overflowed twice a cycle (`HEAP_FLUSHES`) and the game ran at half
+speed there, so the walkthrough timed out.
+
 **Run.** `yate run AGI.CAS --cassette <folder of the R*.CAS files>`. The
 units are also found beside the program without `--cassette`. Sizes:
 `agi.bin` 18.0 KB (`AGI.CAS`); `R001.CAS` 11.1 KB (unit `$7166–$9C58`

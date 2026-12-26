@@ -100,6 +100,9 @@ ISH_CMP:
         jr      nz, ISH_CMP
         pop     de
         pop     hl
+        ld      a, $cd                  ; a floppy: the loader's hooks become calls (CALL;
+        ld      (LS_HOOK), a            ; they were LD BC: hold.a80, diskscr.a80)
+        ld      (RS_HOOK), a
         ld      a, i                    ; (P/V: IFF2)
         push    af
         di

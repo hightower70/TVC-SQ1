@@ -110,7 +110,15 @@ START:
         ldir
         ld      hl, PSG_IMAGE                   ; an SN76489 card's player
         ld      de, LOW_D
-        ld      bc, PSG_CODE_END - LOW_D
+        ld      bc, LOW_D_END - LOW_D
+        ldir
+        ld      hl, HOLD_LOW_IMAGE              ; the floppy's icon and mode routines
+        ld      de, HOLD_LOW
+        ld      bc, HOLD_LOW_SIZE
+        ldir
+        ld      hl, DISK_U3_IMAGE               ; and its room-change screen (U3)
+        ld      de, DISK_U3
+        ld      bc, DISK_U3_SIZE
         ldir
         call    PSG_DETECT
         xor     a
@@ -181,8 +189,23 @@ FONT_IMAGE:                             ; the font too (LOW_C)
 PSG_IMAGE:                              ; an SN76489 card's player too (LOW_D)
         disp    LOW_D
         include "engine/psg.a80"
+        include "engine/hold.a80"       ; (the floppy's mode hold)
+LOW_D_END:
         ent
         include "engine/psgdetect.a80"  ; (run at start, from here)
+HOLD_LOW_IMAGE:                         ; the floppy's: below the program (lowram.a80)
+        disp    HOLD_LOW
+        include "engine/holdlow.a80"
+HOLD_LOW_SIZE   equ     $ - HOLD_LOW
+        ent
+DISK_U3         equ     ADD_OBJ + OBJ_SIZE + 16 ; and in U3 after AGIPIC's variables, below
+        assert  DISK_U3 == PIC.PA_VARS_END      ; the pending codes (message.a80)
+DISK_U3_IMAGE:
+        disp    DISK_U3
+        include "engine/diskscr.a80"
+DISK_U3_SIZE    equ     $ - DISK_U3
+        assert  $ <= PSTACK
+        ent
         ; Logic 0's message table: loaded here, copied to the video RAM at
         ; start (its labels are offsets there), then this is transient
 VMSG_IMAGE:

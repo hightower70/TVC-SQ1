@@ -54,6 +54,10 @@ INTERRUPT_ROUTINE:
         ld      hl, (SPLIT_PTR)
         ld      a, (VOLUME_BITS)                ; mode first: the beam is close
         or      (hl)
+IR_MODE_AND:
+        and     $ff                             ; MODE_HOLD: $fc, and IR_MODE_OR the
+IR_MODE_OR:
+        or      0                               ; mode held while the floppy reads
         out     (PORT_MODE), a
         inc     hl
         ld      a, (hl)

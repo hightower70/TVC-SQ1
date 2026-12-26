@@ -1,0 +1,29 @@
+        ;*********************************************************************
+        ; The floppy's disk icon and the end of a mode hold (hold.a80): in the
+        ; free bytes after LOW_A's buffers (HOLD_LOW, lowram.a80), copied
+        ; there at start (agi.a80)
+        ;*********************************************************************
+
+ICON_ROWS       equ     15
+ICON:                                   ; a diskette, 16 x 15 pixels, 1 bit each (diskscr.a80)
+        db      $ff, $f8, $9f, $ea, $98, $69, $98, $69
+        db      $98, $61, $9f, $e1, $80, $01, $80, $01
+        db      $bf, $fd, $a0, $05, $af, $c5, $a0, $05
+        db      $af, $f5, $a0, $05, $ff, $ff
+        assert  $ - ICON == ICON_ROWS * 2
+
+        ; LOAD_SCREEN's hold ended (ROM_DONE, DISK_ERR: its prompt is on the
+        ; input band); not ROOM_SCREEN's (mask $FD). Destroys: A
+LOAD_FREE:
+        ld      a, (IR_MODE_AND + 1)
+        cp      $fc
+        ret     nz
+
+        ; The split list's modes again (also PIC_REDRAW: the picture on the
+        ; screen ends ROOM_SCREEN's hold; nothing held: no change). Destroys: A
+MODE_FREE:
+        ld      a, $ff
+        ld      (IR_MODE_AND + 1), a
+        xor     a
+        ld      (IR_MODE_OR + 1), a
+        ret
