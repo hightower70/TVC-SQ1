@@ -302,26 +302,32 @@ def main():
         pri_max = 0
         pic_lines = []
         pri_lines = []
+        pic_offset = {}
         u3_used = 0
+        own = manifest.get('room_pictures', {}).get(str(r), {})     # this room's own crop of a picture
         for p in pics:
-            if p not in pic_done:
+            key = (p, r) if str(p) in own else p
+            tag = '%03d_r%03d' % key if str(p) in own else '%03d' % p
+            if key not in pic_done:
                 vis, pri = agiread.render_picture(game.raw('PIC', p))
                 spec = P.picture_spec(manifest, p)
+                spec.update(own.get(str(p), {}))
                 packed = zx7.compress(P.visual_bytes(vis, P.column_map(spec)))
                 prle = P.priority_rle(pri)
                 ppacked = zx7.compress(prle)
-                open(os.path.join(out_dir, 'pic_%03d.zx7' % p), 'wb').write(packed)
+                open(os.path.join(out_dir, 'pic_%s.zx7' % tag), 'wb').write(packed)
                 open(os.path.join(out_dir, 'pri_%03d.zx7' % p), 'wb').write(ppacked)
-                pic_done[p] = (len(prle), spec.get('offset', 16), len(packed), len(ppacked))
+                pic_done[key] = (len(prle), spec.get('offset', 16), len(packed), len(ppacked))
                 pri_raw[p] = pri
-            praw, offset, vsize, psize = pic_done[p]
+            praw, offset, vsize, psize = pic_done[key]
+            pic_offset[p] = offset
             pri_max = max(pri_max, praw)
             u3_used += vsize + psize
-            pic_lines += ['PIC_%03d: incbin "build/pic_%03d.zx7"   ; %d bytes' % (p, p, vsize)]
+            pic_lines += ['PIC_%03d: incbin "build/pic_%s.zx7"   ; %d bytes' % (p, tag, vsize)]
             pri_lines += ['PRI_%03d: incbin "build/pri_%03d.zx7"   ; %d bytes (%d unpacked)' % (p, p, psize, praw)]
         pri_low = u3_used > U3_ROOM     # (room 27) the priority data below: draw.pic unpacks it from anywhere
         if pri_low:
-            u3_used -= sum(pic_done[p][3] for p in pics)
+            u3_used -= sum(pic_done[(p, r) if str(p) in own else p][3] for p in pics)
         else:
             pic_lines += pri_lines
         # add.to.pic grows the priority data in place (engine/addpic.a80):
@@ -403,7 +409,7 @@ def main():
         lines.append('PICS:')
         for p in pics:
             lines += ['        dw      PIC_%03d, PRI_%03d' % (p, p),
-                      '        db      %d, %d, 0, 0' % (p, pic_done[p][1])]
+                      '        db      %d, %d, 0, 0' % (p, pic_offset[p])]
         lines += ['        include "logic/logic_%03d.a80"' % n for n in logics]
         loop_max = 0
         vsize = 0

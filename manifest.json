@@ -8,6 +8,14 @@
     17,
     53
   ],
+  "room_pictures": {
+    "67": {
+      "42": {
+        "offset": 16,
+        "why": "the credits (logic 67, views 202..208) on the space picture: centred at 16; rooms 42, 63, 64 keep its 28"
+      }
+    }
+  },
   "pictures": {
     "1": {
       "offset": 16,
@@ -242,8 +250,8 @@
       "why": "26: the keypad's digits (reposition.to x 113, logic 65) (tools/colcheck.py)"
     },
     "67": {
-      "offset": 22,
-      "why": "22: o2 and o5, the title's wide parts (logic 67) (tools/colcheck.py)"
+      "offset": 16,
+      "why": "16: the logo centred (AGI x 34..126). colcheck lists o2 (45..155) and o5 by their widest cels, but what they draw is inside the logo's columns"
     },
     "70": {
       "offset": 0,
