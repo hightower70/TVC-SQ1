@@ -2172,7 +2172,14 @@ underflow on the next room change).
   screen and it walks sideways, the engine repeats its steps until it is back
   in view, at an edge or blocked (`HIDDEN_STRIP`): ego cannot be stopped in
   the hidden columns (room 9's airlock route goes through them).
-  `tests/walk/route.py` plans walks with that rule.
+  `tests/walk/route.py` plans walks with that rule. Since 2026-12-26 ego is never
+  unseen: where it stops in those columns (an edge without an exit, a wall,
+  walking up or down there) it is drawn with its centre at the screen's
+  edge, half of it showing (EGO_IN_VIEW moves O_X for SPRITE_UPDATE only and
+  puts it back: edges, posn tests and walls stay AGI's). Keeping ego out of
+  the hidden columns instead was tried and dropped: rooms 9, 28, 51, 53, 57
+  and 62 have their ways between on-screen places through them (room 9's
+  airlock). `tests/walk/edges.walk` checks room 5's left side.
 - Priority data reaches over `$8000` in big rooms (room 9: 5238 bytes from
   `$75BC`); it is read with U2 paged in, as it must be. A memory read from a
   debugger at a frame boundary may see the video RAM there instead.

@@ -1,0 +1,59 @@
+# The screen's edges: walk.exe FOLDER edges.walk [--sn | --disk DIR | --megacart ROM]
+# from a folder holding sq1.walk's states (arcada2.st) for the same medium and build.
+# The screen shows 128 of AGI's 160 columns. Walking sideways into the hidden columns, ego is
+# taken through them at once (to the room's edge, a wall, or back into view); where it stops
+# there (no exit, or walking up or down in them), it is drawn with its centre at the screen's
+# edge: half of it shows (it once stood unseen). Its own place stays AGI's.
+# Room 5 (offset 22) has no exit on the left; its floor goes on into the hidden columns.
+
+# --- As sq1.walk: room 4's elevator down, right into room 2, its elevator up to room 5
+load arcada2.st
+autook on
+checkpoint
+key Right 10
+enter 4 1800
+wait 10
+until x>=34 300
+halt
+key Up 10
+until y>=149 900
+wait 30
+checkpoint
+key Right 10
+enter 2 1800
+require v64<30
+key Right 10
+until x>=27 300
+halt
+checkpoint
+key Up 10
+enter 5 900
+wait 20
+require v64<=50                 # (room 5 rolls for a Sarien too)
+halt
+checkpoint off
+expect seen=1
+
+# --- Left along the bottom: ego stops at the room's edge, in the hidden columns, and is drawn
+key Down 10
+until y>=145 300
+halt
+key Left 10
+wait 150
+expect room=5 and seen=0 and drawn=1
+shot edge_room5.png
+mark room 5's left edge
+key Up 10                       # up and down in the hidden columns: still drawn
+wait 30
+halt
+expect seen=0 and drawn=1
+key Down 10
+wait 20
+halt
+expect seen=0 and drawn=1
+
+# --- And right again: back into view
+key Right 10
+wait 50
+halt
+expect room=5 and seen=1 and drawn=1

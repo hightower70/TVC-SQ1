@@ -41,7 +41,9 @@ using YATE.Expansion.NanoSD;
 // boxes go to messages.log, every change of the score (room, script line) to score.log.
 // COND: vN, fN (a flag, = 1 / = 0), x, y (ego), room, score, box (a message box open), rom (a ROM
 // call running), megacart, disk (the medium), drive (the disk in it), text (the text screen), input
-// (the characters typed on the input line), band (text bands open: the status screen), with = != < > <= >=; "and" joins conditions.
+// (the characters typed on the input line), band (text bands open: the status screen), seen (ego's
+// centre on the screen: 128 of 160 columns), drawn (ego's drawn rectangle not empty), with = != <
+// > <= >=; "and" joins conditions.
 // Each command prints a line; at the end (or at a failure) the text screen, the state and a screenshot.
 string folder = args[0];
 string[] script = File.ReadAllLines(args[1]);
@@ -1076,12 +1078,14 @@ byte ReadCpu(int address) => machine.Core.Memory.Read((ushort)address);
 int Value(string name) => name switch
 {
     _ when kept.ContainsKey(name) => kept[name],
-    "x" => Read(Ego + 1),
+    "x" => EgoX(),
     "y" => Read(Ego + 2),
     "room" => Read(Vars),
     "score" => Read(Vars + 3),
     "pc" => machine.Core.Cpu.Registers.PC,
     "control" => Read(symbols["PLAYER_CONTROL"]), // 1: the keys steer ego
+    "drawn" => Read(Ego + 9) != 0 ? 1 : 0,       // ego's drawn rectangle is not empty (O_OBW)
+    "seen" => (byte)(EgoX() + Read(Ego + 20) / 2 - Read(symbols["MAP_OFFSET"])) < 128 ? 1 : 0, // ego's centre on the screen (128 of 160 columns)
     "typing" => machine.Session.IsTyping ? 1 : 0, // keys still queued
     "box" => Read(winOpen) != 0 ? 1 : 0,        // a message box is open
     "text" => Read(symbols["TEXT_MODE"]) != 0 ? 1 : 0, // the text screen (help, status)
@@ -1125,7 +1129,11 @@ bool Holds(string cond)
     return true;
 }
 
-string State() => $"room={Read(Vars)} score={Read(Vars + 3)} ego={Read(Ego + 1)},{Read(Ego + 2)}";
+string State() => $"room={Read(Vars)} score={Read(Vars + 3)} ego={EgoX()},{Read(Ego + 2)}";
+
+// ego's x: while the engine draws it moved into view (EGO_IN_VIEW, a frame waited out in the
+// sprite update), its own x is in EGO_X
+int EgoX() => symbols.TryGetValue("EGO_SHIFT", out int sh) && Read(sh) != 0 ? Read(symbols["EGO_X"]) : Read(Ego + 1);
 
 void Fail(string why)
 {

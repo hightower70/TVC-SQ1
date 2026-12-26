@@ -92,6 +92,7 @@ MegaCart and disk:
 | `deaths.walk`, `death.walk` | Every death the game's logic can reach. |
 | `saves.walk`, `controls.walk`, `help.walk`, `misc.walk` | Saving, the keys, the help screen, the speed words, the inventory, quitting. |
 | `logon.walk` | The log-on screen, reached from the title and from the intro story. |
+| `edges.walk` | Ego in the hidden columns (a room has no exit there) is still drawn at the screen edge. |
 | `disk1.walk`, `diskerr.walk`, `savefail.walk` | Disk swaps, a missing disk, saving onto a write-protected disk. |
 
 To build the harness, check out YATE in a folder named `YATE` beside this repository (or

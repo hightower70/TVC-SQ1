@@ -2093,10 +2093,15 @@ UO_NEXT:
         ld      a, (DRAW_SKIP)          ; behind time (cycle.a80): the objects
         or      a                       ; keep their changes for the next cycle
         jr      nz, UO_DRAWN
+        call    EGO_IN_VIEW             ; (ego drawn at least half on the screen)
         call    SPRITE_UPDATE           ; (loops unpacked as drawn: CEL_PTR)
         ld      a, (POOL_PEND)
         or      a
         call    nz, POOL_RETRY
+        ld      a, (EGO_X)              ; its own x again
+        ld      (OBJ_TABLE + O_X), a
+        xor     a
+        ld      (EGO_SHIFT), a
 UO_DRAWN:
         ld      ix, OBJ_TABLE           ; the places now (collisions)
         ld      b, OBJ_MAX
@@ -2377,6 +2382,38 @@ HS_LOOP:
         pop     bc
         djnz    HS_LOOP
         ret
+
+        ; Ego in the hidden columns (walking up or down there, an edge without
+        ; an exit, a wall there) would not be seen: for drawing, its x is
+        ; moved so that its centre is on the screen (half of it shows at the
+        ; edge). Its own x is kept in EGO_X and put back after the drawing:
+        ; edges, posn tests and walls stay AGI's. Destroys: A, C, IX
+EGO_IN_VIEW:
+        ld      ix, OBJ_TABLE
+        ld      a, (ix + O_X)
+        ld      (EGO_X), a
+        ld      a, (ix + O_W)
+        srl     a
+        ld      c, a                    ; w / 2
+        ld      a, (MAP_OFFSET)
+        sub     c                       ; the least x: offset - w / 2
+        jr      c, EV_RIGHT             ; (none: the screen starts at the picture's edge)
+        cp      (ix + O_X)
+        jr      c, EV_RIGHT
+        jr      EV_SET
+EV_RIGHT:
+        ld      a, (MAP_OFFSET)         ; the most: offset + 127 - w / 2
+        add     a, 127
+        sub     c
+        cp      (ix + O_X)
+        ret     nc
+EV_SET:
+        ld      (ix + O_X), a
+        ld      (EGO_SHIFT), a          ; (non-zero: a debugger reads EGO_X)
+        ret
+
+EGO_X           db      0
+EGO_SHIFT       db      0               ; O_X is the drawing's now
 
 UP_NX           dw      0
 UP_NY           dw      0
