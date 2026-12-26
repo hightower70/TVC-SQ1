@@ -211,6 +211,8 @@ DISK_U3_SIZE    equ     $ - DISK_U3
 VMSG_IMAGE:
         disp    0
         include "logic/vmsgs.a80"
+HELP_VMSGS:                             ; the help screen's messages (its M file: logic 0
+        incbin  "M092.BIN", 2           ; calls it in any room; one read, not one a line)
 VMSG_SIZE       equ     $
         ent
         assert  VMSG_SIZE <= $1000      ; (message.a80: a table below $1000 is in the video RAM)

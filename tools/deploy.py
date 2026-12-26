@@ -34,7 +34,7 @@ DISK2_ROOMS = {34, 35, 36, 37, 38, 39, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 5
                57, 58, 59, 60, 61, 62, 63, 64, 65, 70, 71, 75}
 BOTH_ROOMS = {0, 13, 77, 92}        # start and restart, the escape pod (also on the way back), the death screens
 ROOM0_FILES = ['M104.BIN',          # room 0 has no unit: logic 0 calls logic 104 there, its messages from the file
-               'M092.BIN', 'M100.BIN']     # (and in every room the help and the death: manifest build.file_messages)
+               'M100.BIN']     # (and in every room the death: manifest build.file_messages; the help's are in agi.a80)
 SAVE_SLOTS = 9                      # root entries left for saved games (AGISAVE1..9)
 ROOT_ENTRIES = 112
 DISK_KB = 713                       # data clusters of 1 KB

@@ -39,6 +39,7 @@ TEXT_BUF        equ     $fc00                   ; U3: the message as text (0-ter
 TEXT_BUF_END    equ     $fe00
 PSTACK          equ     $ff80                   ; U3: pending codes (one 256-byte page)
 MSG_DEPTH       equ     4
+HELP_LOGIC      equ     92                      ; its messages in the video RAM (HELP_VMSGS)
 STRING_LEN      equ     40
 STRING_COUNT    equ     5                       ; SQ1 uses s0..s4
 
@@ -248,10 +249,10 @@ MF_FIND:
 MF_RAM:
         ld      a, c
         or      a
-        jr      z, MF_NONE
+        jp      z, MF_NONE
         call    GET_BYTE                ; count
         cp      c
-        jr      c, MF_NONE
+        jp      c, MF_NONE
         call    GET_BYTE                ; the logic: its file
         ld      (MF_LOGIC), a
         ld      b, 0
@@ -313,7 +314,15 @@ MF_HELD:
         ret     c                       ; (no room)
         ld      de, (MSG_TOP)
         push    de
-        ldir
+MF_COPY:                                ; (GET_BYTE: the help's are in the video RAM)
+        call    GET_BYTE
+        ld      (de), a
+        inc     de
+        dec     bc
+        ld      a, b
+        or      c
+        jr      nz, MF_COPY
+        ld      (MSG_VRAM), a
         ld      (MSG_TOP), de
         pop     hl
         or      a
@@ -322,7 +331,12 @@ MF_FILE:
         pop     de
         pop     bc
         ld      a, (MF_LOGIC)
-        jp      MSG_LOAD
+        cp      HELP_LOGIC              ; the help screen's: in the video RAM, from
+        jp      nz, MSG_LOAD            ; start (agi.a80), not read line by line
+        ld      a, 1
+        ld      (MSG_VRAM), a
+        ld      hl, VMSG_ADDR + HELP_VMSGS
+        jr      MF_HELD
 MF_NONE:
         xor     a
         ld      (MSG_VRAM), a
