@@ -118,6 +118,8 @@ if (diskDir != null && from != null)
         .InvokeWithPath!(Path.GetFullPath(Path.Combine(diskDir, $"SQ1_{diskIn + 1}.dsk")));
 }
 int foName = Sym("FO_NAME", -1);
+int modeHoldAt = Sym("IR_MODE_AND", -1);
+const int LoadingMax = 20000;
 string lastFile = "";                   // the last game file FILE_OPEN had (the disk prompts')
 int rsAsked = Sym("UI.RS_ASKED", -1), sgName = Sym("UI.SG_NAME", -1), ovlDelta = Sym("OVL_DELTA", -1);
 const int DiskWatchFrom = 1500;         // (before the game has cleared it, DISK_NOW holds what BASIC left)
@@ -210,7 +212,7 @@ for (int index = start; index < script.Length && !failed; index++)
             continue;
         }
         case "wait":
-            await Run(int.Parse(rest));
+            await RunGame(int.Parse(rest));
             break;
         case "type":
         case "typeword":                // without Enter: `key Return` sends it when the time is right
@@ -258,10 +260,11 @@ for (int index = start; index < script.Length && !failed; index++)
             string cond = m.Groups[1].Value;
             int limit = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 1500;
             int waited = 0;
-            while (!Holds(cond) && waited < limit)
+            for (int all = 0; !Holds(cond) && waited < limit && all < limit + LoadingMax; all++)
             {
+                bool loading = Loading();
                 await Run(1);           // every frame: ego is stopped where the condition first holds
-                waited += 1;
+                waited += loading ? 0 : 1;   // (a floppy's reads do not count: Loading)
             }
 
             if (!Holds(cond) && checkpoint != null)
@@ -287,10 +290,11 @@ for (int index = start; index < script.Length && !failed; index++)
             bool sawNew = false;
             bool In() => Read(Vars) == room && Read(roomNow) == room && Value("f5") == 0
                 && (sawNew || Read(symbols["CL_WAITED"]) != 0);
-            while (!In() && waited < limit)
+            for (int all = 0; !In() && waited < limit && all < limit + LoadingMax; all++)
             {
+                bool loading = Loading();
                 await Run(1);
-                waited += 1;
+                waited += loading ? 0 : 1;
                 sawNew |= Read(Vars) == room && Value("f5") != 0;
             }
 
@@ -782,6 +786,22 @@ return failed ? 1 : 0;
 // the user RAM at a CPU address (U0..U3), whatever is paged in there now
 static YATE.Core.Emulation.Debugging.TvcAddress UserRam(int at) =>
     new((ushort)(at & 0x3fff), (YATE.Core.Emulation.Debugging.TvcBank)((int)YATE.Core.Emulation.Debugging.TvcBank.U0 + ((at >> 14) & 3)));
+
+// A floppy read is running (a ROM call, or a room's screen held until its picture is shown,
+// diskscr.a80): YATE gives the drives their access times, so a room takes far longer than from
+// an SD card. Frames read like that do not count for wait, until and enter (at most LoadingMax
+// of them, so a read that never ends still fails): the scripts' frames are the game's.
+bool Loading() => diskDir != null && (Read(symbols["ROM_PAGE"]) != 0 || modeHoldAt >= 0 && Read(modeHoldAt + 1) == 0xfd);
+
+async Task RunGame(int frames)
+{
+    for (int all = 0; frames > 0 && all < frames + LoadingMax; all++)
+    {
+        bool loading = Loading();
+        await Run(1);
+        frames -= loading ? 0 : 1;
+    }
+}
 
 async Task Run(int frames)
 {
