@@ -709,6 +709,12 @@ for (int index = start; index < script.Length && !failed; index++)
         {
             // ego stops: its direction (v6: 1 up, 3 right, 5 down, 7 left) pressed again
             string[] arrows = ["", "Up", "Up", "Right", "Right", "Down", "Down", "Left", "Left"];
+            int modeHold = Sym("IR_MODE_AND", -1);
+            for (int f = 0; f < 3000 && (Read(symbols["ROM_PAGE"]) != 0 || modeHold >= 0 && Read(modeHold + 1) != 0xff); f++)
+            {
+                await Run(1);           // a room still being read (a floppy's: its access times; the
+            }                           // screen is held until its picture is shown, diskscr.a80)
+
             for (int f = 0; f < 600 && Read(symbols["PLAYER_CONTROL"]) == 0; f++)
             {
                 await Run(1);           // the game walks ego (a room's entrance): the keys wait for it

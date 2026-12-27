@@ -1,6 +1,6 @@
 # A read with no disk in the drive: the engine's own "Insert disk N and press a key." on the input
 # line (VT-DOS's disk-error routine, loader.a80: DISK_ERR), a key with the drive still empty asks
-# again, the disk back and a key: the read goes on. A room's file and a message file (help).
+# again, the disk back and a key: the read goes on. A room's file; the help screen reads nothing.
 #   walk.exe FOLDER diskerr.walk --disk DIR
 
 # --- Start: credits, the log-on, the alarm (as sq1.walk)
@@ -33,20 +33,18 @@ expect rom=0 and room=1 and box=0 and input=0
 shot nodisk_back.png
 mark room 1 read
 
-# --- Help's messages (M092.BIN) with the drive empty
+# --- The help screen with the drive empty: its messages are in memory (agi.a80: HELP_VMSGS),
+# so nothing is read and no disk is asked for
 autook off
 eject
 key Alt+1 10
-until rom=1 600
+until text=1 300
 wait 100
-shot nodisk_help.png
-insert 1
-key Return 10
-until rom=0 600
-wait 100
+expect rom=0 and text=1
 shot nodisk_helpscreen.png
+insert 1
 key Return 10
 wait 100
 expect room=1 and box=0 and rom=0
 autook on
-mark help read
+mark help without a read

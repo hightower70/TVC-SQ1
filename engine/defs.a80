@@ -9,6 +9,11 @@ P_SAVE          equ     $0003           ; mirror of port $02 (the ROM IRQ restor
 IRQ_VECTOR      equ     $0038           ; IM 1 entry, in U0
 OS_EDITOR_OUT   equ     $0b0a           ; the ROM's device for class 2 output (the editor: 2)
 OS_COLD_FLAG    equ     $0b22           ; $ff: the next reset initialises everything (as power on)
+OS_BORDER_COLOR equ     $0b4f           ; the ROM's border colour: the SD cards' ROMs flash the border from it
+                                        ; while they read (NanoSD: +2/-2, +4/-4 writing; TVC256k++: blue
+                                        ; stripes unless bit 0 is set)
+OS_BORDER_QUIET equ     $05             ; bits 0 and 2 are no colour (the border's are 7, 5, 3, 1): black,
+                                        ; the TVC256k++ quiet, the NanoSD's reads only dark blue ($07, $03)
 VIDEOMEM        equ     $8000           ; video RAM when paged into LAP2
 
 ; Ports
