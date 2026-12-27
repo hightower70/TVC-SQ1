@@ -122,6 +122,7 @@ def packed_loop(loop, tables, dark_grey=7):
     cels = []
     for (w, h, tc, rows) in loop:
         ttc = tvc_colour(tc, dark_grey)
+        assert w % 2 == 0 or w <= 157, 'an odd width over 157: CEL_FLIP mirrors it in CF_TMP (79 bytes: lowram.a80)'
         trows = [[tvc_colour(p, dark_grey) for p in row] for row in rows]
         data = bytearray((w, h, 0x80 | tables.index(ttc), tvc_byte(ttc, ttc), 0))
         data += byte_rows(trows, w, ttc, False)

@@ -1386,7 +1386,8 @@ CEL_FLIP:
         inc     hl
         inc     hl
         ld      a, (hl)
-        ld      (CF_PAD), a             ; (the byte before CF_TMP)
+        ld      (CF_PAD), a             ; (the byte before CF_TMP: lowram.a80; an odd
+        ;                                 width's last right pixel comes from it)
         inc     hl
         inc     hl
         ld      a, c
@@ -1467,7 +1468,6 @@ CF_NEXT:
 
 CF_ODD          db      0
 CF_NB           db      0
-CF_PAD          db      0
 
         ; Empties the heap: every object loses its loop and odd-x cel (the
         ; ones drawn later unpack theirs again: CEL_PTR). Keeps IX

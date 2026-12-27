@@ -106,7 +106,8 @@ WORD_TEXT       ds      PARSE_MAX + 1   ; %w: a word, 0-terminated
 
         ; object.a80
 DV_TABLE        ds      3 * DV_MAX      ; db view, dw its data
-CF_TMP          ds      80              ; one row (cels are up to 160 pixels)
+CF_PAD          ds      1               ; CEL_FLIP: the cel's transparent byte, right before CF_TMP
+CF_TMP          ds      79              ; one row of an odd width up to 157 (view2tvc.py checks; SQ1's widest: 115)
 
         ; text.a80, inventory.a80
 NUM_BUFFER      ds      4
