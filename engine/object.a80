@@ -92,11 +92,19 @@ HEAP_PTR        dw      PRI_BUF         ; first free byte
 HEAP_FLUSHES    dw      0               ; times it was emptied (tests)
 
         macro   ARG_OBJ                 ; IX = the object the next argument names
-        ld      a, (hl)
-        inc     hl
-        call    OBJ_IX
+        call    OBJ_ARG
         endm
 
+        ; IX = the object the next argument (HL) names; A = it. Keeps BC, DE
+ARG_VAR_R:                              ; (logic.a80's ARG_VAR: A = the variable it names)
+        ld      e, (hl)
+        inc     hl
+        ld      d, high(VARS)
+        ld      a, (de)
+        ret
+OBJ_ARG:
+        ld      a, (hl)
+        inc     hl
         ; A = object number -> IX. Keeps BC, DE, HL
 OBJ_IX:
         push    hl
@@ -260,7 +268,20 @@ SHOW_SPRITE:
         or      (ix + O_VIEW + 1)
         ret     z
         call    ALLOC_SAVE
+        jr      c, SS_SHOW
+        bit     OF_DRAWN, (ix + O_FLAGS) ; on the screen (a bigger view):
+        jr      z, SS_WAIT
+        call    POOL_PACK               ; the pool packed now and tried again, then
+        call    ALLOC_SAVE              ; without the priority caches: on the screen
+        jr      c, SS_SHOW              ; (the Sarien raising his gun: view 15) it
+        ld      hl, PK_SHRINK           ; stays shown, not hidden for a cycle
+        inc     (hl)
+        call    POOL_PACK
+        ld      hl, PK_SHRINK
+        dec     (hl)
+        call    ALLOC_SAVE
         jr      nc, SS_WAIT
+SS_SHOW:
         ld      a, (ix + O_FLAGS)
         or      (1 << OF_ACTIVE) | (1 << OF_CHANGED)
         and     ~(1 << OF_HIDE)
@@ -789,6 +810,14 @@ VL_BACK:
 VL_NONE:
         ld      hl, 0
         ret
+
+        ; Carry: VL_LEN bytes fit below VIEW_LOW and above PIC_DATA +
+        ; LOOP_NEED, no lower (psg.a80: a room's music only where the loops
+        ; keep their room; room 67 thrashed and its heap ran over). HL =
+        ; where they go
+VL_ABOVE_LOOPS:
+        call    LOOP_FLOOR
+        jp      VR_FLOOR
 
         ; Carry: VL_LEN bytes fit below VIEW_LOW, above the unit and above
         ; PIC_DATA + LOOP_NEED. HL = where they go

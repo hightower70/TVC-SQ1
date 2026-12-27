@@ -26,6 +26,8 @@ PORT_IRQ_ACK    equ     $07
 PORT_KBD_READ   equ     $58
 PORT_PAL0       equ     $60
 PORT_PAL1       equ     $61
+PORT_PAL2       equ     $62             ; (text: display's green, set at start)
+PORT_PAL3       equ     $63             ; (and cyan)
 CRTC_ADDRESS    equ     $70
 CRTC_DATA       equ     $71
 

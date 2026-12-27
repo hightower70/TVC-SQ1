@@ -200,10 +200,9 @@ DICT_MATCH:
         ld      a, h
         or      l
         ret     z
-        VID_IN                          ; the words: in the video RAM (ROOM_LOAD)
+        call    VIDEO_IN                ; the words: in the video RAM (ROOM_LOAD)
         call    DM_WALK
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 DM_WALK:
         ld      hl, WORDS_VADDR
         ld      c, 0

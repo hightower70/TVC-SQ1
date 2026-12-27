@@ -714,7 +714,7 @@ until v68=36 1500               # it stops...
 until f67=0 1500                # ...and blows up: "You hear some zapping and popping."
 wait 30
 show x10 y10
-require x10<125 tries 10
+require x10<101 tries 10        # (seen, and past it at x 113 below)
 checkpoint off
 mark room 36 (green droid)
 shot room36_wreck.png

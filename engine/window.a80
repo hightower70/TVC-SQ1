@@ -44,7 +44,8 @@ BAND_COUNT      db      0               ; open bands (0: nothing to clip)
 WIN_OPEN        db      0               ; a popup is open: its rows
 WIN_R0          db      0
 WIN_R1          db      0
-TEXT_FG         db      PAL_WHITE       ; set.text.attribute: the ink of display bands
+TEXT_FG         db      PAL_WHITE       ; set.text.attribute: display's ink (saved games keep it)
+TEXT_NIB        db      $f0             ; its glyph colour: 1 (the band's, white), 2 green, 3 cyan
 TEXT_MODE       db      0               ; text.screen: the text band over the play field
 LINE_COUNT      db      0
 LINE_MAX        db      0               ; the longest line
@@ -267,7 +268,7 @@ BAND_OPEN:
         ld      a, d
         ld      (BO_INK), a
         call    BAND_SAVE
-        VID_IN
+        call    VIDEO_IN
         ld      a, b
 BO_HIDE:
         push    af
@@ -288,7 +289,7 @@ BO_HIDDEN:
         inc     a
         cp      c
         jr      c, BO_HIDE
-        VID_OUT
+        call    VIDEO_OUT
         ld      a, c
         dec     a
         ld      c, a                    ; the last 2-colour row + 1
@@ -339,7 +340,7 @@ BC_TEXT:
         jr      c, BC_TEXT
         pop     bc
         push    bc
-        VID_IN
+        call    VIDEO_IN
         ld      a, b                    ; rows no band shows any more: blank
 BC_HIDE:
         push    af
@@ -364,7 +365,7 @@ BC_KEEP:
         inc     a
         cp      c
         jr      c, BC_HIDE
-        VID_OUT
+        call    VIDEO_OUT
         ld      hl, BAND_COUNT
         dec     (hl)
         call    SPLITS_BUILD
@@ -534,9 +535,9 @@ RK_TAKE:
         ex      de, hl
         ld      de, PRI_SPAN
         ld      bc, 4 * SCREEN_WIDTH
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         pop     af
         ifdef   GAME_OBJECTS
         call    ROW_UNDER_OBJECTS
@@ -586,9 +587,9 @@ RB_ROW:
         call    ROW_VADDR
         ld      hl, PRI_SPAN
         ld      bc, 4 * SCREEN_WIDTH
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         ld      hl, SLOT_LIVE           ; the last one: VIEW_LOW back up
         dec     (hl)
         ret     nz
@@ -633,11 +634,11 @@ PIC_REDRAW:
         call    HIDDEN_OUT              ; the hidden rows' text into their slots
         xor     a                       ; the others' text into the group buffer
         call    NS_KEEP
-        VID_IN
+        call    VIDEO_IN
         ld      hl, (PIC_VISUAL)
         ld      de, VIDEOMEM + PLAY_LINE * SCREEN_WIDTH
         call    dzx7_turbo
-        VID_OUT
+        call    VIDEO_OUT
         ld      a, 1                    ; and back (before ADD_REPLAY: it draws
         call    NS_KEEP                 ; through the group buffer; hidden rows are
         call    ADD_REPLAY              ; not blitted over)
@@ -661,11 +662,11 @@ PR_BLANK:
         dec     (hl)
         jr      PR_BLANK_NEXT
 PR_BLANK_ROW:
-        VID_IN
+        call    VIDEO_IN
         pop     af
         push    af
         call    ROW_BLANK
-        VID_OUT
+        call    VIDEO_OUT
 PR_BLANK_NEXT:
         pop     af
         inc     a
@@ -707,9 +708,9 @@ NSK_ROW:
         ex      de, hl                  ; (into the buffer)
 NSK_COPY:
         ld      bc, 4 * SCREEN_WIDTH
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         pop     de
         inc     d
 NSK_NEXT:
@@ -839,9 +840,9 @@ ROW_SWAP:
         ex      de, hl                  ; the row -> PRI_SPAN
         ld      de, PRI_SPAN
         ld      bc, 4 * SCREEN_WIDTH
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         pop     de
         pop     hl
         push    hl
@@ -852,9 +853,9 @@ ROW_SWAP:
         pop     de                      ; the group buffer -> the row
         ld      hl, GROUP_BUF
         ld      bc, 4 * SCREEN_WIDTH
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         pop     de                      ; PRI_SPAN -> the slot
         ld      hl, PRI_SPAN
         ld      bc, 4 * SCREEN_WIDTH
@@ -1162,7 +1163,7 @@ WIN_CLOSE:
         call    BAND_CLOSE
         pop     bc
 TS_BLANK:                               ; rows B .. C - 1 blank. Destroys: A, DE, HL
-        VID_IN
+        call    VIDEO_IN
         ld      a, b
 TSB_ROW:
         push    af
@@ -1171,8 +1172,7 @@ TSB_ROW:
         inc     a
         cp      c
         jr      c, TSB_ROW
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ;---------------------------------------------------------------------
         ; text.screen: AGI's 40 x 25 text screen. Here a text band over the
@@ -1191,8 +1191,7 @@ A_TEXT_SCREEN:
         inc     (hl)
         call    TS_UNBAND
         ld      bc, TS_R0 << 8 | TS_R1
-        ld      a, (TEXT_FG)
-        ld      d, a
+        ld      d, PAL_WHITE
         call    BAND_OPEN
 TS_ROWS:
         xor     a                       ; the status row blank
@@ -1230,7 +1229,7 @@ TS_UNBAND:
 
         ; The box and its text into the open window's band
 DRAW_BOX:
-        VID_IN
+        call    VIDEO_IN
         ld      a, (WIN_R0)
         inc     a
         add     a, a
@@ -1409,8 +1408,7 @@ DBX_TEXT:
         jr      nz, DBX_TEXT
         xor     a
         ld      (TEXT_INVERSE), a
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
 DB_TOP          db      0
 DB_BOT          db      0
@@ -1659,15 +1657,18 @@ DISPLAY_CHAR:
         jr      z, DC_DRAW
         call    DISPLAY_BAND
 DC_DRAW:
-        VID_IN
+        call    VIDEO_IN
         ld      a, (DC_COL)
         ld      c, a
         ld      a, b
         call    LINE_ADDR
+        ld      a, (TEXT_NIB)
+        ld      (PG_INK + 1), a
         ld      a, (DC_CHAR)
         call    PUT_GLYPH
-        VID_OUT
-        ret
+        ld      a, $f0
+        ld      (PG_INK + 1), a
+        jp      VIDEO_OUT
 
 DC_CHAR         db      0
 DC_COL          db      0
@@ -1687,9 +1688,8 @@ DISPLAY_BAND:
         jr      nz, DBD_OPEN
         ld      (hl), 1
         push    bc
-        ld      a, (TEXT_FG)
-        ld      d, a
-        call    BAND_OPEN
+        ld      d, PAL_WHITE            ; (green, cyan: colours 2, 3, the same
+        call    BAND_OPEN               ; band: room 31's planet screen)
         pop     bc
 DBD_OPEN:
         ld      a, b
@@ -1766,13 +1766,12 @@ CR_PLAY:
         add     a, a
         ld      b, a
 CR_BLANK:
-        VID_IN
+        call    VIDEO_IN
         ld      a, b
         ld      b, 8
         ld      c, 0
         call    FILL_LINES
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; The play field's display bands and the popup go (show.pic, new.room).
         ; Rows 23 and 24 stay: they are below the play field in AGI.
@@ -1796,16 +1795,18 @@ A_SET_TEXT_ATTRIBUTE:
         ARG
         push    hl
         ld      a, b
-        ld      b, PAL_GREEN
+        ld      bc, PAL_GREEN << 8 | $0f
         cp      2
         jr      z, STA_SET
-        ld      b, PAL_CYAN
+        ld      bc, PAL_CYAN << 8 | $ff
         cp      3
         jr      z, STA_SET
-        ld      b, PAL_WHITE
+        ld      bc, PAL_WHITE << 8 | $f0
 STA_SET:
         ld      a, b
         ld      (TEXT_FG), a
+        ld      a, c
+        ld      (TEXT_NIB), a
         ret
 
         ;---------------------------------------------------------------------
@@ -1865,7 +1866,7 @@ STU_DRAW:
         call    PUT_DECIMAL
         xor     a
         ld      (de), a
-        VID_IN
+        call    VIDEO_IN
         ld      a, STATUS_LINE
         ld      b, 8
         ld      c, TEXT_SOLID
@@ -1887,8 +1888,7 @@ STU_ON:
         call    PRINT_AT
         xor     a
         ld      (TEXT_INVERSE), a
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; Copies the 0-terminated HL to DE (without the 0). Destroys: A
 COPY_STR:

@@ -3061,6 +3061,61 @@ ego is still in the elevator, so he "is unable to see anyone" and leaves
 (the game's own ending there).
 
 
+## 30. Room 6's console, the Sarien's gun and the planet screen (2026-12-28)
+
+**Room 6's console** (the bay door): ego walking along the console left
+his leg's white on its front. His group there (ego, the console's
+screen, two pods: 36 bytes wide, so a 64-byte stride and 32-line strips)
+is drawn in two strips each cycle. A save area holds its rectangle's
+rows from the top at its width; strip 1 saved the new rows before strip
+2 restored the old ones, and when the rectangle grew (a 33-line cel after
+a 32-line one, 6 bytes wide after 4) the new rows landed on old rows not
+yet restored. STRIP_ORDER (sprite.a80) compares, per member, the bytes the
+first strip saves, (S + 1 - NY) * NBW, with where the old rows after it
+start, (S + 1 - OY) * OBW; if they overlap the group goes through the same
+strips bottom up, which is then safe. 144 bytes.
+
+**The Sarien raising his gun** (view 14 -> 15): view 15 needs bigger
+buffers; the pool's top had no room, so he was hidden and got them only
+after the next update, about 12 frames unseen. SHOW_SPRITE now packs the
+pool at once and tries again, then without the priority caches (what
+POOL_RETRY did after the update); ALLOC_SAVE already carries the saved
+background into the new buffer, so he stays on the screen.
+
+**The planet screen** (logic 111 in the pod): its texts alternate cyan
+and green row by row. Each band had one ink (palette entry 1), so every
+colour change was a split: 12 interrupts, more than MAX_SPLITS, and the
+title and the last line lost their bands (shown as 16-colour bytes).
+display's green and cyan now draw in colours 2 and 3 of the 4-colour
+mode (PORT_PAL2/3, set at start; PUT_GLYPH's PG_INK, set.text.attribute's
+TEXT_NIB) and every display band is white in entry 1, so the screen is two
+bands. SQ1 uses only white, green and cyan for display.
+
+**Bytes**: VID_IN / VID_OUT in the resident engine became calls to
+VIDEO_IN / VIDEO_OUT (screen.a80), ARG_VAR and ARG_OBJ call ARG_VAR_R /
+OBJ_ARG: about 370 bytes. Room 67's margin: 161 -> 320 with all of it.
+
+**Two bugs the bigger heap showed** (the game start on SN and the
+MegaCart: room 8, score 148, garbage variables):
+- With more heap, room 67's psg music went to the heap's top through
+  VL_ROOM's fallback, below the room's LOOP_NEED; the heap thrashed and
+  memory broke. PR_HEAP now uses VL_ABOVE_LOOPS (object.a80): music only
+  where the room's loops keep their room, else none.
+- A bottom-up group (STRIP_ORDER) stepped its strips up by STRIP_MAX
+  below D_Y0: the top strip started above the group, and GROUP_FILL
+  copied with a wrapped address into the variables (the credits' views).
+  The step now stops at D_Y0 (SU_NEXT_UP).
+- SHOW_SPRITE packs the pool at once only for an object on the screen;
+  a new one waits for POOL_RETRY as before (less packing).
+
+**Walks**: sq1.walk saved flats.st the moment the score reached 115,
+sometimes before the dealer's box opened (the next key only closed it);
+it waits now. offpath.walk took the droid's wreck at x 89..100; at 104
+it stood above ego's way up, so it retries for x < 101. In the armory
+sq1.walk now walks down to y 126 (the water strip) before the counter:
+at y 125 the counter stopped ego on the MegaCart.
+
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

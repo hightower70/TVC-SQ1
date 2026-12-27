@@ -68,7 +68,8 @@ PA_CHAR:
         ifdef   TEXT4
         ; A - character, DE - line address + text column (0..31): the 8 x 8
         ; glyph in 2 bytes of the 4-colour line (ink: colour 1, the high
-        ; nibble). Columns from 32 are not drawn. Destroys: A, B, DE, HL
+        ; nibble; display's green and cyan: colours 2 and 3, PG_INK). Columns
+        ; from 32 are not drawn. Destroys: A, B, DE, HL
 PUT_GLYPH:
         sub     FONT_FIRST
         cp      FONT_LAST - FONT_FIRST + 1
@@ -104,16 +105,14 @@ PG8_MASK:
         and     $ff                     ; (TEXT_DIM, turned each row: a dither)
         xor     c
         push    af
-        and     $f0
-        ld      (de), a
+        call    PG_NIB
         inc     de
         pop     af
         rlca
         rlca
         rlca
         rlca
-        and     $f0
-        ld      (de), a
+        call    PG_NIB
         dec     de
         ld      a, (PG8_MASK + 1)
         rrca
@@ -128,6 +127,20 @@ PG8_NEXT:
         djnz    PG8_ROW
 PG8_OUT:
         pop     bc
+        ret
+PG_NIB:                                 ; A's high nibble: 4 pixels of the ink
+        and     $f0
+        ex      de, hl
+        ld      (hl), a
+        rrca
+        rrca
+        rrca
+        rrca
+        or      (hl)
+PG_INK:
+        and     $f0                     ; colour 1; $0f: 2; $ff: 3 (display: TEXT_NIB)
+        ld      (hl), a
+        ex      de, hl
         ret
 
         ;---------------------------------------------------------------------

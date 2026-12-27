@@ -19,7 +19,7 @@
         ; from the file when its sound starts (PSG_FIND: room 70). Where not
         ; even that fits, they go into the heap below VIEW_LOW, as a view
         ; from a file does (object.a80), if the room's views from files
-        ; still fit. A sound not there (no card, no room left) plays on the
+        ; still fit and the heap keeps the room's LOOP_NEED (VL_ABOVE_LOOPS). A sound not there (no card, no room left) plays on the
         ; TVC's own generator (sound.a80). The card is found at start by
         ; psgdetect.a80.
         ;*********************************************************************
@@ -129,7 +129,7 @@ PR_HEAP:
         add     hl, de
         jr      c, PR_CLOSE
         ld      (VL_LEN), hl
-        call    VL_ROOM
+        call    VL_ABOVE_LOOPS          ; (not below the room's loops: music can go)
         jr      nc, PR_CLOSE
         ld      hl, (VIEW_LOW)          ; yes: the block at the top
         ld      de, (PR_LEN)

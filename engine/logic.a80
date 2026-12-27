@@ -14,10 +14,7 @@
         endm
 
         macro   ARG_VAR                 ; A = the variable the next argument names. Destroys DE
-        ld      e, (hl)
-        inc     hl
-        ld      d, high(VARS)
-        ld      a, (de)
+        call    ARG_VAR_R
         endm
 
 CUR_MSGS        dw      0               ; messages of the running logic

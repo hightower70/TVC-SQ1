@@ -130,6 +130,10 @@ START:
         out     (PORT_PAL0), a
         ld      a, PAL_WHITE
         out     (PORT_PAL1), a
+        ld      a, PAL_GREEN            ; display's other inks in the text bands
+        out     (PORT_PAL2), a
+        ld      a, PAL_CYAN
+        out     (PORT_PAL3), a
         ld      a, MODE_2
         out     (PORT_MODE), a
         VID_IN                                  ; (from here to START_END: below $8000)

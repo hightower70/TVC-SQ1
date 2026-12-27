@@ -449,9 +449,9 @@ CV_SHORT:
         push    hl
         ld      hl, MSG_BUF
         ld      bc, (CV_COUNT)
-        VID_IN
+        call    VIDEO_IN
         ldir
-        VID_OUT
+        call    VIDEO_OUT
         pop     hl
         ex      (sp), hl                ; HL = still to copy, the source on the stack
         ld      bc, (CV_COUNT)

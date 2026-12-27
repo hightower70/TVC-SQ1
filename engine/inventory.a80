@@ -125,7 +125,7 @@ IT_NO:
 
         ; The name of item E into TEXT_BUF (from ITEM_VNAMES). Destroys: A, DE, HL
 ITEM_NAME_BUF:
-        VID_IN
+        call    VIDEO_IN
         ld      d, 0
         ld      hl, ITEM_VNAMES + 1
         add     hl, de
@@ -143,15 +143,13 @@ INB_COPY:
         inc     de
         or      a
         jr      nz, INB_COPY
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; TEXT_BUF at line A, column C (in TEXT_INVERSE). Destroys: A, B, DE, HL
 PRINT_BUF:
         ld      b, a
-        VID_IN
+        call    VIDEO_IN
         ld      a, b
         ld      hl, TEXT_BUF
         call    PRINT_AT
-        VID_OUT
-        ret
+        jp      VIDEO_OUT

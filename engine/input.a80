@@ -319,7 +319,7 @@ INPUT_TAIL:
         ld      a, (INPUT_ON)
         or      a
         ret     z
-        VID_IN
+        call    VIDEO_IN
         ld      a, (INPUT_COL0)
         ld      hl, INPUT_LEN
         add     a, (hl)
@@ -348,13 +348,12 @@ IT_CURSOR:
         inc     de
         ld      a, " "
         call    PUT_GLYPH
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; Row 22 drawn again: the prompt (string 0), the line and the cursor;
         ; blank without accept.input. Destroys: A, BC, DE, HL
 INPUT_SHOW:
-        VID_IN
+        call    VIDEO_IN
         ld      a, PROMPT_LINE
         ld      b, 8
         ld      c, 0
@@ -375,8 +374,7 @@ INPUT_SHOW:
         ld      a, (CURSOR_CHAR)
         call    PUT_GLYPH
 IS_DONE:
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ;---------------------------------------------------------------------
         ; The commands

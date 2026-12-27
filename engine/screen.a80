@@ -106,3 +106,16 @@ TXT_SCORE       db      "Score:0 of 202", 0
 TXT_SOUND       db      "Sound:on", 0
 TXT_PROMPT      db      ">", 0
         endif
+
+        ;---------------------------------------------------------------------
+        ; The video RAM paged in at $8000 (VID_IN) or out (VID_OUT), as calls.
+        ; Destroys A
+VIDEO_OUT:
+        ld      a, P_U0_U1_U2_U3
+        jr      VIDEO_SET
+VIDEO_IN:
+        ld      a, P_U0_U1_VID_U3
+VIDEO_SET:
+        ld      (P_SAVE), a
+        out     (PORT_PAGE), a
+        ret

@@ -403,6 +403,9 @@ SU_COMPOSE:
         ; holds its width (a line never crosses a 256-byte page); the lines
         ; the buffer holds at that stride; a taller group goes in strips
         call    GROUP_STRIDE
+        xor     a
+        ld      (STRIP_UP), a
+        ld      (STRIP_FIRST), a
         ld      a, (D_Y0)
         ld      (STRIP_Y0), a
         ld      b, a                            ; a group in strips anyway: its
@@ -415,15 +418,21 @@ SU_COMPOSE:
         jr      nc, SU_STRIP
         call    GB_LINES_LEFT
         cp      4
-        jr      c, SU_STRIP
+        jr      c, SU_ORDER
         ld      (STRIP_FIRST), a
+SU_ORDER:
+        call    STRIP_ORDER
 SU_STRIP:
         ; this strip: STRIP_Y0 .. min(D_Y1, STRIP_Y0 + STRIP_MAX - 1)
-        ld      hl, STRIP_FIRST                 ; (or STRIP_FIRST lines)
-        ld      a, (hl)
-        ld      (hl), 0
+        ; (STRIP_FIRST lines if not 0 and it starts at D_Y0)
+        ld      a, (STRIP_Y0)
+        ld      hl, D_Y0
+        cp      (hl)
+        ld      a, (STRIP_FIRST)
+        jr      nz, SU_STRIP_M
         or      a
         jr      nz, SU_STRIP_N
+SU_STRIP_M:
         ld      a, (STRIP_MAX)
 SU_STRIP_N:
         dec     a
@@ -446,6 +455,16 @@ SU_STRIP_END:
         ld      (CLIP_Y1), a
         ld      a, 1
 SU_STRIP_SET:
+        ld      hl, STRIP_UP                    ; bottom up: the last strip starts at D_Y0
+        bit     0, (hl)
+        jr      z, SU_STRIP_L
+        ld      a, (CLIP_Y0)
+        ld      hl, D_Y0
+        sub     (hl)
+        cp      1
+        sbc     a, a
+        and     1
+SU_STRIP_L:
         ld      (STRIP_LAST), a
         ; its place in the group buffer, else the pending rectangles onto
         ; the screen first and the buffer is empty: after a frame interrupt,
@@ -620,13 +639,99 @@ SU_AGAIN:
         res     OF_DONE, (ix + O_FLAGS)
         call    FOR_OBJECTS_NEXT
         jr      nz, SU_AGAIN
+        ld      a, (STRIP_UP)
+        or      a
+        jr      nz, SU_NEXT_UP
         ld      a, (CLIP_Y1)
         inc     a
+        jr      SU_NEXT_SET
+SU_NEXT_UP:
+        ld      a, (STRIP_Y0)                   ; (the strips above: STRIP_MAX lines,
+        ld      hl, STRIP_MAX                   ; the top one from D_Y0: its STRIP_FIRST)
+        sub     (hl)
+        ld      hl, D_Y0
+        jr      c, SU_NEXT_TOP
+        cp      (hl)
+        jr      nc, SU_NEXT_SET
+SU_NEXT_TOP:
+        ld      a, (hl)
+SU_NEXT_SET:
         ld      (STRIP_Y0), a
         jp      SU_STRIP
 SU_GROUP_END:
         call    TARGET_RESET
         jp      SU_GROUP
+
+        ; A group in strips goes top down, or bottom up (the same strips)
+        ; if a member's save rows in the first strip would land on old rows
+        ; the second still restores. A save area holds the rectangle's rows
+        ; from its top at its width: the first strip (lines .. S) saves the
+        ; new rows NY..S, (S + 1 - NY) * NBW bytes from the start; the old
+        ; rows S + 1.. start at (S + 1 - OY) * OBW. Bottom up is safe where
+        ; top down is not. Seen in room 6: ego along the console (a 33-line
+        ; cel after a 32-line one, 6 bytes wide after 4) smeared its white
+        ; bar down. Destroys: A, BC, DE, HL, IX
+STRIP_ORDER:
+        ld      a, (STRIP_FIRST)
+        or      a
+        jr      nz, SO_FIRST
+        ld      a, (STRIP_MAX)
+SO_FIRST:
+        ld      hl, D_Y0
+        add     a, (hl)
+        ld      c, a                            ; C = S + 1
+        call    FOR_OBJECTS_START
+SO_OBJ:
+        ld      a, (ix + O_FLAGS)
+        cpl
+        and     (1 << OF_IN) | (1 << OF_DRAWN)
+        jr      nz, SO_NEXT
+        ld      a, (ix + O_OY)                  ; old rows below S?
+        add     a, (ix + O_OH)
+        dec     a
+        cp      c
+        jr      c, SO_NEXT
+        ld      a, c                            ; the new rows' bytes in the first strip
+        sub     (ix + O_NY)
+        jr      c, SO_NEXT
+        ld      e, (ix + O_NBW)
+        call    MUL8                            ; (keeps C, E)
+        push    hl
+        ld      a, c                            ; where the old rows S + 1.. start
+        sub     (ix + O_OY)
+        ld      hl, 0
+        jr      c, SO_OLD
+        ld      e, (ix + O_OBW)
+        call    MUL8
+SO_OLD:
+        pop     de
+        or      a
+        sbc     hl, de
+        jr      c, SO_UP
+SO_NEXT:
+        call    FOR_OBJECTS_NEXT
+        jr      nz, SO_OBJ
+        ret
+SO_UP:                                          ; bottom up: from the last strip's start
+        ld      a, c                            ; (S + 1, then STRIP_MAX lines each)
+        ld      hl, STRIP_MAX
+SO_LAST:
+        ld      b, a
+        add     a, (hl)
+        jr      c, SO_SET
+        ld      c, a
+        ld      a, (D_Y1)
+        cp      c
+        ld      a, c
+        jr      nc, SO_LAST
+SO_SET:
+        ld      a, b
+        ld      (STRIP_Y0), a
+        ld      a, 1
+        ld      (STRIP_UP), a
+        ret
+
+STRIP_UP        db      0               ; 1: this group's strips bottom up (STRIP_ORDER)
 
         ; The group's stride (GSTRIDE, GSHIFT): the smallest of 8, 16, 32,
         ; 64 bytes that holds its width (a line never crosses a 256-byte
@@ -689,11 +794,10 @@ GROUP_FILL:
         call    DIRTY_SIZE                      ; A = bytes
         pop     bc
         push    af
-        VID_IN
+        call    VIDEO_IN
         pop     af
         call    RECT_COPY
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; The strip in the group buffer listed for SPRITE_BLIT; the buffer's
         ; next free byte after it. Destroys: A, BC, DE, HL
@@ -1195,7 +1299,7 @@ EO_NEXT:
         ; gone (add.to.pic). Destroys: A, BC, DE, HL, IX
 ERASE_ALL:
         call    SPRITE_BLIT                     ; (what is pending first)
-        VID_IN
+        call    VIDEO_IN
         ld      hl, DRAW_ORDER + 2 * OBJ_MAX - 2
         ld      b, OBJ_MAX
 EA_OBJ:
@@ -1250,7 +1354,7 @@ EA_NEXT:
         dec     hl
         pop     bc
         djnz    EA_OBJ
-        VID_OUT
+        call    VIDEO_OUT
         jp      SPRITE_FORGET
         endif
 
@@ -1340,11 +1444,10 @@ RECT_SAVE:
         ex      de, hl                  ; HL = the screen
         pop     de
         ld      b, (ix + O_NH)
-        VID_IN
+        call    VIDEO_IN
         ld      a, (ix + O_NBW)
         call    COPY_TO_LINEAR
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; Packed at HL -> object IX's new rectangle on the screen. Destroys: A, BC, DE, HL
 RECT_RESTORE:
@@ -1354,11 +1457,10 @@ RECT_RESTORE:
         call    VADDR                   ; DE = the screen
         pop     hl
         ld      b, (ix + O_NH)
-        VID_IN
+        call    VIDEO_IN
         ld      a, (ix + O_NBW)
         call    COPY_FROM_LINEAR
-        VID_OUT
-        ret
+        jp      VIDEO_OUT
 
         ; Stride 64 -> packed. HL - source, DE - destination, A - width, B - rows
         ; Destroys: A, BC, DE, HL
@@ -2426,7 +2528,7 @@ SPRITE_BLIT:
         ld      de, SB_KEEP
         ld      bc, 4
         ldir
-        VID_IN
+        call    VIDEO_IN
         ld      a, (BLIT_COUNT)
         ld      hl, BLIT_TAB
 SB_LOOP:
@@ -2456,7 +2558,7 @@ SB_NEXT:
         dec     a
         jr      nz, SB_LOOP
         ld      (BLIT_COUNT), a
-        VID_OUT
+        call    VIDEO_OUT
         ld      hl, GROUP_BUF                   ; the group buffer is free again
         ld      (GB_NEXT), hl
         ld      hl, SB_KEEP

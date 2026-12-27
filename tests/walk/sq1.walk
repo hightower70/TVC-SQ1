@@ -992,6 +992,7 @@ until v58=7 12000
 wait 30
 type yes
 until score=115 900
+wait 100                        # (his "Glad we could do business" closed first)
 save flats.st
 
 # --- Into the bar (room 70): its door is a signal line at x 107, y 110..119.
@@ -1394,7 +1395,7 @@ wait 100
 type look in pocket
 wait 60
 key Down 10
-until y>=120 900
+until y>=126 900                # (the water strip: at y 125 the counter blocks the way)
 halt
 key Right 10
 until x>=103 900
@@ -1438,7 +1439,7 @@ key Right 10
 enter 51 3000
 wait 100
 key Down 10
-until y>=120 900
+until y>=126 900                # (the water strip: at y 125 the counter blocks the way)
 halt
 key Right 10
 until x>=103 900
