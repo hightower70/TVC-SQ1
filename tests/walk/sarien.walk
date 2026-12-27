@@ -1,0 +1,166 @@
+# The Sarien who comes in to shoot ego (logic 103) in the cropped Arcada rooms 4, 2 and 5:
+# he must stop inside the 128 shown columns (manifest logic_patches 103), then shoot.
+#   walk.exe FOLDER sarien.walk [--sn | --disk DIR | --megacart ROM]
+# From the start as sq1.walk goes to arcada1.st; each room is tried until a Sarien comes
+# (v64 rolled above 50 in its first cycle, and ego where logic 103 wants him).
+
+# --- Start: credits, the log-on, the alarm
+wait 1500
+key Return 200
+until room=69 3000
+wait 300
+type Roger
+until room=2 600
+wait 300
+autook on
+
+# --- Arcada, room 2: from the closet door left into the Data Archive (room 1)
+key Left 10
+until room=1 1500
+wait 30
+halt
+
+# The scientist only comes on the second visit: out to room 2 and back
+key Right 10
+until room=2 600
+wait 30
+halt
+key Left 10
+until room=1 600
+wait 30
+halt
+key Down 10                     # out of his way to the middle of the room
+until y>=118 200
+halt
+until v51=2 3000                # he has collapsed
+wait 50
+key Up 10                       # close to him: 98..130, 102..115
+until y<=111 200
+halt
+key Left 10
+until x<=122 200
+halt
+type look at man
+until score=2 900
+
+# The console: 74..88, 104..108
+key Left 10
+until x<=84 300
+halt
+key Up 10
+until y<=106 200
+halt
+type look at screen
+wait 100
+type astral body
+until f35=1 2500                # the arm has brought the cartridge
+type get cartridge
+until score=7 900
+save sarien1.st
+
+# --- To room 3 as sq1.walk goes (room 4 rolls no Sarien for ego from room 1 or above y 80)
+key Left 10
+until x<=28 900
+halt
+key Down 10
+until y>=112 200
+halt
+wait 60
+checkpoint
+key Left 10
+until room=4 300
+until x>100 400
+require v64<30
+wait 20
+halt
+key Left 10
+until x<=138 200
+halt
+key Down 10
+until y>=66 200
+halt
+key Left 10
+until room=3 1800
+until x>100 400
+wait 20
+halt
+# --- Room 2's lower corridor from room 4's elevator (sq1.walk's way, no Sarien in 4):
+# ego at the left, so he comes from the right (x 134 -> 128 with offset 16; was 150 -> 144)
+checkpoint
+key Right 10
+enter 4 1800
+require v64<30
+wait 10
+until x>=34 300
+halt
+key Up 10
+until y>=149 900
+wait 30
+save sarien2.st
+checkpoint
+key Right 10
+enter 2 1800
+require v64>50 tries 100
+key Right 10
+until x>=27 300
+halt
+until v231>0 1500               # (logic 103: he is drawn)
+require v231>0 tries 100
+checkpoint off
+wait 40
+shot sarien2.png
+expect x11>=16
+expect x11<=133
+until v130>0 900
+expect v130>0
+
+# --- Room 4's lower corridor back from room 2 (ego at its right): he comes from the left
+# (x 27 -> 33 with offset 26; AGI's 1 -> 7 was in the hidden columns)
+load sarien2.st
+checkpoint
+key Right 10
+enter 2 1800
+require v64<30
+key Right 10
+until x>=27 300
+halt
+checkpoint
+key Left 10
+enter 4 1800
+require v64>50 tries 100
+halt
+until v231>0 1500               # (logic 103: he is drawn)
+require v231>0 tries 100
+checkpoint off
+wait 40
+shot sarien4.png
+expect x11>=26
+expect x11<=143
+until v130>0 900
+expect v130>0
+
+# --- Room 5 from room 2's elevator (ego left of x 75): he comes from the right
+# (x 140 -> 134 with offset 22; was 150 -> 144, 6 columns hidden)
+load sarien2.st
+checkpoint
+key Right 10
+enter 2 1800
+require v64<30
+key Right 10
+until x>=27 300
+halt
+checkpoint
+key Up 10
+enter 5 900
+wait 20
+require v64>50 tries 100
+halt
+until v231>0 1500               # (logic 103: he is drawn)
+require v231>0 tries 100
+checkpoint off
+wait 40
+shot sarien5.png
+expect x11>=22
+expect x11<=139
+until v231=0 1500               # ego still in the elevator: "Unable to see anyone here, the
+expect v130=0                   # alien leaves to search elsewhere" (the game's own)

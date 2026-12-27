@@ -3039,6 +3039,28 @@ in B: reads it from room 35 on and shows no prompt. YATE answers an
 empty drive at once; a real drive's time-out is not measured.
 
 
+## 29. The Sarien at Arcada's cropped edges (2026-12-27)
+
+Logic 103 brings a Sarien in to shoot ego in rooms 2, 4, 5 and 7: he is
+placed at x 1 or 150 and walks 6 columns in, which in AGI's 160 columns
+is just inside the screen. With the crops (offsets 16, 26 and 22) he
+stood in the hidden columns, shot from there, and only the bolt and the
+death were seen. The manifest's new `logic_patches` changes bytes of a
+logic's code before logic2z80.py compiles it (each with the old value,
+checked): logic 103's entry x values become offset + 1 and offset + 118,
+as far inside the shown 128 columns as AGI's were inside its 160 (room 2:
+17 / 134, room 4: 27 / 144, room 5: 140). Room 7 (offset 0) brings him
+from x 1 only. The logic tests the room before each value, so one patch
+serves every room's copy; no run-time cost.
+
+sarien.walk tries each room until the Sarien comes (v64 rolled above 50
+on entry; room 4 rolls only for ego coming in below y 80 and not from
+room 1, so it is tried on the way back from room 2) and checks his x 40
+frames after he is drawn: rooms 2 and 4 then die by his shot, room 5's
+ego is still in the elevator, so he "is unable to see anyone" and leaves
+(the game's own ending there).
+
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

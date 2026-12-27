@@ -454,9 +454,15 @@ def relax(lines):
     return lines
 
 
+PATCHES = {}    # logic -> {offset: (old, new)}: manifest build.logic_patches (main)
+
+
 def compile_logic(game, num):
-    data = game.raw('LOGIC', num)
+    data = bytearray(game.raw('LOGIC', num))
     length = data[0] | data[1] << 8
+    for at, (old, new) in PATCHES.get(num, {}).items():
+        assert data[2 + at] == old, 'logic %d at %#x: %d, not %d' % (num, at, data[2 + at], old)
+        data[2 + at] = new
     c = Compiler(num, data[2:2 + length], messages_of(data, 2 + length))
     return c.compile(), c
 
@@ -478,6 +484,8 @@ def main():
         import roomunits
         nums = roomunits.build_logics(game, build)   # resident + the rooms' (call trees)
         Compiler.with_text = build.get('messages', True)
+        for n, p in build.get('logic_patches', {}).items():
+            PATCHES[int(n)] = {int(at, 16): tuple(v) for at, v in p['bytes'].items()}
         import msgpack
         Compiler.msgpack = msgpack
         Compiler.pairs = msgpack.table(game)

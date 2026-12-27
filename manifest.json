@@ -344,6 +344,19 @@
       100
     ],
     "file_messages_why": "resident logics whose messages no room carries (read from M092/M100.BIN when shown): logic 0 calls the help screen (92) and the death (100) from any room, and 1.4 KB in every room file did not fit the MegaCart and the disks",
+    "logic_patches": {
+      "103": {
+        "why": "the Sarien who comes in to shoot ego (rooms 2, 4, 5, 7) is placed at x 1 or 150 and walks 6 px in: in the cropped rooms that is in the hidden columns. Moved as far inside the shown columns (offset + 1 and offset + 118) as AGI's were inside its 160: room 2 (offset 16), room 4 (26), room 5 (22); room 7 (0) comes in from x 1 or not at all from the right. Offsets in the logic's code: old, new",
+        "bytes": {
+          "0x83": [1, 17],
+          "0x8b": [150, 134],
+          "0x9d": [150, 134],
+          "0xc7": [150, 144],
+          "0xcd": [1, 27],
+          "0xdf": [150, 140]
+        }
+      }
+    },
     "split_views": [
       121
     ],
