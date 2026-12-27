@@ -543,6 +543,35 @@ for (int index = start; index < script.Length && !failed; index++)
             frame = until;
             break;
         }
+        case "profile":
+        {
+            // profile on: measure every instruction from here; profile FILE: the routines (the nearest
+            // symbol below each address), the slowest first, by their own time and with what they call
+            if (rest == "on")
+            {
+                machine.Debugger.ClearProfile();
+                machine.Debugger.IsProfiling = true;
+                break;
+            }
+            machine.Debugger.IsProfiling = false;
+            var named = symbols.Where(e => !e.Key.Contains('.') && e.Value < 0x10000).GroupBy(e => e.Value)
+                .Select(g => (At: g.Key, Name: g.OrderBy(e => e.Key.Length).First().Key)).OrderBy(e => e.At).ToArray();
+            int[] ats = named.Select(e => e.At).ToArray();
+            string Group(YATE.Core.Emulation.Debugging.TvcAddress a)
+            {
+                int i = Array.BinarySearch(ats, (int)a.Address);
+                i = i >= 0 ? i : ~i - 1;
+                return i >= 0 ? named[i].Name : "?";
+            }
+            var prof = machine.Debugger.Profiler;
+            var outp = new List<string> { $"T-states {prof.TotalTStates}, interrupts {prof.GetInterruptTStates()}", "-- own time" };
+            outp.AddRange(prof.GetEntries(40, Group).Select(e => $"{e.Percent,6:F2}% {e.TStates,12} {e.Count,7} {e.Name}"));
+            outp.Add("-- with what they call");
+            outp.AddRange(prof.GetEntries(40, Group, YATE.Core.Emulation.Debugging.ProfileOrder.Total)
+                .Select(e => $"{e.TotalPercent,6:F2}% {e.TotalTStates,12} {e.Count,7} {e.Name}"));
+            File.WriteAllLines(rest, outp);
+            break;
+        }
         case "stopat":
         {
             // stopat SYMBOL|hex FRAMES FILE [CONDITION]: runs until the code there runs (or FRAMES), then the last
