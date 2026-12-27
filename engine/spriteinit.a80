@@ -1,0 +1,73 @@
+        ;*********************************************************************
+        ; The sprite engine's tables in U3, built once at start (agi.a80:
+        ; START, transient: the loop heap takes this after). Nothing else
+        ; writes them, so a restart keeps them.
+        ;*********************************************************************
+
+        ; The byte cels' mask tables: for table t (transparent colour c) and
+        ; any screen byte d, BYTE_MASKS[t * 256 + d] has the bits of the
+        ; pixels of d that have colour c
+BYTE_MASKS_INIT:
+        ld      hl, BYTE_TABLE_COLOURS
+        ld      d, high(BYTE_MASKS)
+        ld      a, BYTE_TABLES
+        or      a
+        ret     z
+        ld      b, a
+BMI_TABLE:
+        push    bc
+        ld      a, (hl)
+        inc     hl
+        push    hl
+        rlca
+        rlca
+        rlca
+        rlca                                    ; colour bits I G R B at 7..4
+        ld      c, 0
+        ld      b, 4
+BMI_SPREAD:
+        rla
+        rl      c
+        sla     c
+        djnz    BMI_SPREAD                      ; C = I.G.R.B. (the left pixel)
+        ld      b, c
+        srl     b                               ; B = .I.G.R.B (the right pixel)
+        ld      e, 0
+BMI_BYTE:
+        ld      a, e
+        and     $aa
+        cp      c
+        ld      l, 0
+        jr      nz, BMI_RIGHT
+        ld      l, $aa
+BMI_RIGHT:
+        ld      a, e
+        and     $55
+        cp      b
+        ld      a, l
+        jr      nz, BMI_STORE
+        or      $55
+BMI_STORE:
+        ld      (de), a
+        inc     e
+        jr      nz, BMI_BYTE
+        inc     d
+        pop     hl
+        pop     bc
+        djnz    BMI_TABLE
+        ret
+
+        ; COLOUR16[c << 4] = colour c in both pixels of a byte
+COLOUR16_INIT:
+        ld      hl, COLOUR_BYTES
+        ld      de, COLOUR16
+        ld      b, 16
+C16_LOOP:
+        ld      a, (hl)
+        ld      (de), a
+        inc     hl
+        ld      a, e
+        add     a, 16
+        ld      e, a
+        djnz    C16_LOOP
+        ret

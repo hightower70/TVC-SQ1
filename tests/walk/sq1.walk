@@ -184,7 +184,7 @@ type get gadget
 until score=16 900
 
 # --- The airlock button at the bottom (54..97 x 142..159, all of ego inside), then the
-# airlock at the left. Columns 128.. are off the screen here: a sideways step there goes on
+# airlock at the left. Columns 144.. are off the screen here: a sideways step there goes on
 # until ego is blocked, at an edge or back in view (the engine's HIDDEN_STRIP); route.py
 # knows. Behind the airlock: room 8, the shuttle bay.
 key Right 10
@@ -1379,6 +1379,9 @@ wait 30
 if y<60 then goto liftout
 key Right 10
 enter 49 1500
+if y<64 then key Down 10        # (a guard, logic 119, may stop on ego's baseline at the
+if y<64 then until y>=64 100    # far end, x 135 y 61: he walks below it)
+halt
 key Right 10
 enter 50 1500                   # (ego crosses room 49 first: about 800-900 frames)
 key Right 10

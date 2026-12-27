@@ -39,6 +39,9 @@ RESTORE_ROOM:
         call    WIN_PLAY_CLEAR
         ld      hl, SAVE_POOL           ; the room's buffers and views: none yet
         ld      (POOL_PTR), hl
+        ld      h, 0
+        ld      l, h
+        ld      (SHARED_SZ), hl         ; (no shared odd-x buffer)
         ld      hl, HEAP_END
         ld      (VIEW_LOW), hl
         call    SLOTS_DROP
@@ -63,6 +66,7 @@ RR_OBJ:
         and     1 << AF2_DRAWN
         ld      b, a
         res     AF2_DRAWN, (ix + A_FL2)
+        res     AF2_SHARED, (ix + A_FL2)
         ld      hl, RR_CLEAR            ; the sprite side and the pointers
 RR_ZERO:
         ld      e, (hl)                 ; offset, count

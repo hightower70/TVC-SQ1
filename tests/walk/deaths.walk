@@ -1311,8 +1311,7 @@ wait 50
 shot j1_skulls.png
 key Return 10
 until box=0 300
-wait 10
-expect v130=8
+until v130=8 100                # (logic 100 sets it in the next cycle: later with the SN player)
 until box=1 900                 # "Thank you for playing"
 wait 50
 key Return 10
@@ -1513,6 +1512,9 @@ wait 30
 if y<60 then goto liftout
 key Right 10
 enter 49 1500
+if y<64 then key Down 10        # (a guard, logic 119, may stop on ego's baseline at the
+if y<64 then until y>=64 100    # far end, x 135 y 61: he walks below it)
+halt
 key Right 10
 enter 50 1500                   # (ego crosses room 49 first: about 800-900 frames)
 key Right 10

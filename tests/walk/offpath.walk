@@ -727,8 +727,8 @@ wait 30
 type fix droid                  # msg 36
 wait 30
 key Right 10                    # out to room 39 and back: the wreck is in the picture.
-until x>=103 100                # (first past the wrecked droid, o10: where it fell
-halt                            # depends on the timing, up to x 89..100 at y 95)
+until x>=113 100                # (first past the wrecked droid, o10: where it fell
+halt                            # depends on the timing, up to x 89..100 at y 87..95; 12 wide)
 key Up 10
 enter 39 1500
 wait 30

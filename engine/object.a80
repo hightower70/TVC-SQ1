@@ -53,6 +53,7 @@ AF2_ON_LAND     equ     2
 AF2_DONTUPD     equ     3               ; the cel was set this cycle: do not cycle once
 AF2_UPDPOS      equ     4               ; repositioned: no step this cycle
 AF2_DIDNTMOVE   equ     5
+AF2_SHARED      equ     6               ; no odd-x buffer of its own: SHARED_BUF (POOL_PACK)
 
 MT_NORMAL       equ     0
 MT_WANDER       equ     1
@@ -82,6 +83,9 @@ POOL_PTR        dw      SAVE_POOL
 POOL_FAIL       db      0               ; objects that got no save buffer (tests)
 POOL_PEND       db      0               ; an object waits for buffers (OF_PEND): POOL_RETRY
 POOL_FREED      db      0               ; buffers left unused since the last POOL_PACK
+SHARED_BUF      dw      0               ; the odd-x rows of the AF2_SHARED objects (one at a time)
+SHARED_SZ       dw      0               ; its size (0: none)
+SHARED_OWNER    dw      0               ; the object they were made for
 HEAP_BASE       dw      PRI_BUF         ; loop heap: start (after the room unit, ROOM_LOAD)
 HEAP_LOW        dw      PRI_BUF         ; its start from the next flush on (draw.pic lowers it)
 HEAP_PTR        dw      PRI_BUF         ; first free byte
@@ -162,6 +166,7 @@ ONR_LOOP:
         or      1 << AF_UPDATE
         ld      (ix + A_FL), a
         res     AF2_DRAWN, (ix + A_FL2)
+        res     AF2_SHARED, (ix + A_FL2)
         ld      a, 1
         ld      (ix + A_STEPT), a
         ld      (ix + A_STEPC), a
@@ -187,6 +192,9 @@ ONR_LOOP:
         djnz    ONR_LOOP
         ld      hl, SAVE_POOL
         ld      (POOL_PTR), hl
+        ld      h, 0
+        ld      l, h
+        ld      (SHARED_SZ), hl         ; (no shared odd-x buffer)
         ld      hl, HEAP_END            ; the views loaded were the old room's
         ld      (VIEW_LOW), hl
         call    SLOTS_DROP              ; (and the windows' saved rows)
@@ -302,6 +310,10 @@ ALLOC_SAVE:
         ld      (AS_ODD), hl
         ld      l, (ix + A_ODDSZ)       ; big enough already?
         ld      h, (ix + A_ODDSZ + 1)
+        bit     AF2_SHARED, (ix + A_FL2)
+        jr      z, AS_ODDSZ
+        ld      hl, (SHARED_SZ)         ; (the shared one: if it is big enough)
+AS_ODDSZ:
         push    de
         ld      de, (AS_ODD)
         or      a
@@ -395,6 +407,7 @@ AS_TRY:                                 ; HL = save size: carry if taken
         ld      (ix + O_FH), a          ; nothing cached in the new buffer
         ld      (ix + A_ODDCEL), a
         ld      (ix + A_ODDCEL + 1), a
+        res     AF2_SHARED, (ix + A_FL2) ; (its own odd-x rows again)
         pop     bc
         scf
         ret
@@ -490,6 +503,7 @@ PK_DROP:
         ld      (ix + A_ODDSZ + 1), a
         ld      (ix + A_ODDCEL), a
         ld      (ix + A_ODDCEL + 1), a
+        res     AF2_SHARED, (ix + A_FL2)
 PK_KEEP:
         ld      de, OBJ_SIZE
         add     ix, de
@@ -498,6 +512,7 @@ PK_KEEP:
         ld      (POOL_PTR), hl
         ld      hl, 0
         ld      (PK_FROM), hl
+        ld      (SHARED_OWNER), hl      ; (the shared buffer is given out again at the end)
 PK_PICK:                                ; the lowest block not moved yet
         ld      hl, $ffff
         ld      (PK_LOW), hl
@@ -535,6 +550,9 @@ PK_SKIP:
         ld      a, (PK_SHRINK)
         or      a
         call    nz, PK_NOCACHE
+        ld      a, (PK_SHRINK)
+        or      a
+        call    nz, PK_NOODD
         ld      l, (ix + A_ODDSZ)       ; its length: odd-x rows, save area
         ld      h, (ix + A_ODDSZ + 1)
         ld      e, (ix + O_SAVESZ)
@@ -561,8 +579,43 @@ PK_SKIP:
         ld      (ix + O_SAVE), l
         ld      (ix + O_SAVE + 1), h
         jp      PK_PICK
-PK_DONE:
+PK_DONE:                                ; the shared odd-x buffer after the packed ones
+        ld      hl, (SHARED_SZ)
+        ld      de, (POOL_PTR)
+        ld      (SHARED_BUF), de
+        add     hl, de
+        ld      (POOL_PTR), hl
         pop     ix
+        ret
+
+        ; IX (not updating: drawn again only when something passes it) gives
+        ; up its odd-x buffer: the save area alone is moved, and its odd-x
+        ; rows are made in the shared buffer when they are needed (ODD_CEL),
+        ; as big as the largest given up in the room
+PK_NOODD:
+        bit     AF_UPDATE, (ix + A_FL)
+        ret     nz
+        ld      l, (ix + A_ODDSZ)
+        ld      h, (ix + A_ODDSZ + 1)
+        ld      a, h
+        or      l
+        ret     z
+        ld      de, (SHARED_SZ)
+        sbc     hl, de                  ; (carry clear: or l)
+        add     hl, de
+        jr      c, PN_SMALLER
+        ld      (SHARED_SZ), hl
+PN_SMALLER:
+        ld      a, (ix + O_SAVE)
+        ld      (ix + A_ODDBUF), a
+        ld      a, (ix + O_SAVE + 1)
+        ld      (ix + A_ODDBUF + 1), a
+        xor     a
+        ld      (ix + A_ODDSZ), a
+        ld      (ix + A_ODDSZ + 1), a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
+        set     AF2_SHARED, (ix + A_FL2)
         ret
 
         ; IX's save buffer cut to its view's save size (no priority cache)
@@ -1423,6 +1476,8 @@ HF_LOOP:
         ; byte's left pixel is transparent, then the cel shifted right by
         ; one pixel (left pixel bits $AA, right pixel bits $55)
 ODD_CEL:
+        bit     AF2_SHARED, (ix + A_FL2)
+        call    nz, OC_SHARED
         ld      e, (ix + A_ODDCEL)
         ld      d, (ix + A_ODDCEL + 1)
         push    hl
@@ -1430,8 +1485,26 @@ ODD_CEL:
         sbc     hl, de
         pop     hl
         jr      nz, OC_MAKE
+OC_BUF:                                 ; HL = IX's odd-x buffer
         ld      l, (ix + A_ODDBUF)
         ld      h, (ix + A_ODDBUF + 1)
+        bit     AF2_SHARED, (ix + A_FL2)
+        ret     z
+        ld      hl, (SHARED_BUF)
+        ret
+OC_SHARED:                              ; the shared rows were made for another object: made again
+        push    hl
+        push    ix
+        pop     de
+        ld      hl, (SHARED_OWNER)
+        or      a
+        sbc     hl, de
+        ld      (SHARED_OWNER), de
+        pop     hl
+        ret     z
+        xor     a
+        ld      (ix + A_ODDCEL), a
+        ld      (ix + A_ODDCEL + 1), a
         ret
 OC_MAKE:
         ld      (ix + A_ODDCEL), l
@@ -1458,9 +1531,9 @@ OC_MAKE:
         inc     a
         srl     a
         ld      (OC_WE + 1), a          ; (w + 1) / 2 even-x bytes
+        call    OC_BUF
+        ex      de, hl
         pop     hl
-        ld      e, (ix + A_ODDBUF)
-        ld      d, (ix + A_ODDBUF + 1)
 OC_ROW:
 OC_TL:
         ld      c, 0                    ; left pixel of the first byte
@@ -1492,9 +1565,7 @@ OC_NEXT:
         dec     a
         ld      (OC_ROWS), a
         jr      nz, OC_ROW
-        ld      l, (ix + A_ODDBUF)
-        ld      h, (ix + A_ODDBUF + 1)
-        ret
+        jr      OC_BUF
 
 OC_ROWS         db      0
 OC_EVENW        db      0
@@ -2776,7 +2847,16 @@ A_GET_PRIORITY:
 
 A_FIX_LOOP:             OBJ_BIT A_FL, AF_FIXLOOP, 1
 A_RELEASE_LOOP:         OBJ_BIT A_FL, AF_FIXLOOP, 0
-A_STOP_UPDATE:          OBJ_BIT A_FL, AF_UPDATE, 0
+A_STOP_UPDATE:                          ; (an object waits for buffers: this one's odd-x
+        pop     hl                      ; buffer may be shared now, POOL_RETRY packs again)
+        ARG_OBJ
+        bit     AF_UPDATE, (ix + A_FL)
+        res     AF_UPDATE, (ix + A_FL)
+        jr      z, SU_DONE
+        ld      a, (POOL_PEND)
+        ld      (POOL_FREED), a
+SU_DONE:
+        jp      (hl)
 A_START_UPDATE:         OBJ_BIT A_FL, AF_UPDATE, 1
 A_IGNORE_HORIZON:       OBJ_BIT A_FL, AF_IGN_HORIZON, 1
 A_OBSERVE_HORIZON:      OBJ_BIT A_FL, AF_IGN_HORIZON, 0

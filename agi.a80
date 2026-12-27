@@ -121,6 +121,8 @@ START:
         ld      bc, DISK_U3_SIZE
         ldir
         call    PSG_DETECT
+        call    BYTE_MASKS_INIT
+        call    COLOUR16_INIT
         ld      a, OS_BORDER_QUIET      ; the cards' reads flash the border from it
         ld      (OS_BORDER_COLOR), a
         xor     a
@@ -174,6 +176,7 @@ CLEAR_LOW:
         ldir
         ret
         include "engine/init.a80"
+        include "engine/spriteinit.a80"
         include "build/keys.a80"
 START_END:
         assert  START_END <= VIDEOMEM

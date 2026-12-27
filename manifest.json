@@ -50,8 +50,8 @@
       "why": "26: ego's walk to x 26 (logic 8); picture 80 the same (tools/colcheck.py)"
     },
     "9": {
-      "offset": 0,
-      "why": "analysis.json room 9: crop_right_32"
+      "offset": 16,
+      "why": "16: the picture is x 11..149 and the console's box reaches x 143 (logic 9); o2/o3 at x 8 are the ceiling lights' strip"
     },
     "10": {
       "offset": 16,
@@ -345,8 +345,12 @@
     ],
     "file_messages_why": "resident logics whose messages no room carries (read from M092/M100.BIN when shown): logic 0 calls the help screen (92) and the death (100) from any room, and 1.4 KB in every room file did not fit the MegaCart and the disks",
     "vram_messages": [
-      0
+      0,
+      92,
+      100,
+      104
     ],
+    "vram_messages_why": "their message tables in the free video RAM, not below the heap: logic 0's, and the other resident logics' (the help screen, the death, the start)",
     "skip_pictures": {
       "8": [80]
     },

@@ -98,6 +98,10 @@ else
 // --video FILE.mp4: YATE's recorder (Windows' H.264 and AAC, or ffmpeg). --tries FILE: the tries each
 // checkpoint took, written by a run without the file; a run with it goes at once to the try that worked
 // (the machine is deterministic: the same state, the same delay), so the video holds no failed go.
+bool heapStatsOn = args.Contains("--heapstats");
+Dictionary<int, (long Frames, int Flushes, long WalkFrames, int WalkCycles)> heapStats = [];
+int heapFlushes = -1, heapCycles = 0;
+long heapFrame = 0;
 string triesPath = Option("--tries");
 Queue<int> triesKnown = triesPath != null && File.Exists(triesPath) ? new(File.ReadAllLines(triesPath).Select(int.Parse)) : null;
 List<int> triesTaken = [];
@@ -765,6 +769,14 @@ for (int index = start; index < script.Length && !failed; index++)
 Console.WriteLine(string.Join('\n', machine.ReadTextScreen()).TrimEnd('\n'));
 Console.WriteLine(State());
 WriteLogs();
+if (heapStatsOn)
+{
+    Console.WriteLine("heap: room, frames there, loop heap emptied, per 1000 frames; frames walking, cycles then, frames a cycle (the slowest first)");
+    foreach (var (room, (f, c, wf, wc)) in heapStats.Where(e => e.Value.Frames > 0).OrderByDescending(e => e.Value.WalkCycles > 0 ? e.Value.WalkFrames / (double)e.Value.WalkCycles : 0))
+    {
+        Console.WriteLine($"heap: {room,3} {f,7} {c,5} {c * 1000.0 / f,7:F1}   {wf,7} {wc,6} {(wc > 0 ? wf / (double)wc : 0),6:F2}");
+    }
+}
 File.WriteAllBytes(shotAt, Screenshot.Take(machine.Core).ToPng());
 File.WriteAllBytes("last.st", machine.Session.SaveState()); // where it ended, also after a failure
 if (recorder != null)
@@ -831,9 +843,35 @@ async Task Run(int frames)
 // --- the score and the message boxes, watched ---------------------------------------------------
 
 // each room entered: has it sounds, and (with --sn) were its SN streams loaded (at any time of the stay)?
+// --heapstats: per room, the frames spent in it and how often the loop heap was emptied
+// (HEAP_FLUSHES): a room whose objects' loops do not fit together empties it every cycle
+// and runs slowly (room 54 did: ego's walk and a door's loop took turns)
+void HeapStats(int room)
+{
+    int at = symbols["HEAP_FLUSHES"], n = Read(at) | Read(at + 1) << 8;
+    if (heapFlushes >= 0)
+    {
+        var (f, c, wf, wc) = heapStats.GetValueOrDefault(room);
+        int d = (n - heapFlushes) & 0xffff;
+        int cc = Read(symbols["CYCLE_COUNT"]) | Read(symbols["CYCLE_COUNT"] + 1) << 8;
+        int cycles = (cc - heapCycles) & 0xffff;
+        cycles = cycles < 0x8000 ? cycles : 0;
+        bool walking = Read(Vars + 6) != 0;             // ego's direction: walking
+        heapStats[room] = (f + frame - heapFrame, c + (d < 0x8000 ? d : 0),   // (a state or a saved game loaded: the counter back)
+                           wf + (walking ? frame - heapFrame : 0), wc + (walking ? cycles : 0));
+    }
+    heapFlushes = n;
+    heapCycles = Read(symbols["CYCLE_COUNT"]) | Read(symbols["CYCLE_COUNT"] + 1) << 8;
+    heapFrame = frame;
+}
+
 void WatchRoom()
 {
     int room = Read(roomNow);
+    if (heapStatsOn)
+    {
+        HeapStats(room);
+    }
     if (room != lastRoom)
     {
         lastRoom = room;

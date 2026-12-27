@@ -30,6 +30,7 @@ ENTRY:
 BLIT_STACK equ  1                               ; 0: LDI copy
         endif
         include "engine/sprite.a80"
+        include "engine/spriteinit.a80"
 
         ; Buffers that the game keeps below the program (engine/lowram.a80)
 NUM_BUFFER      ds      4
@@ -85,6 +86,8 @@ START:
         call    DRAW_STATUS
         call    DRAW_PROMPT
         VID_OUT                                 ; U2 at $8000 from now on
+        call    BYTE_MASKS_INIT
+        call    COLOUR16_INIT
         call    SPRITE_INIT
         call    SHOW_PICTURE
         ei
