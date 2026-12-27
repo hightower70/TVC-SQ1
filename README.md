@@ -34,7 +34,7 @@ and makes the TVC files from them.
 | --- | --- | --- |
 | SD card (NanoSD and the like) | `deploy/sd/` | Copy the folder's files to the card and start `SQ1.CAS`. |
 | MegaCart (1 MB cartridge) | `deploy/SQ1.ROM` | The card starts the game itself. Saved games go to tape. |
-| Two 720 KB floppies (VT-DOS) | `deploy/SQ1_1.dsk`, `deploy/SQ1_2.dsk` | `LOAD "SQ1"` from disk 1. The game asks for the other disk when it needs it. While a room loads, the play field is black with a disk icon. |
+| Two 720 KB floppies (VT-DOS) | `deploy/SQ1_1.dsk`, `deploy/SQ1_2.dsk` | `LOAD "SQ1"` from disk 1. The game asks for the other disk when it needs it. With a second drive, put disk 2 in B: before you start: the game then reads each disk from its drive and never asks. While a room loads, the play field is black with a disk icon. |
 
 ## Keys
 
@@ -108,7 +108,9 @@ walkbin\walk.exe FOLDER tests\walk\sq1.walk --sn
 ```
 
 `FOLDER` holds the build's files. Pass `--sn` for an SD card with an SN76489 card,
-`--megacart SQ1.ROM` for the MegaCart, or `--disk DIR` for the disks.
+`--megacart SQ1.ROM` for the MegaCart, or `--disk DIR` for the disks (add `--drive2 SQ1_2.dsk`
+for a second drive with disk 2, or `--drive2 empty`). `--heapstats` prints each room's speed and how
+often its loop heap was emptied.
 
 ## Documents
 

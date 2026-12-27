@@ -20,7 +20,7 @@ UI_START:
         jp      UI_SAVE                 ; OVL_SAVE
         jp      UI_RESTORE              ; OVL_RESTORE
         jp      UI_RESTART              ; OVL_RESTART
-        jp      UI_DISK                 ; OVL_DISK
+        jp      UI_FDISK                ; OVL_DISK
         ;---------------------------------------------------------------------
         ; status: the inventory screen. A text band over the whole play
         ; field: "You are carrying:", the carried items in two columns (their
@@ -587,6 +587,27 @@ RS_NONE:
 RS_ASKS         db      0               ; the disk prompts of this restore
 
         ;---------------------------------------------------------------------
+        ; OVL_DISK: FILE_OPEN's file is not on the disk in its drive. With two
+        ; drives (DRIVE_LETTER: init.a80) the first miss reads the other drive,
+        ; with the other disk (DISK_NOW), and asks nothing; the second goes
+        ; back to the first drive and asks as with one (UI_DISK). FO_OTHER's
+        ; ask count is under the return and the name
+UI_FDISK:
+        ld      a, (DRIVE_LETTER)
+        or      a
+        jr      z, UI_DISK
+        xor     "A" ^ "B"
+        ld      (DRIVE_LETTER), a
+        ld      hl, DISK_NOW
+        ld      a, (hl)
+        xor     1
+        ld      (hl), a
+        ld      hl, 4
+        add     hl, sp
+        ld      a, (hl)
+        dec     a
+        ret     z
+
         ; FILE_OPEN's file is neither on the disk nor in its pack (on the
         ; game's stack and paging; FILE_OPEN's ROM calls are on hold):
         ; "Please insert disk n" until a key, n the other disk (DISK_NOW)

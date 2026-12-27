@@ -161,6 +161,7 @@ START:
         call    ITEMS_INIT
         ld      hl, DISK_ERR            ; VT-DOS: a disk error while reading asks on our screen
         call    IDOS_HOOK
+        call    DRIVE_PROBE             ; (two drives: FILE_OPEN tries both)
         ifdef   MSG_TEST
         jp      MSG_TEST_RUN
         endif

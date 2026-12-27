@@ -252,6 +252,7 @@ def main():
     out_dir = os.path.join(ROOT, 'gen', 'build')
     os.makedirs(out_dir, exist_ok=True)
     tables = V.game_tables(game)
+    V.SPLIT_VIEWS = set(build.get('split_views', []))
     assert len(tables) <= 3, tables
     print('roomunits: %d show.obj files' % show_obj_files(game, tables))
     with open(os.path.join(out_dir, 'viewtables.a80'), 'w') as f:

@@ -1364,6 +1364,18 @@ LF_CEL:
         djnz    LF_CEL
         ret
 
+        ; A's two pixels swapped (left: bits $AA). Destroys C: the bits $AA
+        ; take A rotated right twice, the bits $55 stay; then rotated left once
+        macro   PIX_SWAP
+        ld      c, a
+        rrca
+        rrca
+        xor     c
+        and     $aa
+        xor     c
+        rlca
+        endm
+
         ; HL = a byte cel (db w, h, flags, transparent byte, 0; rows for an
         ; even x, (w + 1) / 2 bytes each, the left pixel in bits $AA):
         ; mirrored in place. An odd width keeps its pad pixel on the right.
@@ -1386,6 +1398,41 @@ CEL_FLIP:
         ld      (CF_NB), a
 CF_ROW:
         push    bc
+        ld      a, (CF_ODD)
+        or      a
+        jr      nz, CF_COPY
+        ld      d, h                    ; an even width: reversed in place, from both ends
+        ld      e, l                    ; DE = the first byte
+        ld      a, (CF_NB)
+        ld      c, a
+        ld      b, 0
+        add     hl, bc
+        push    hl                      ; the next row
+        dec     hl                      ; HL = the last byte
+        srl     a                       ; the pairs
+        jr      z, CE_MID
+        ld      b, a
+CE_PAIR:
+        ld      a, (de)
+        PIX_SWAP
+        push    af
+        ld      a, (hl)
+        PIX_SWAP
+        ld      (de), a
+        pop     af
+        ld      (hl), a
+        inc     de
+        dec     hl
+        djnz    CE_PAIR
+CE_MID:
+        ld      a, (CF_NB)              ; an odd count: the middle byte (DE = HL)
+        rra
+        jr      nc, CF_NEXT
+        ld      a, (de)
+        PIX_SWAP
+        ld      (de), a
+        jr      CF_NEXT
+CF_COPY:                                ; an odd width: through CF_TMP
         push    hl
         ld      de, CF_TMP
         ld      a, (CF_NB)
@@ -1399,29 +1446,8 @@ CF_ROW:
         ld      b, a
         add     a, l
         ld      l, a
-        jr      nc, CF_LAST
+        jr      nc, CF_ODD_ROW
         inc     h
-CF_LAST:
-        ld      a, (CF_ODD)
-        or      a
-        jr      nz, CF_ODD_ROW
-CF_EVEN_ROW:                            ; byte order reversed, the 2 pixels swapped
-        ld      c, (hl)
-        dec     hl
-        ld      a, c
-        rrca
-        and     $55
-        ld      (de), a
-        ld      a, c
-        add     a, a
-        and     $aa
-        ex      de, hl
-        or      (hl)
-        ld      (hl), a
-        ex      de, hl
-        inc     de
-        djnz    CF_EVEN_ROW
-        jr      CF_NEXT
 CF_ODD_ROW:                             ; left pixel stays left, right from the byte before
         ld      a, (hl)
         and     $aa

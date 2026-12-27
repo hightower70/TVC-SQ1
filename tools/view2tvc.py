@@ -150,6 +150,7 @@ def mirrored_loops(data):
 
 
 SPLIT_LOOP = 2048      # a loop larger than this unpacked is packed cel by cel
+SPLIT_VIEWS = set()    # these views' loops too, whatever their size (manifest: build.split_views)
 
 
 def convert_packed(game, num, tables):
@@ -178,7 +179,7 @@ def convert_packed(game, num, tables):
     biggest = 0
     for j, lp in enumerate(loops):
         raw = packed_loop(lp, tables)
-        split = len(raw) > SPLIT_LOOP
+        split = len(raw) > SPLIT_LOOP or num in SPLIT_VIEWS
         cels = [packed_loop([c], tables)[3:] for c in lp]
         need = 1 + 2 * len(lp) + max(len(c) for c in cels) if split else len(raw)
         flags = ' | $4000' if split else ''
@@ -224,7 +225,7 @@ def packed_view_file(game, num, tables):
     biggest = 0
     for j, lp in enumerate(loops):
         raw = packed_loop(lp, tables)
-        split = len(raw) > SPLIT_LOOP
+        split = len(raw) > SPLIT_LOOP or num in SPLIT_VIEWS
         celdata = [packed_loop([c], tables)[3:] for c in lp]
         need = 1 + 2 * len(lp) + max(len(c) for c in celdata) if split else len(raw)
         biggest = max(biggest, need)

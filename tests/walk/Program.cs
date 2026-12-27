@@ -52,11 +52,14 @@ string from = Option("--from"), saveAt = Option("--save"), shotAt = Option("--sh
 var machine = new TvcMachine();
 var host = new Host();
 string diskDir = Option("--disk"), megaRom = Option("--megacart");
+string drive2 = Option("--drive2");     // (--disk) drive B: SQ1_N.dsk from DIR, or "empty" (a drive, no disk)
 IPortableTvcExpansion card = diskDir != null
     ? new YATE.Expansion.HBF.HbfExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
     {
         ["SlotIndex"] = "0", ["ROMType"] = "3", ["Drive1.EmulationMode"] = "1",
-        ["Drive1.DiskImageFile"] = Path.GetFullPath(Path.Combine(diskDir, "SQ1_1.dsk")), ["Drive1.WriteProtected"] = "False"
+        ["Drive1.DiskImageFile"] = Path.GetFullPath(Path.Combine(diskDir, "SQ1_1.dsk")), ["Drive1.WriteProtected"] = "False",
+        ["Drive2.EmulationMode"] = drive2 != null ? "1" : "0",
+        ["Drive2.DiskImageFile"] = drive2 is null or "empty" ? "" : Path.GetFullPath(Path.Combine(diskDir, drive2)),
     }, host)
     : megaRom != null
     ? new YATE.Expansion.MegaCart.MegaCartExpansionPlugin().CreateRuntimeExpansion(new Dictionary<string, string>
@@ -1163,6 +1166,21 @@ string NameAt(int at)
 
 async Task SwapDisk()
 {
+    if (drive2 != null)
+    {
+        // two drives: the engine may have gone to the other drive without a prompt (UI_FDISK)
+        await machine.RunAsync(10);
+        frame += 10;
+        if (Read(winOpen) == 0)
+        {
+            diskIn = Read(diskNow);
+            char letter = (char)Read(symbols["DRIVE_LETTER"]);
+            Console.WriteLine($"     drive {letter}: (disk {diskIn + 1}) at {frame}, no prompt ({lastFile})");
+            return;
+        }
+        Console.WriteLine($"     PROMPT with two drives at {frame}");
+    }
+
     diskIn = Read(diskNow);
     diskSwaps++;
     string file = PromptFile();

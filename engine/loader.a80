@@ -207,6 +207,8 @@ FP_OUT:
         ld      (PR_LEN), hl
         ret
 PACK_NAME       db      11, "SQ1PACK.BIN"
+DRIVE_LETTER    db      0               ; "A" or "B": the drive FILE_OPEN reads (two drives with game
+                                        ; disks at start: init.a80); 0: VT-DOS's default drive
 
         ; The end of a ROM call (ROM_LEAVE; still on the load stack): our
         ; interrupt routine back at $0038 (VT-DOS puts in its own, and the
@@ -256,8 +258,28 @@ RD_ON:
         ret
 
 
-        ; DE = name: FILE_OPEN without the pack and the prompt
+        ; DE = name: FILE_OPEN without the pack and the prompt. With a
+        ; second drive (DRIVE_LETTER) the name gets the drive in front of
+        ; it, in CF_TMP (VT-DOS: "B:R034.BIN"). Destroys: BC, DE, HL
 FO_PLAIN:
+        ld      a, (DRIVE_LETTER)
+        or      a
+        jr      z, FP_OPEN
+        ld      hl, CF_TMP + 1
+        ld      (hl), a
+        inc     hl
+        ld      (hl), ":"
+        inc     hl
+        ex      de, hl                  ; HL = the name, DE = after "B:"
+        ld      a, (hl)
+        ld      c, a
+        add     a, 2
+        ld      (CF_TMP), a
+        ld      b, 0
+        inc     hl
+        ldir
+        ld      de, CF_TMP
+FP_OPEN:
         rst     $30
         db      OS_CAS_OPEN
         or      a

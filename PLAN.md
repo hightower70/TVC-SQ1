@@ -2997,6 +2997,48 @@ failure, 0 boxes differ (179 boxes with SN; 126, 140 and 137 on SD,
 MegaCart and disk); offpath.walk and misc.walk pass on all of them.
 
 
+## 28. Room speed, the mirror, the door and a second drive (2026-12-27)
+
+**Measuring.** The walk harness's `--heapstats` prints, per room, the
+frames per game cycle while ego walks and how often the loop heap was
+emptied; `profile on` / `profile FILE` use YATE's profiler by routine.
+Normal rooms walk at 5-8 frames a cycle. Room 54 had fallen to about 11:
+the resident code had grown, its unit no longer carried ego's view 169,
+and ego's loop and the door's (view 121, one loop of 1516 bytes) took
+turns in the heap every cycle. The `margin` of short_all.py does not see
+this (it leaves out the views loaded from files).
+
+**Fixes.** The message tables of logics 92, 100 and 104 went to the free
+video RAM (162 resident bytes). View 121 is packed cel by cel
+(`split_views` in the manifest, view2tvc.py): it stands still nearly
+always and now keeps one cel (about 300 bytes) in the heap; room 54's
+LOOP_NEED fell from 3052 to 2625, and rooms 48, 49, 55 and 62 gain too
+(room 48: the heap emptied 1.6 times in 1000 frames, was 53). Room 54
+walks at 6.7 frames a cycle.
+
+**The mirror** (CEL_FLIP): an even width is reversed in place from both
+ends; a byte's two pixels are swapped with one spare register (C: the
+bits $AA take A rotated right twice, then rotated left once); odd widths
+keep the copy through CF_TMP. 35% less time a cel; room 24 with Orat
+walking (view 49: its 2143-byte loops are split, so each cel is unpacked
+and mirrored when shown) 8.55 -> 8.09 frames a cycle. The unpacked
+mirrored loops in the heap were checked byte for byte against
+view2tvc.py's (views 0 and 76).
+
+**A second drive.** VT-DOS takes a drive in a file name ("B:R034.BIN",
+the book's 3.2: A: to D:). At start (init.a80, DRIVE_PROBE, floppy
+only) the engine opens B:SQ1PACK.BIN (on both disks) with VT-DOS's
+disk-error routine answering "abort" (no question on an empty or missing
+drive); if it opens, DRIVE_LETTER = "A" and FO_PLAIN puts the drive in
+front of every name (in CF_TMP). A file not on the drive's disk: AGIUI's
+UI_FDISK first switches to the other drive (and DISK_NOW to the other
+disk) without a word; only a second miss goes back and asks as before.
+Saves and restores keep VT-DOS's default drive. The walk harness's
+`--drive2 SQ1_2.dsk|empty` puts a second drive in; sq1.walk with disk 2
+in B: reads it from room 35 on and shows no prompt. YATE answers an
+empty drive at once; a real drive's time-out is not measured.
+
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

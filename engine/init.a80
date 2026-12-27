@@ -139,3 +139,37 @@ ISH_NEXT:
 ISH_NAME         db      "VT-DOS"
 IISH_NAME_LEN     equ     $ - ISH_NAME
 
+        ; Two drives (a floppy only): a game disk in B: at start (SQ1PACK.BIN
+        ; is on both disks) -> DRIVE_LETTER "A": FILE_OPEN names the drive,
+        ; and AGIUI's UI_FDISK tries the other drive before it asks for the
+        ; other disk. A disk error there (no drive B:, or an empty one) asks
+        ; nothing: aborted (ID_ABORT). Then DISK_ERR again (IDOS_HOOK)
+DRIVE_PROBE:
+        ld      a, (LS_HOOK)
+        cp      $cd
+        ret     nz                      ; no floppy
+        ld      hl, ID_ABORT
+        call    IDOS_HOOK
+        ld      a, "B"
+        ld      (DRIVE_LETTER), a
+        ROM_ENTER LD_SP
+        ld      de, PACK_NAME
+        call    FO_PLAIN
+        jr      nz, DP_NONE
+        rst     $30
+        db      OS_CAS_CLOSE
+        xor     a
+DP_NONE:
+        ROM_LEAVE LD_SP                 ; (keeps AF)
+        or      a
+        ld      a, "A"
+        jr      z, DP_SET
+        xor     a
+DP_SET:
+        ld      (DRIVE_LETTER), a
+        ld      hl, DISK_ERR
+        jp      IDOS_HOOK
+ID_ABORT:                               ; (VT-DOS's disk-error routine: 1, abort)
+        ld      a, 1
+        ret
+
