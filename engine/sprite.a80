@@ -2547,6 +2547,9 @@ SB_LOOP:
         ld      a, (BAND_COUNT)                 ; text bands: around their rows
         or      a
         jr      z, SB_WHOLE
+        ld      a, (VIEW4)                      ; (4-colour views: into them)
+        or      a
+        jr      nz, SB_WHOLE
         call    BLIT_CLIPPED
         jr      SB_NEXT
 SB_WHOLE:

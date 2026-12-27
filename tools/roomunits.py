@@ -253,6 +253,9 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     tables = V.game_tables(game)
     V.SPLIT_VIEWS = set(build.get('split_views', []))
+    V.FOUR_COLOUR = {int(v): {int(c): q for c, q in m.items()} for v, m in build.get('four_colour_views', {}).items()}
+    four = sorted(V.FOUR_COLOUR) or [255]
+    assert four == list(range(four[0], four[-1] + 1)), 'the 4-colour views: one run of numbers (SET_VIEW)'
     assert len(tables) <= 3, tables
     print('roomunits: %d show.obj files' % show_obj_files(game, tables))
     with open(os.path.join(out_dir, 'viewtables.a80'), 'w') as f:
@@ -260,6 +263,9 @@ def main():
         f.write('BYTE_TABLES     equ     %d              ; mask tables, built at start (BYTE_MASKS_INIT)\n' % len(tables))
         f.write('BYTE_TABLE_COLOURS:             ; their transparent colours (all views of the game)\n')
         f.write('        db      ' + ', '.join(str(t) for t in tables) + '\n')
+        f.write('VIEW4_FIRST     equ     %d              ; 4-colour views (set.view opens their bands: VIEW4_ON)\n' % four[0])
+        f.write('VIEW4_LAST      equ     %d\n' % four[-1])
+        f.write('VIEW4_ROWS      equ     %d              ; display rows 1..this\n' % build.get('four_colour_rows', 1))
     vocab = W.read_words(game)
     gmap = W.group_map(game)
     said = W.said_groups(game)

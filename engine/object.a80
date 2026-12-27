@@ -922,9 +922,46 @@ VR_WORD:                                ; (HL) += VR_BASE, HL += 2, DE = it
         ret
 VR_BASE         dw      0
 
+        ; A 4-colour view (tools/view2tvc.py, game_loops) is set: display's
+        ; bands of rows 1..VIEW4_ROWS open (before anything is drawn there,
+        ; so the save buffers hold band bytes) and the objects drawn into
+        ; the bands too (SPRITE_BLIT), until the next room. Keeps all but F
+VIEW4_ON:
+        push    af
+        ld      a, (VIEW4)
+        or      a
+        jr      nz, V4_ON
+        inc     a
+        ld      (VIEW4), a
+        push    bc
+        push    de
+        push    hl
+        push    ix
+        ld      a, VIEW4_ROWS
+V4_ROW:
+        push    af
+        call    DISPLAY_BAND
+        pop     af
+        dec     a
+        jr      nz, V4_ROW
+        pop     ix
+        pop     hl
+        pop     de
+        pop     bc
+V4_ON:
+        pop     af
+        ret
+
+VIEW4           db      0               ; 1: VIEW4_ON ran in this room
+
         ; IX's view := A
 SET_VIEW:
         ld      (ix + A_VIEWN), a
+        cp      VIEW4_FIRST
+        jr      c, SV_VIEW
+        cp      VIEW4_LAST + 1
+        call    c, VIEW4_ON
+SV_VIEW:
         push    af
         call    VIEW_ADDR
         pop     bc

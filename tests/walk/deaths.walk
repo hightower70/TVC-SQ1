@@ -622,7 +622,8 @@ wait 10
 expect f92=0 and f97=1 and f165=0
 mark logic 110: waiting for the droid
 autook off
-until f158=1 1500               # (the droid walks in from the mesa's foot: ~500 frames)
+until f158=1 4000               # (the droid walks in from the mesa's foot: ~500 frames; blocked by
+                                # the rocks it wanders: follow.ego's random turns)
 wait 10
 shot deathE_droid.png           # (the explosion, view 69)
 until box=1 600                 # "You have just been blown into bite-size chunks ..."

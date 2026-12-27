@@ -357,6 +357,9 @@
         }
       }
     },
+    "four_colour_views": {"82": {"10": 2}, "83": {"4": 1}, "84": {"4": 1}},
+    "four_colour_rows": 16,
+    "four_colour_why": "the planet screen (logic 111): the grid (82) and the turning globe (84, 83) stand beside its texts, whose rows are 4-colour bands; drawn there in the bands' inks (2 green, 1 white; tools/view2tvc.py game_loops). set.view of one opens display's bands for rows 1..16 first and lets the objects into the bands (object.a80, VIEW4_ON). They get no odd-x buffer (the grid's 50x70 cel did not fit the 3 KB pool with it): they must stand at an even screen x (here 10 and 22, offset 16)",
     "split_views": [
       121
     ],

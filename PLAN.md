@@ -3116,6 +3116,28 @@ sq1.walk now walks down to y 126 (the water strip) before the counter:
 at y 125 the counter stopped ego on the MegaCart.
 
 
+## 31. The planet screen's globe and grid (2026-12-28)
+
+Logic 111 shows a wireframe grid (view 82, growing to 50x70) and a turning
+globe (84, then 83) beside its texts. Both were never seen: the texts' rows
+are 4-colour bands, and the TVC's mode is per line, so the sprite blit
+left those rows out. The grid also never got save buffers: its odd-x rows
+(1820 bytes) and save area (1960) were more than the 3 KB pool.
+
+- Build: manifest build.four_colour_views gives each such view's AGI
+  colours a band ink (grid 10 -> 2 green, globe red 4 -> 1 white).
+  view2tvc.py game_loops writes them as the 16-colour value whose byte
+  bits are that ink in 4-colour pixels (q & 1) * 12 + (q >> 1) * 3: an AGI
+  pixel is 4-colour pixels 0 and 2 (left) or 1 and 3 (right) of its byte,
+  so drawing, masks and the odd shift work unchanged. They get no odd-x
+  buffer (they stand at even screen x: -6 and 6).
+- Engine: set.view of one (VIEW4_FIRST..VIEW4_LAST) runs VIEW4_ON
+  (object.a80): display's bands of rows 1..VIEW4_ROWS (16) open before
+  anything is drawn there, and SPRITE_BLIT draws into the bands until the
+  next room (VIEW4). 46 bytes; room 67's margin 320 -> 274.
+- deaths.walk waits up to 4000 frames for room 23's droid: on the floppy
+  it came from y 98, ran into the rocks and wandered (follow.ego).
+
 ## Sources
 
 Numbers from `agi/sq1` with scratch scripts (directory and view parsing, a

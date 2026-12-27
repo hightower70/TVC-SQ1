@@ -150,6 +150,35 @@ def mirrored_loops(data):
     return out
 
 
+FOUR_COLOUR = {}       # view -> {AGI colour: 4-colour ink 1..3} (manifest: build.four_colour_views)
+
+
+def game_loops(game, num):
+    """decode_view, with a 4-colour view's colours replaced: such a view is
+    drawn into text bands (4-colour mode, object.a80: VIEW4_ON). An AGI
+    pixel there is two 4-colour pixels, the left one 0 and 2 of its byte,
+    the right one 1 and 3; the 16-colour IGRB value whose bits put ink q
+    there is (q & 1) * 12 + (q >> 1) * 3, so the engine draws, masks and
+    shifts these cels as any other. Black stays 0; the transparent colour
+    stays as it is (one of the mask tables)."""
+    loops = agiread.decode_view(game.raw('VIEW', num))
+    inks = FOUR_COLOUR.get(num)
+    if inks is None:
+        return loops
+    ega_of = {agiread.ega_to_tvc(e): e for e in range(16)}
+    fake = {0: 0}
+    for c, q in inks.items():
+        fake[c] = ega_of[(q & 1) * 12 + (q >> 1) * 3]
+    out = []
+    for lp in loops:
+        cels = []
+        for (w, h, tc, rows) in lp:
+            assert tvc_colour(tc, 7) not in [agiread.ega_to_tvc(v) for k, v in fake.items() if k != tc], (num, tc)
+            cels.append((w, h, tc, [[p if p == tc else fake[p] for p in row] for row in rows]))
+        out.append(cels)
+    return out
+
+
 SPLIT_LOOP = 2048      # a loop larger than this unpacked is packed cel by cel
 SPLIT_VIEWS = set()    # these views' loops too, whatever their size (manifest: build.split_views)
 
@@ -167,10 +196,12 @@ def convert_packed(game, num, tables):
     dw per cel, each cel packed alone (the engine unpacks only the cel
     shown: object.a80, LOOP_GET).
     Returns (lines, bytes, the largest unpacked loop)."""
-    loops = agiread.decode_view(game.raw('VIEW', num))
+    loops = game_loops(game, num)
     mirror = mirrored_loops(game.raw('VIEW', num))
     cels = [c for lp in loops for c in lp]
     odd = max((w // 2 + 1) * h for (w, h, tc, rows) in cels)
+    if num in FOUR_COLOUR:                      # (they stand at an even x: no odd-x rows,
+        odd = 0                                 # the grid had no room in the pool with them)
     save = max(((w + 7) // 4 * 2) * h for (w, h, tc, rows) in cels)
     cache = max((w + 1) * h for (w, h, tc, rows) in cels)
     lines = ['        dw      %d, %d, %d        ; largest odd-x cel, save buffer, priority cache' % (odd, save, cache),
@@ -215,10 +246,12 @@ def packed_view_file(game, num, tables):
     (engine/object.a80, VIEW_LOAD): dw length, then the same bytes with the
     addresses as offsets from the start of the data, which the engine adds
     its load address to. Returns (bytes, the largest unpacked loop)."""
-    loops = agiread.decode_view(game.raw('VIEW', num))
+    loops = game_loops(game, num)
     mirror = mirrored_loops(game.raw('VIEW', num))
     cels = [c for lp in loops for c in lp]
     odd = max((w // 2 + 1) * h for (w, h, tc, rows) in cels)
+    if num in FOUR_COLOUR:                      # (they stand at an even x: no odd-x rows,
+        odd = 0                                 # the grid had no room in the pool with them)
     save = max(((w + 7) // 4 * 2) * h for (w, h, tc, rows) in cels)
     cache = max((w + 1) * h for (w, h, tc, rows) in cels)
     entries = []                # per loop: [packed, size word, sizes] (packed, sizes: block keys)
