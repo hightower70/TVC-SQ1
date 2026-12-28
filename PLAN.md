@@ -3128,13 +3128,19 @@ left those rows out. The grid also never got save buffers: its odd-x rows
   colours a band ink (grid 10 -> 2 green, globe red 4 -> 1 white).
   view2tvc.py game_loops writes them as the 16-colour value whose byte
   bits are that ink in 4-colour pixels (q & 1) * 12 + (q >> 1) * 3: an AGI
-  pixel is 4-colour pixels 0 and 2 (left) or 1 and 3 (right) of its byte,
-  so drawing, masks and the odd shift work unchanged. They get no odd-x
-  buffer (they stand at even screen x: -6 and 6).
+  pixel is 4-colour pixels 0 and 2 (left) or 1 and 3 (right) of its byte.
+  Drawn so, every 1-pixel vertical line was two thin ones with a gap, so
+  packed_loop then swaps bits 5, 6 and 1, 2 of each byte (four_bits): the
+  two pixels sit side by side (0, 1 or 2, 3). They get no odd-x buffer
+  (they stand at even screen x: -6 and 6).
 - Engine: set.view of one (VIEW4_FIRST..VIEW4_LAST) runs VIEW4_ON
   (object.a80): display's bands of rows 1..VIEW4_ROWS (16) open before
-  anything is drawn there, and SPRITE_BLIT draws into the bands until the
-  next room (VIEW4). 46 bytes; room 67's margin 320 -> 274.
+  anything is drawn there, the mask tables are swapped the same way
+  (MASKS_SWAP: entry d := P(entry P(d)); NEW_ROOM swaps them back), and
+  SPRITE_BLIT draws into the bands until the next room (VIEW4). 101
+  bytes; room 67's margin 320 -> 219. The priority-masked blit (DBM_ROW)
+  still uses $AA/$55 for covered pixels: the planet screen's picture
+  covers nothing there.
 - deaths.walk waits up to 4000 frames for room 23's droid: on the floppy
   it came from y 98, ran into the rocks and wandered (follow.ego).
 

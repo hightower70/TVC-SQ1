@@ -937,6 +937,7 @@ VIEW4_ON:
         push    de
         push    hl
         push    ix
+        call    MASKS_SWAP              ; (their bytes' order: FOUR_BITS)
         ld      a, VIEW4_ROWS
 V4_ROW:
         push    af
@@ -953,6 +954,51 @@ V4_ON:
         ret
 
 VIEW4           db      0               ; 1: VIEW4_ON ran in this room
+
+        ; The mask tables for the 4-colour views' bytes (tools/view2tvc.py:
+        ; FOUR_BITS, bits 5, 6 and 1, 2 swapped): entry d := P(entry P(d)).
+        ; P twice is no change, so the same call puts them back (NEW_ROOM).
+        ; Destroys AF, BC, DE, HL
+MASKS_SWAP:
+        ld      hl, BYTE_MASKS
+        ld      b, BYTE_TABLES
+MS_BYTE:
+        ld      a, l
+        call    BITS_SWAP
+        cp      l
+        jr      c, MS_NEXT              ; P(d) < d: that pair is done
+        ld      e, a                    ; E = P(d)
+        ld      a, (hl)
+        call    BITS_SWAP
+        ld      c, a                    ; C = P(entry d)
+        push    hl
+        ld      l, e
+        ld      a, (hl)
+        call    BITS_SWAP
+        ld      d, a                    ; D = P(entry P(d))
+        ld      (hl), c
+        pop     hl
+        ld      (hl), d
+MS_NEXT:
+        inc     l
+        jr      nz, MS_BYTE
+        inc     h
+        djnz    MS_BYTE
+        ret
+
+        ; A := A with bits 5, 6 and bits 1, 2 swapped. Keeps all but F
+BITS_SWAP:
+        push    bc
+        ld      c, a
+        rrca
+        xor     c
+        and     $22
+        ld      b, a
+        add     a, a
+        or      b
+        xor     c
+        pop     bc
+        ret
 
         ; IX's view := A
 SET_VIEW:

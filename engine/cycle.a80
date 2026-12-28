@@ -235,7 +235,10 @@ NR_LOADED:
         ld      (PLAYER_CONTROL), a
         xor     a                       ; (not the old picture again: its add.to.pic
         ld      (PIC_SHOWN), a          ; views were the old unit's)
-        ld      (VIEW4), a              ; (no 4-colour views yet)
+        ld      hl, VIEW4               ; (no 4-colour views yet: the mask
+        cp      (hl)                    ; tables back to the usual order)
+        ld      (hl), a
+        call    nz, MASKS_SWAP
         call    WIN_PLAY_CLEAR          ; the popup and the play field's text
         call    OBJECTS_NEW_ROOM        ; objects, horizon, block, ego by v2, v16
         call    PSG_ROOM                ; a sound card's streams (below the views)

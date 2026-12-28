@@ -113,7 +113,17 @@ def convert(game, num, dark_grey=7, byte_tables=None):
     return lines, size
 
 
-def packed_loop(loop, tables, dark_grey=7):
+def four_bits(b):
+    """A 4-colour view's byte order (FOUR_BITS): bits 5, 6 and 1, 2 swapped.
+    The fake colours (game_loops) put an AGI pixel in 4-colour pixels 0 and
+    2 (the left one) or 1 and 3; swapped, it is pixels 0, 1 or 2, 3, side by
+    side. The engine swaps the mask tables the same way while such a view is
+    in the room (object.a80: MASKS_SWAP)."""
+    x = (b ^ (b >> 1)) & 0x22
+    return b ^ x ^ (x << 1)
+
+
+def packed_loop(loop, tables, dark_grey=7, four=False):
     """One loop, unpacked form: db cels, dw offset of each cel from the loop's
     start; each cel: db width, height, $80 | table, transparent byte (both
     pixels the transparent colour), 0; then its rows for an even screen x
@@ -126,6 +136,8 @@ def packed_loop(loop, tables, dark_grey=7):
         trows = [[tvc_colour(p, dark_grey) for p in row] for row in rows]
         data = bytearray((w, h, 0x80 | tables.index(ttc), tvc_byte(ttc, ttc), 0))
         data += byte_rows(trows, w, ttc, False)
+        if four:
+            data[3:] = bytes(four_bits(b) for b in data[3:])
         cels.append(bytes(data))
     out = bytearray((len(cels),))
     off = 1 + 2 * len(cels)
@@ -158,9 +170,9 @@ def game_loops(game, num):
     drawn into text bands (4-colour mode, object.a80: VIEW4_ON). An AGI
     pixel there is two 4-colour pixels, the left one 0 and 2 of its byte,
     the right one 1 and 3; the 16-colour IGRB value whose bits put ink q
-    there is (q & 1) * 12 + (q >> 1) * 3, so the engine draws, masks and
-    shifts these cels as any other. Black stays 0; the transparent colour
-    stays as it is (one of the mask tables)."""
+    there is (q & 1) * 12 + (q >> 1) * 3. packed_loop then moves the bits
+    (four_bits) so that the two pixels sit side by side. Black stays 0; the
+    transparent colour stays as it is (one of the mask tables)."""
     loops = agiread.decode_view(game.raw('VIEW', num))
     inks = FOUR_COLOUR.get(num)
     if inks is None:
@@ -210,9 +222,9 @@ def convert_packed(game, num, tables):
     size = 7 + 6 * len(loops)
     biggest = 0
     for j, lp in enumerate(loops):
-        raw = packed_loop(lp, tables)
+        raw = packed_loop(lp, tables, four=num in FOUR_COLOUR)
         split = len(raw) > SPLIT_LOOP or num in SPLIT_VIEWS
-        cels = [packed_loop([c], tables)[3:] for c in lp]
+        cels = [packed_loop([c], tables, four=num in FOUR_COLOUR)[3:] for c in lp]
         need = 1 + 2 * len(lp) + max(len(c) for c in cels) if split else len(raw)
         flags = ' | $4000' if split else ''
         biggest = max(biggest, need)
@@ -258,9 +270,9 @@ def packed_view_file(game, num, tables):
     blocks = []                 # (key, bytes or a list of keys: a table of their offsets)
     biggest = 0
     for j, lp in enumerate(loops):
-        raw = packed_loop(lp, tables)
+        raw = packed_loop(lp, tables, four=num in FOUR_COLOUR)
         split = len(raw) > SPLIT_LOOP or num in SPLIT_VIEWS
-        celdata = [packed_loop([c], tables)[3:] for c in lp]
+        celdata = [packed_loop([c], tables, four=num in FOUR_COLOUR)[3:] for c in lp]
         need = 1 + 2 * len(lp) + max(len(c) for c in celdata) if split else len(raw)
         biggest = max(biggest, need)
         word = need | (0x4000 if split else 0)
